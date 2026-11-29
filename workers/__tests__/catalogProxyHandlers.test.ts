@@ -675,6 +675,13 @@ describe("/api/source/usafacts_*", () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       expect(url).toBe("https://data.mcp.usafacts.org/mcp");
       expect(init?.method).toBe("POST");
+      const headers = new Headers(init?.headers);
+      expect(headers.get("MCP-Protocol-Version")).toBe("2026-07-28");
+      expect(headers.get("Mcp-Method")).toBe("tools/call");
+      expect(headers.get("Mcp-Name")).toBe("call_source_tool");
+      const meta = (JSON.parse(String(init?.body)) as { params: { _meta: Record<string, unknown> } }).params._meta;
+      expect(meta["io.modelcontextprotocol/protocolVersion"]).toBe("2026-07-28");
+      expect(meta["io.modelcontextprotocol/clientInfo"]).toMatchObject({ name: "loom" });
       const a = toolArgs(init);
       expect(a.tool_name).toBe("getAcs1");
       return a.arguments.year === "2024" ? sse("usafacts_acs1_2024.sse") : sse("usafacts_error.sse");

@@ -4,13 +4,16 @@ import { describe, expect, it } from "vitest";
 import {
   ACS_STATE_VARS,
   STATE_FIPS_ABBR,
+  USAFACTS_CLIENT,
   USAFACTS_NATION_COLUMNS,
   USAFACTS_NATION_SERIES,
+  USAFACTS_PROTOCOL,
   USAFACTS_STATES_COLUMNS,
   acsStateYears,
   acsStatesWide,
   fredGraphNationMonthly,
   fredNationMonthly,
+  usafactsCallHeaders,
   usafactsPayload,
   usafactsToolCall,
 } from "../../../workers/sourceTransforms";
@@ -20,12 +23,25 @@ import { parseSourceRows } from "../webStreams";
 const read = (n: string) => readFileSync(resolve(__dirname, "../../../src-tauri/tests/fixtures/sources", n), "utf8");
 
 describe("USAFacts gateway envelope", () => {
-  it("builds a call_source_tool JSON-RPC request", () => {
+  it("builds a call_source_tool request for MCP 2026-07-28", () => {
     const body = JSON.parse(usafactsToolCall("fred", "getSeriesObservations", { series_id: "UNRATE" }));
     expect(body).toMatchObject({
       jsonrpc: "2.0",
       method: "tools/call",
-      params: { name: "call_source_tool", arguments: { source_id: "fred", tool_name: "getSeriesObservations", arguments: { series_id: "UNRATE" } } },
+      params: {
+        name: "call_source_tool",
+        arguments: { source_id: "fred", tool_name: "getSeriesObservations", arguments: { series_id: "UNRATE" } },
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": USAFACTS_PROTOCOL,
+          "io.modelcontextprotocol/clientInfo": USAFACTS_CLIENT,
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    });
+    expect(usafactsCallHeaders()).toMatchObject({
+      "MCP-Protocol-Version": USAFACTS_PROTOCOL,
+      "Mcp-Method": "tools/call",
+      "Mcp-Name": "call_source_tool",
     });
   });
 
@@ -37,7 +53,11 @@ describe("USAFacts gateway envelope", () => {
   });
 
   it("reads plain JSON replies with structuredContent", () => {
-    const text = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { structuredContent: { observations: [{ date: "2026-01-01", value: "4" }] } } });
+    const text = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      result: { resultType: "complete", structuredContent: { observations: [{ date: "2026-01-01", value: "4" }] } },
+    });
     expect(usafactsPayload(text)).toEqual({ observations: [{ date: "2026-01-01", value: "4" }] });
   });
 
@@ -46,6 +66,7 @@ describe("USAFacts gateway envelope", () => {
     expect(() => usafactsPayload(JSON.stringify({ jsonrpc: "2.0", error: { message: "boom" } }))).toThrow(/boom/);
     expect(() => usafactsPayload("<html>")).toThrow(/unreadable/);
     expect(() => usafactsPayload(JSON.stringify({ result: {} }))).toThrow(/empty/);
+    expect(() => usafactsPayload(JSON.stringify({ jsonrpc: "2.0", result: { resultType: "input_required" } }))).toThrow(/round trip/);
   });
 });
 

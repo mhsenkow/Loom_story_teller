@@ -81,6 +81,7 @@ import {
   acsStatesWide,
   fredGraphNationMonthly,
   fredNationMonthly,
+  usafactsCallHeaders,
   usafactsPayload,
   usafactsToolCall,
 } from "./sourceTransforms";
@@ -641,17 +642,13 @@ async function cachedUpstreamJson<T = unknown>(
   return data;
 }
 
-/** One USAFacts Data gateway tool call (keyless JSON-RPC POST) → the agency payload. */
+/** One USAFacts gateway tool call (MCP 2026-07-28 POST) → the agency payload. */
 async function usafactsCall(sourceId: string, tool: string, args: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
   let res: Response;
   try {
     res = await fetch(USAFACTS_GATEWAY, {
       method: "POST",
-      headers: {
-        "User-Agent": UA,
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-      },
+      headers: { "User-Agent": UA, ...usafactsCallHeaders() },
       body: usafactsToolCall(sourceId, tool, args),
       signal: AbortSignal.timeout(timeoutMs),
     });
