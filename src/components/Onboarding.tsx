@@ -23,6 +23,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useLoomStore } from "@/lib/store";
 import { openDataSources } from "@/components/StartHere";
 import { DiscoverStoryCard } from "@/components/DiscoverStoryCard";
+import { DiscoverChoice } from "@/components/DiscoverChoice";
 import {
   DISCOVER_PAGE_SIZE,
   DISCOVER_SETTING_FILTERS,
@@ -75,6 +76,7 @@ import {
 } from "@/lib/sourcePreferences";
 import { isGeoFamilyKind } from "@/lib/geoMaps";
 import { DISCOVER_FAMILIES, discoverFamily } from "@/lib/discoverChartCatalog";
+import { choiceForDiscoverKind, type DiscoverChoiceOption } from "@/lib/discoverChoice";
 import { discoverSpotlights, surfaceDiscoverPacks } from "@/lib/discoverRanking";
 import { discoverPacksForScan, isDiscoverPackKind } from "@/lib/discoverPacks";
 import {
@@ -637,6 +639,42 @@ export function Onboarding() {
     }
     return counts;
   }, [stories, sourceAffinity, showHiddenSources]);
+  const sourceOptions = useMemo(
+    () => sources.map((source) => choiceForDiscoverKind(source.kind, source.fileName)),
+    [sources],
+  );
+  const topicOptions = useMemo(
+    () => categories.map((category) => ({ value: category, label: category })),
+    [categories],
+  );
+  const perspectiveOptions = useMemo(() => {
+    const ways: DiscoverChoiceOption[] = [
+      {
+        value: "maps",
+        label: "Maps & globes",
+        description: "Where it is happening.",
+        group: "Ways to explore",
+      },
+      ...Object.entries(DISCOVER_FAMILIES)
+        .filter(([key]) => familyCounts.has(key))
+        .map(([key, family]) => ({
+          value: `family:${key}`,
+          label: `${family.label} (${familyCounts.get(key)!.size})`,
+          description: family.prompt,
+          group: "Ways to explore",
+        })),
+    ];
+    const charts = chartKinds.map((kind) => {
+      const family = DISCOVER_FAMILIES[discoverFamily(kind)];
+      return {
+        value: kind,
+        label: discoverChartLabel(kind),
+        description: family.prompt,
+        group: family.label,
+      };
+    });
+    return [...ways, ...charts];
+  }, [chartKinds, familyCounts]);
   const chooseVariant = useCallback((groupId: string, storyId: string) => {
     setChosenVariants((previous) => ({ ...previous, [groupId]: storyId }));
   }, []);
@@ -1174,60 +1212,36 @@ export function Onboarding() {
               <span className="discover-sentence-lead" aria-hidden>
                 showing
               </span>
-              <label>
-                <span className="sr-only">Perspective</span>
-                <select
-                  value={chartFilter}
-                  onChange={(event) => setChartFilter(event.target.value)}
-                >
-                  <option value="all">All perspectives</option>
-                  <option value="maps">Maps &amp; globes</option>
-                  <optgroup label="Ways to explore">
-                    {Object.entries(DISCOVER_FAMILIES)
-                      .filter(([key]) => familyCounts.has(key))
-                      .map(([key, family]) => (
-                        <option key={key} value={`family:${key}`}>
-                          {family.label} ({familyCounts.get(key)!.size})
-                        </option>
-                      ))}
-                  </optgroup>
-                  <optgroup label="Chart types">
-                    {chartKinds.map((kind) => (
-                      <option key={kind} value={kind}>
-                        {discoverChartLabel(kind)}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
+              <DiscoverChoice
+                label="Perspective"
+                title="Perspectives"
+                allLabel="All perspectives"
+                value={chartFilter}
+                onChange={setChartFilter}
+                options={perspectiveOptions}
+                searchPlaceholder="Find a chart"
+              />
               <span aria-hidden>in</span>
-              <label>
-                <span className="sr-only">Topic</span>
-                <select
-                  value={categoryFilter}
-                  onChange={(event) => setCategoryFilter(event.target.value)}
-                >
-                  <option value="all">All topics</option>
-                  {categories.map((category) => (
-                    <option key={category}>{category}</option>
-                  ))}
-                </select>
-              </label>
+              <DiscoverChoice
+                label="Topic"
+                title="Topics"
+                allLabel="All topics"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={topicOptions}
+                searchPlaceholder="Find a topic"
+              />
               <span aria-hidden>from</span>
-              <label>
-                <span className="sr-only">Source</span>
-                <select
-                  value={sourceFilter}
-                  onChange={(event) => setSourceFilter(event.target.value)}
-                >
-                  <option value="all">All sources</option>
-                  {sources.map((source) => (
-                    <option key={source.kind} value={source.kind}>
-                      {source.fileName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <DiscoverChoice
+                label="Source"
+                title="Sources"
+                allLabel="All sources"
+                featuredHeading="Official US data"
+                value={sourceFilter}
+                onChange={setSourceFilter}
+                options={sourceOptions}
+                searchPlaceholder="Find a source"
+              />
               <span aria-hidden>with</span>
               <label>
                 <span className="sr-only">Settings</span>
