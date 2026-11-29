@@ -4327,10 +4327,12 @@ async fn fetch_world_bank(client: &reqwest::Client) -> Result<Vec<Row>, String> 
 }
 
 // ---- USAFacts Data gateway (https://usafacts.org/mcp/) ----
-// Keyless JSON-RPC proxy over federal sources. Same calls, columns and math as
-// workers/sourceTransforms.ts (usafactsPayload / acsStatesWide / fredNationMonthly).
+// Keyless MCP 2026-07-28 proxy over federal sources (gateway 4.2.0). Same
+// calls, columns and math as workers/sourceTransforms.ts
+// (usafactsPayload / acsStatesWide / fredNationMonthly).
 
 const USAFACTS_GATEWAY: &str = "https://data.mcp.usafacts.org/mcp";
+const USAFACTS_PROTOCOL: &str = "2026-07-28";
 
 pub(crate) fn usafacts_tool_call(source_id: &str, tool_name: &str, args: Value) -> String {
     serde_json::json!({
@@ -4340,6 +4342,11 @@ pub(crate) fn usafacts_tool_call(source_id: &str, tool_name: &str, args: Value) 
         "params": {
             "name": "call_source_tool",
             "arguments": { "source_id": source_id, "tool_name": tool_name, "arguments": args },
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": USAFACTS_PROTOCOL,
+                "io.modelcontextprotocol/clientInfo": { "name": "loom", "version": "0.1.2" },
+                "io.modelcontextprotocol/clientCapabilities": {},
+            },
         },
     })
     .to_string()
@@ -4363,6 +4370,9 @@ pub(crate) fn usafacts_payload(text: &str) -> Result<Value, String> {
         return Err(format!("USAFacts: {}", m));
     }
     let result = msg.get("result").cloned().unwrap_or(Value::Null);
+    if result.get("resultType").and_then(Value::as_str) == Some("input_required") {
+        return Err("USAFacts: gateway asked for another round trip".into());
+    }
     let payload = match result.get("structuredContent") {
         Some(v) if !v.is_null() => Some(v.clone()),
         _ => result
@@ -4707,6 +4717,9 @@ async fn usafacts_call(
         .post(USAFACTS_GATEWAY)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", USAFACTS_PROTOCOL)
+        .header("Mcp-Method", "tools/call")
+        .header("Mcp-Name", "call_source_tool")
         .body(usafacts_tool_call(source_id, tool, args))
         .send()
         .await

@@ -84,9 +84,9 @@ The key insight tying it together: **USAFacts gives Loom a US "denominator layer
 - **The old REST API is gone.** `api.usafacts.org` / `data.usafacts.org` have no DNS, and `/api/` is disallowed in robots.txt.
 - **The live, supported channel is the USAFacts Data MCP** at `https://data.mcp.usafacts.org/mcp`:
   - Active beta, free, **no key**, no SLA, no published rate limits.
-  - JSON-RPC over HTTP with SSE `data:` replies, and no session needed.
+  - Gateway 4.2.0 (checked 2026-11-29) speaks **MCP 2026-07-28 only** (`server/discover` → `supportedVersions`). Stateless: no `initialize` and no session. Each POST carries `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, and `params._meta` (`protocolVersion`, `clientInfo` `{name:"loom", version:"0.1.2"}`, empty `clientCapabilities`). Replies are JSON or SSE `data:` lines, with `resultType: "complete"`.
   - **No CORS**, so it must be called from the Worker or Rust.
-  - Four tools: `list_sources`, `get_source`, `get_source_tools`, `call_source_tool`.
+  - Four tools: `list_sources`, `get_source`, `get_source_tools`, `call_source_tool`. The feeds call `call_source_tool` directly (`census_acs`/`getAcs1`, `fred`/`getSeriesObservations`); the playbook's "fetch the schema first" step is for an agent in a conversation, and the gateway still serves these known tools without it.
   - It covers 25 agency sources: BEA, BLS, Census ACS/PEP/decennial, FRED, Treasury, EIA, CDC PLACES, CMS, FEC, USAspending, and more.
   - Each success includes a `_citation` block (`public_url`, `disclaimer`, `tos_url`). We should show `public_url` and the disclaimer.
 - **Coverage notes:**
@@ -124,7 +124,7 @@ joinKeys?: Partial<Record<JoinRole, string>>; // { state: "state", year: "fy_dec
 - Curated packs get the same fields in `CURATED_OPEN_PACKS`.
 
 **D3. USAFacts via a Worker route, gateway first, agency fallback.**
-- The Worker calls the USAFacts gateway server-side with `clientInfo {name:"loom"}` and caches for 24h with stale-on-error, matching the existing `/api/source/<kind>` pattern.
+- The Worker calls the USAFacts gateway server-side on MCP 2026-07-28 with `clientInfo {name:"loom", version:"0.1.2"}` and caches for 24h with stale-on-error, matching the existing `/api/source/<kind>` pattern.
 - It falls back to `api.census.gov` / `api.bls.gov` directly, both keyless at this volume. *(As built: Census now needs a key, so only the economy feed has a fallback. See Phase 1.)*
 - **We don't depend on a beta with no SLA as the only path.**
 - Desktop `sources.rs` does the same JSON-RPC POST through reqwest.

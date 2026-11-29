@@ -1003,14 +1003,35 @@ export function starlinkGp(body: unknown): Columnar {
 // =================================================================
 // USAFacts Data gateway (https://usafacts.org/mcp/)
 // =================================================================
-// Keyless JSON-RPC proxy over 25 federal sources (Census, FRED, BLS, …).
-// POST one `tools/call` → `call_source_tool`; replies arrive as SSE
-// `data:` lines (or plain JSON). The tool payload is the agency's own JSON,
+// Keyless MCP proxy over federal sources (Census, FRED, BLS, …).
+// Gateway 4.2.0 speaks MCP 2026-07-28 only: one stateless POST per
+// `tools/call` → `call_source_tool`, with the protocol version in both
+// the headers (`usafactsCallHeaders`) and `params._meta`. Replies are
+// JSON or SSE `data:` lines. The tool payload is the agency's own JSON,
 // in `structuredContent` or as text in `content[0]`. Errors come back as
-// `{ kind, message, hint }` (JSON-RPC result with `isError`).
+// `{ kind, message, hint }` (JSON-RPC result with `isError`). A result
+// with `resultType: "input_required"` is not data — the gateway wants
+// another round trip, which these feeds do not drive.
 // =================================================================
 
 export const USAFACTS_GATEWAY = "https://data.mcp.usafacts.org/mcp";
+
+/** Protocol `server/discover` lists for gateway 4.2.0. */
+export const USAFACTS_PROTOCOL = "2026-07-28";
+
+/** USAFacts asks each client to name itself so they can see its traffic. */
+export const USAFACTS_CLIENT = { name: "loom", version: "0.1.2" } as const;
+
+/** Headers for one stateless MCP `tools/call`. Pair with `usafactsToolCall`. */
+export function usafactsCallHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    "MCP-Protocol-Version": USAFACTS_PROTOCOL,
+    "Mcp-Method": "tools/call",
+    "Mcp-Name": "call_source_tool",
+  };
+}
 
 /** JSON-RPC body for one gateway tool call. */
 export function usafactsToolCall(sourceId: string, toolName: string, args: Json, id = 1): string {
@@ -1018,7 +1039,15 @@ export function usafactsToolCall(sourceId: string, toolName: string, args: Json,
     jsonrpc: "2.0",
     id,
     method: "tools/call",
-    params: { name: "call_source_tool", arguments: { source_id: sourceId, tool_name: toolName, arguments: args } },
+    params: {
+      name: "call_source_tool",
+      arguments: { source_id: sourceId, tool_name: toolName, arguments: args },
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": USAFACTS_PROTOCOL,
+        "io.modelcontextprotocol/clientInfo": USAFACTS_CLIENT,
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
+    },
   });
 }
 
@@ -1037,6 +1066,7 @@ export function usafactsPayload(text: string): unknown {
   }
   if (msg.error) throw new Error(`USAFacts: ${String(asObj(msg.error).message ?? "gateway error")}`);
   const result = asObj(msg.result);
+  if (result.resultType === "input_required") throw new Error("USAFacts: gateway asked for another round trip");
   let payload: unknown = result.structuredContent;
   if (payload == null) {
     const t = asObj(asArr(result.content)[0]).text;

@@ -25,6 +25,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-11-29",
+    date: "2026-11-29",
+    title: "Sources you can actually read",
+    summary: "Long filters open as a full list, with a short description and the source's own icon.",
+    items: [
+      {
+        title: "Room for the long lists",
+        detail: "Source and chart filters with more than a screenful of choices open a full picker instead of a cramped menu. Each row says what the data is and shows the publisher’s icon. USAFacts, Data.gov, Treasury, USAspending, Census, and FEMA lead the list.",
+      },
+    ],
+  },
+  {
     id: "2026-11-16",
     date: "2026-11-16",
     title: "Charts you can dig into",

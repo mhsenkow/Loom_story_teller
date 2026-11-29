@@ -1582,6 +1582,14 @@ fn usafacts_gateway_envelopes() {
         body["params"]["arguments"]["arguments"]["series_id"],
         "UNRATE"
     );
+    assert_eq!(
+        body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"],
+        "2026-07-28"
+    );
+    assert_eq!(
+        body["params"]["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
+        "loom"
+    );
 
     let acs = usafacts_payload(&fixture_text("usafacts_acs1_2024.sse")).unwrap();
     assert_eq!(acs["results"][0][0], "NAME");
@@ -1596,6 +1604,11 @@ fn usafacts_gateway_envelopes() {
             .contains("boom")
     );
     assert!(usafacts_payload("<html>").is_err());
+    assert!(
+        usafacts_payload(r#"{"jsonrpc":"2.0","result":{"resultType":"input_required"}}"#)
+            .unwrap_err()
+            .contains("round trip")
+    );
 }
 
 #[test]
