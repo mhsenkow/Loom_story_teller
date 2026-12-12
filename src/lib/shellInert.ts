@@ -14,8 +14,11 @@ export function syncShellInertNow(): void {
 function syncShellInert(): void {
   const modalOpen = typeof document !== "undefined" && !!document.querySelector('[aria-modal="true"]');
   document.querySelectorAll(INERTIBLE).forEach((el) => {
-    if (modalOpen) el.setAttribute("inert", "");
-    else el.removeAttribute("inert");
+    const shouldInert = modalOpen;
+    const isInert = el.hasAttribute("inert");
+    // Only touch the attribute when it must change — avoids MutationObserver loops.
+    if (shouldInert && !isInert) el.setAttribute("inert", "");
+    else if (!shouldInert && isInert) el.removeAttribute("inert");
   });
 }
 
@@ -24,11 +27,12 @@ export function useShellInertWhileModals(): void {
   useEffect(() => {
     syncShellInert();
     const obs = new MutationObserver(syncShellInert);
+    // Watch modal open/close only — never "inert" (we write that attribute ourselves).
     obs.observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["aria-modal", "inert"],
+      attributeFilter: ["aria-modal"],
     });
     return () => {
       obs.disconnect();
