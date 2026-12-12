@@ -51,6 +51,18 @@ const FORBIDDEN_KEYWORDS: &[&str] = &[
     "READ_NDJSON_OBJECTS",
     "READ_JSON_OBJECTS",
     "READ_JSON_OBJECTS_AUTO",
+    "DUCKDB_TABLES",
+    "DUCKDB_DATABASES",
+    "DUCKDB_SETTINGS",
+    "DUCKDB_SECRETS",
+    "DUCKDB_EXTENSIONS",
+    "DUCKDB_FUNCTIONS",
+    "DUCKDB_VARIABLES",
+    "CURRENT_SETTING",
+    "GETENV",
+    "PRAGMA_DATABASE_LIST",
+    "PRAGMA_VERSION",
+    "WHICH_SECRET",
 ];
 
 /// Names that are only dangerous as a call (`query('…')` runs nested SQL that
@@ -417,6 +429,22 @@ pub(crate) fn mask_strings_and_comments(sql: &str) -> String {
         }
     }
     out
+}
+
+/// Trim trailing whitespace and SQL comments while preserving string literals and code.
+pub(crate) fn trim_trailing_comments(sql: &str) -> String {
+    let mut end = 0usize;
+    for (kind, range) in lex(sql) {
+        if kind == SpanKind::Comment {
+            continue;
+        }
+        let slice = &sql[range.clone()];
+        let trimmed_len = slice.trim_end().len();
+        if trimmed_len > 0 {
+            end = range.start + trimmed_len;
+        }
+    }
+    sql[..end].trim().to_string()
 }
 
 #[cfg(test)]

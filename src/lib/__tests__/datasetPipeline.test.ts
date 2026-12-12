@@ -2,7 +2,14 @@
  * LOOM-197 — dataset loaded → recommend → select goes through one helper.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { activateDataset, applyQueryResult, shortlistFor, shortlistForPath, statsForQueryResult } from "../datasetPipeline";
+import {
+  activateDataset,
+  applyQueryResult,
+  mergeCombinationColumnStats,
+  shortlistFor,
+  shortlistForPath,
+  statsForQueryResult,
+} from "../datasetPipeline";
 import { useLoomStore } from "../store";
 import type { ColumnInfo, FileEntry, QueryResult } from "../store";
 import { recommend } from "../recommendations";
@@ -112,6 +119,60 @@ describe("shortlistFor / shortlistForPath", () => {
       recommend(stats, sample, fileA.name).length,
     );
     expect(shortlistFor({ type: "none" }, fileA, stats, sample)).toEqual([]);
+  });
+});
+
+describe("mergeCombinationColumnStats", () => {
+  it("keeps units on renamed left_/right_ columns", () => {
+    const leftStats = [
+      {
+        name: "id",
+        data_type: "VARCHAR",
+        null_count: 0,
+        distinct_count: 1,
+        min_value: null,
+        max_value: null,
+      },
+      {
+        name: "value",
+        data_type: "DOUBLE",
+        null_count: 0,
+        distinct_count: 1,
+        min_value: "1",
+        max_value: "1",
+        unit: "USD",
+        displayFormat: "currency" as const,
+      },
+    ];
+    const rightStats = [
+      {
+        name: "id",
+        data_type: "VARCHAR",
+        null_count: 0,
+        distinct_count: 1,
+        min_value: null,
+        max_value: null,
+      },
+      {
+        name: "value",
+        data_type: "DOUBLE",
+        null_count: 0,
+        distinct_count: 1,
+        min_value: "2",
+        max_value: "2",
+        unit: "%",
+        displayFormat: "percent" as const,
+      },
+    ];
+    const sample: QueryResult = {
+      columns: ["left_id", "left_value", "right_id", "right_value"],
+      types: ["VARCHAR", "DOUBLE", "VARCHAR", "DOUBLE"],
+      rows: [["A", 1, "A", 2]],
+      total_rows: 1,
+    };
+    const merged = mergeCombinationColumnStats(leftStats, rightStats, ["id", "value"], ["id", "value"], sample);
+    expect(merged.find((c) => c.name === "left_value")?.unit).toBe("USD");
+    expect(merged.find((c) => c.name === "right_value")?.unit).toBe("%");
   });
 });
 

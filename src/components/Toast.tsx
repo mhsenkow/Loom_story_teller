@@ -10,6 +10,7 @@ import { MOTION_MS } from "@/lib/motion";
 
 export function Toast() {
   const toastMessage = useLoomStore((s) => s.toastMessage);
+  const toastAssertive = useLoomStore((s) => s.toastAssertive);
   const toastShowUndo = useLoomStore((s) => s.toastShowUndo);
   const dashboardUndoSnapshot = useLoomStore((s) => s.dashboardUndoSnapshot);
   const chartEditUndoStack = useLoomStore((s) => s.chartEditUndoStack);
@@ -64,7 +65,7 @@ export function Toast() {
   return (
     <div
       role="status"
-      aria-live="polite"
+      aria-live={toastAssertive ? "assertive" : "polite"}
       aria-atomic="true"
       className="fixed z-[130] left-1/2 -translate-x-1/2 top-[calc(var(--topbar-height)+var(--safe-top)+0.5rem)] sm:top-auto sm:left-auto sm:translate-x-0 sm:right-[max(1rem,var(--safe-right))] sm:bottom-[max(1rem,var(--safe-bottom))] max-w-[min(24rem,calc(100vw-2rem))] pointer-events-none"
     >
@@ -82,7 +83,7 @@ export function Toast() {
               <button
                 type="button"
                 onClick={onUndo}
-                className="px-2 py-1 rounded-md text-loom-accent hover:bg-loom-elevated font-medium"
+                className="px-2 py-1 rounded-md text-loom-accent hover:bg-loom-elevated font-medium min-h-11"
               >
                 Undo
               </button>
@@ -90,7 +91,7 @@ export function Toast() {
             <button
               type="button"
               onClick={() => leave(() => setToast(null))}
-              className="flex-shrink-0 grid place-items-center size-7 rounded-md text-loom-muted hover:text-loom-text hover:bg-loom-elevated transition-colors"
+              className="flex-shrink-0 grid place-items-center min-h-11 min-w-11 rounded-md text-loom-muted hover:text-loom-text hover:bg-loom-elevated transition-colors"
               aria-label="Dismiss notification"
             >
               ×

@@ -42,6 +42,11 @@ const DISCOVER_PACK_EARLY = [
   "us-cities",
   "candy-ranking",
   "nobel-laureates",
+  "big-mac-index",
+  "technology-cost-curves",
+  "hofstede-culture",
+  "nber-recessions",
+  "central-park-squirrels",
 ];
 
 export type DiscoverPackKind = `pack:${string}`;

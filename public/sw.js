@@ -3,21 +3,38 @@
 const BUILD_ID = "dev";
 const SHELL = `loom-shell-${BUILD_ID}`;
 const SOURCE = "loom-source-v1";
+const SHARE = "loom-share-v1";
 const STATIC = `loom-static-${BUILD_ID}`;
 const SHELL_PATHS = ["/", "/index.html"];
+const SOURCE_MAX_ENTRIES = 80;
+const SOURCE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(SHELL).then((cache) => cache.addAll(SHELL_PATHS).catch(() => undefined)),
   );
-  self.skipWaiting();
+  // Wait for reload/controller change unless explicitly asked to activate, avoiding
+  // mid-session ChunkLoadErrors in already-open tabs.
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([SHELL, SOURCE, STATIC]);
+      const keep = new Set([SHELL, SOURCE, SHARE, STATIC]);
       const keys = await caches.keys();
+      // Keep the single newest prior loom-static-* cache for one deploy cycle so open tabs
+      // fetching lazy chunks do not hit ChunkLoadError.
+      const priorStatic = keys
+        .filter((key) => key.startsWith("loom-static-") && key !== STATIC)
+        .sort()
+        .slice(-1);
+      for (const k of priorStatic) keep.add(k);
       await Promise.all(
         keys
           .filter((key) => key.startsWith("loom-") && !keep.has(key))
@@ -34,6 +51,25 @@ async function cacheSourceResponse(request, response) {
   headers.set("x-loom-captured-at", String(Date.now()));
   const body = await response.clone().arrayBuffer();
   await cache.put(request, new Response(body, { status: response.status, headers }));
+  // Bound loom-source-v1 entry count and evict stale entries.
+  const keys = await cache.keys();
+  if (keys.length > SOURCE_MAX_ENTRIES) {
+    const now = Date.now();
+    const stamped = await Promise.all(
+      keys.map(async (req) => {
+        const res = await cache.match(req);
+        const ts = Number(res?.headers.get("x-loom-captured-at") || 0);
+        return { req, ts };
+      }),
+    );
+    stamped.sort((a, b) => a.ts - b.ts);
+    const excess = stamped.length - SOURCE_MAX_ENTRIES;
+    for (let i = 0; i < stamped.length; i++) {
+      if (i < excess || (stamped[i].ts > 0 && now - stamped[i].ts > SOURCE_MAX_AGE_MS)) {
+        await cache.delete(stamped[i].req);
+      }
+    }
+  }
 }
 
 self.addEventListener("fetch", (event) => {
@@ -105,7 +141,7 @@ self.addEventListener("fetch", (event) => {
         if (!(file instanceof File)) {
           return Response.redirect("/?share=unsupported", 303);
         }
-        const cache = await caches.open(SHELL);
+        const cache = await caches.open(SHARE);
         const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         await cache.put(
           `/share-ingest/${token}`,

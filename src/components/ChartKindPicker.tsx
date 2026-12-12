@@ -47,7 +47,7 @@ export function ChartKindPicker({
   const [gallerySeed, setGallerySeed] = useState("");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [fitsOnly, setFitsOnly] = useState(false);
+  const [fitsOnly, setFitsOnly] = useState(true);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -239,7 +239,8 @@ export function ChartKindPicker({
           style={pos ? { left: pos.left, top: pos.top, width: pos.width } : { visibility: "hidden" }}
         >
           <div className="p-2 border-b border-loom-border space-y-1.5">
-            <input aria-label="Value"
+            <input
+              aria-label="Search chart types"
               ref={inputRef}
               type="text"
               role="combobox"

@@ -64,7 +64,6 @@ export function validVote(v: unknown): v is -1 | 0 | 1 {
 export function cleanText(raw: string): string {
   const text = raw
     .normalize("NFC")
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0009\u000B-\u001F\u007F​-‏‪-‮⁦-⁩]/g, "")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")

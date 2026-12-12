@@ -1,14 +1,14 @@
 // Canvas 2D axes/title/legend overlay above WebGPU scatter and scenes (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { groupChartChannels } from "@/lib/channelGroups";
-import { drawAxisFieldLabels, drawAxisFrame, drawChartSourceFootnote, drawChartTitleBlock } from "@/lib/chartLooks";
+import { drawAxisFieldLabels, drawAxisFrame, drawChartSourceFootnote, drawChartTitleBlock, drawLogOmittedPill } from "@/lib/chartLooks";
 import { FOOTNOTE_BAND_PX, resolveChartPad } from "@/lib/chartLayout";
 import { buildCategoricalLegendEntries, drawLegend } from "@/lib/chartLegend";
 import { getThemeUiColors } from "@/lib/chartPalettes";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
 import { drawAxisTicks, drawGridLines } from "@/lib/canvasCharts/primitives";
+import { drawReferenceLines } from "@/lib/canvasCharts/axisHelpers";
 import { DEFAULT_PAD } from "@/lib/canvasCharts/shared";
 import { plotOf } from "@/lib/canvasCharts/plumbing";
 import { scaleDomain, scaleY, type YScaleKind } from "@/lib/dsTransforms";
@@ -17,22 +17,12 @@ import { isWebGpuGlobeKind } from "@/lib/geoMaps";
 import type { ScatterDataBounds } from "./extractScatterData";
 import { getEffectiveScatterBounds } from "./extractScatterData";
 import { stageDpr } from "./constants";
+import type { ChartRecommendation } from "@/lib/recommendations";
 import { drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
 export type UseAxesOverlayArgs = {
   axesOverlayRef: RefObject<HTMLCanvasElement | null>;
   canvasSized: boolean;
-  activeChart: {
-    id: string;
-    kind: string;
-    title: string;
-    subtitle?: string | null;
-    xField?: string;
-    yField?: string;
-    colorField?: string | null;
-    sizeField?: string | null;
-    timeField?: string | null;
-    yScale?: string;
-  } | null;
+  activeChart: ChartRecommendation | null;
   gpuReady: boolean;
   useWebGPUScatter: boolean;
   useWebGpuScene: boolean;
@@ -60,6 +50,8 @@ export type UseAxesOverlayArgs = {
     legendWidth?: number;
     legendHeight?: number;
   };
+  customRefLines: Record<string, { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[]>;
+  focusedSeries: string | null;
 };
 
 export function useAxesOverlay(args: UseAxesOverlayArgs) {
@@ -88,6 +80,8 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     footnoteOpts,
     fontEpoch,
     chartVisualOverrides,
+    customRefLines,
+    focusedSeries,
   } = args;
 
   useEffect(() => {
@@ -140,8 +134,8 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
         const flyCols = chartSampleRows?.columns ?? sampleRows.columns;
         const groupedFly = groupChartChannels(flyRows, flyCols, activeChart);
         const packed = extractGpuScenePoints(groupedFly.rows, groupedFly.columns, {
-          xField: activeChart.xField,
-          yField: activeChart.yField,
+          xField: activeChart.xField ?? "",
+          yField: activeChart.yField ?? null,
           zField: activeChart.zField,
           colorField: groupedFly.colorField,
           sizeField: activeChart.sizeField,
@@ -175,7 +169,7 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
         }
       }
       const titleText = chartTitleOverrides[activeChart.id] ?? activeChart.title;
-      drawChartTitleBlock(ctx, w, h, scenePad, titleText, activeChart.subtitle, {
+      drawChartTitleBlock(ctx, w, h, scenePad, titleText, activeChart.subtitle ?? undefined, {
         titleX: chartRenderOpts.titleX,
         titleY: chartRenderOpts.titleY,
         titleWidth: chartRenderOpts.titleWidth,
@@ -242,9 +236,9 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     overlayOpts.scales = { x: toSX, y: toSY, valueAxis: "y", rect: plotOf(w, h, overlayPad) };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAxisFrame(ctx, w, h, overlayPad, overlayOpts);
-    drawAxisFieldLabels(ctx, w, h, overlayPad, activeChart.xField, activeChart.yField, overlayOpts);
+    drawAxisFieldLabels(ctx, w, h, overlayPad, activeChart.xField ?? "", activeChart.yField, overlayOpts);
     const titleText = chartTitleOverrides[activeChart.id] ?? activeChart.title;
-    drawChartTitleBlock(ctx, w, h, overlayPad, titleText, activeChart.subtitle, {
+    drawChartTitleBlock(ctx, w, h, overlayPad, titleText, activeChart.subtitle ?? undefined, {
       titleX: overlayOpts.titleX,
       titleY: overlayOpts.titleY,
       titleWidth: overlayOpts.titleWidth,
@@ -269,6 +263,14 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
       drawGridLines(ctx, eff.xMin, eff.xMax, yMin, yMax, w, h, overlayPad, overlayOpts);
     }
     drawAxisTicks(ctx, eff.xMin, eff.xMax, yMin, yMax, w, h, overlayPad, overlayOpts);
+    const refLines = activeChart ? customRefLines[activeChart.id] ?? [] : [];
+    if (refLines.length && overlayOpts.scales) {
+      drawReferenceLines(ctx, refLines, overlayOpts.scales, overlayOpts);
+    }
+    if (sd.droppedLogCount) {
+      const plot = plotOf(w, h, overlayPad);
+      drawLogOmittedPill(ctx, plot, sd.droppedLogCount, overlayOpts);
+    }
     const legendRows = chartSampleRows?.rows ?? sampleRows?.rows ?? [];
     const legendCols = chartSampleRows?.columns ?? sampleRows?.columns ?? [];
     const groupedLegend = groupChartChannels(legendRows, legendCols, activeChart);
@@ -298,6 +300,18 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
         overlayOpts.axisFontSize,
       );
     }
+    if (focusedSeries) {
+      ctx.font = `${overlayOpts.axisFontSize ?? 11}px ${overlayOpts.fontFamily ?? "Inter"}`;
+      ctx.fillStyle = ui.label;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const unitBits = [chartRenderOpts.xUnit, chartRenderOpts.yUnit].filter(Boolean).join(" · ");
+      ctx.fillText(
+        `Focused: ${focusedSeries}${unitBits ? ` · ${unitBits}` : ""}`,
+        overlayPad,
+        h - Math.max(18, overlayPad * 0.6),
+      );
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }, [
     canvasSized,
@@ -325,5 +339,7 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     fontEpoch,
     chartVisualOverrides,
     axesOverlayRef,
+    customRefLines,
+    focusedSeries,
   ]);
 }

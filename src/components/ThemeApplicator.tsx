@@ -20,6 +20,7 @@ import {
 import { resolveEffectiveTheme } from "@/lib/resolveEffectiveTheme";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ensureLookFontLoaded } from "@/lib/fontCatalog";
+import { syncCapacitorStatusBar } from "@/lib/capacitorStatusBar";
 import { applyThemeChromeColor, themeChromeColor } from "@/lib/themeChromeColor";
 
 export function ThemeApplicator() {
@@ -101,7 +102,9 @@ export function ThemeApplicator() {
 
     writeIbmToolsShared({ theme: t, ui, font: f, faces: face });
     ensureLookFontLoaded(f, face);
-    applyThemeChromeColor(themeChromeColor(t, prefersDark));
+    const chrome = themeChromeColor(t, prefersDark);
+    applyThemeChromeColor(chrome);
+    syncCapacitorStatusBar(chrome, !lightThemes.has(t));
   }, [theme, uiChrome, font, faces, fontScale, reducedMotion, colorblindCharts, prefersDark]);
 
   return null;

@@ -40,6 +40,13 @@ describe("uiSlice", () => {
     expect(getState().toastShowUndo).toBe(false);
   });
 
+  it("setToast marks error copy assertive", () => {
+    getState().setToast("Upload failed");
+    expect(getState().toastAssertive).toBe(true);
+    getState().setToast("Saved");
+    expect(getState().toastAssertive).toBe(false);
+  });
+
   it("setStreamStatus updates all stream fields", () => {
     getState().setStreamStatus({ running: true, total_events: 100, events_per_sec: 5, buffer_rows: 50, wikis_seen: 3, started_at: 1000 });
     expect(getState().streamRunning).toBe(true);

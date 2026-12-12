@@ -14,7 +14,7 @@ export type MonitorAgg = "latest" | "count" | "sum" | "avg" | "min" | "max" | "m
 /** Row filter applied before aggregation (all must match). */
 export interface MetricFilter {
   column: string;
-  op: "=" | "!=" | ">" | ">=" | "<" | "<=" | "contains";
+  op: "=" | "!=" | ">" | ">=" | "<" | "<=" | "contains" | "like" | "not-null" | "is-null";
   value: string;
 }
 

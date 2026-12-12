@@ -18,7 +18,9 @@ export type SocialPresetId =
   | "stories"
   | "x-landscape"
   | "linkedin-og"
-  | "youtube-thumb";
+  | "youtube-thumb"
+  | "slide-16x9"
+  | "report-4x3";
 
 export interface SocialPreset {
   id: SocialPresetId;
@@ -89,6 +91,22 @@ export const SOCIAL_PRESETS: SocialPreset[] = [
     width: 1280,
     height: 720,
     aspectId: "16:9",
+  },
+  {
+    id: "slide-16x9",
+    label: "16:9 Slide",
+    blurb: "1920×1080 presentation deck",
+    width: 1920,
+    height: 1080,
+    aspectId: "16:9",
+  },
+  {
+    id: "report-4x3",
+    label: "4:3 Report",
+    blurb: "1600×1200 publication figure",
+    width: 1600,
+    height: 1200,
+    aspectId: null,
   },
 ];
 

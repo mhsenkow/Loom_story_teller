@@ -18,6 +18,11 @@ export function createChartMonitorDraft(opts?: { anomaly?: { sensitivity: number
     s.selectedFile?.path,
     chartLinkFromState(s),
     title,
+    {
+      tableColumnFilters: s.tableColumnFilters,
+      viewTimeWindow: s.viewTimeWindow,
+      viewTimeField: s.viewTimeField,
+    },
   );
   if ("error" in res) {
     s.setToast(res.error);

@@ -76,6 +76,7 @@ export type ChartToolRailProps = {
   showSave: boolean;
   onSave: () => void;
   showMonitor: boolean;
+  monitorDisabledReason?: string;
   chartMonitorCount: number;
   onMonitor: () => void;
   chartDataTableOpen: boolean;
@@ -99,6 +100,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     showSave,
     onSave,
     showMonitor,
+    monitorDisabledReason,
     chartMonitorCount,
     onMonitor,
     chartDataTableOpen,
@@ -134,7 +136,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
           <IconSave />
         </CellIconBtn>
       )}
-      {showMonitor && (
+      {showMonitor ? (
         <CellIconBtn
           label="Monitor this chart"
           title={
@@ -147,7 +149,16 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
         >
           <IconBell />
         </CellIconBtn>
-      )}
+      ) : monitorDisabledReason ? (
+        <CellIconBtn
+          label="Monitor unavailable"
+          title={monitorDisabledReason}
+          disabled
+          onClick={() => {}}
+        >
+          <IconBell />
+        </CellIconBtn>
+      ) : null}
       <CellIconBtn label="Data table" title="Show chart values as a table" pressed={chartDataTableOpen} onClick={onToggleDataTable}>
         <IconDataTable />
       </CellIconBtn>

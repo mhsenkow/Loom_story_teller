@@ -35,11 +35,7 @@ export function countFacetGroupsDropped(
   return Math.max(0, keys.size - maxPanels);
 }
 
-export function partitionRowsByFacet(
-  rows: unknown[][],
-  facetIdx: number,
-  maxPanels = FACET_MAX_PANELS,
-): FacetPanel[] {
+export function facetGroupEntries(rows: unknown[][], facetIdx: number): { key: string; rows: unknown[][] }[] {
   if (facetIdx < 0 || rows.length === 0) return [];
   const map = new Map<string, unknown[][]>();
   for (const r of rows) {
@@ -53,8 +49,23 @@ export function partitionRowsByFacet(
   }
   return [...map.entries()]
     .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .slice(0, maxPanels)
-    .map(([key, panelRows]) => ({ key, rows: panelRows }));
+    .map(([key, rows]) => ({ key, rows }));
+}
+
+export function facetGroupPageCount(rows: unknown[][], facetIdx: number, maxPanels = FACET_MAX_PANELS): number {
+  const n = facetGroupEntries(rows, facetIdx).length;
+  return n === 0 ? 0 : Math.ceil(n / maxPanels);
+}
+
+export function partitionRowsByFacet(
+  rows: unknown[][],
+  facetIdx: number,
+  maxPanels = FACET_MAX_PANELS,
+  page = 0,
+): FacetPanel[] {
+  const all = facetGroupEntries(rows, facetIdx);
+  const start = Math.max(0, page) * maxPanels;
+  return all.slice(start, start + maxPanels);
 }
 
 /** Grid of cells inside a plot rectangle (label strip reserved by caller via smaller h). */

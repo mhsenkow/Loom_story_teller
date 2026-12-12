@@ -25,6 +25,8 @@ export async function exportStoryCarouselZip(
   const dashboard = getState().dashboards.find((d) => d.id === dashboardId);
   const chartIds =
     dashboard?.slots.filter((s) => s.viewType === "chart").map((s) => s.viewId) ?? [];
+  const textSlots =
+    dashboard?.slots.filter((s) => s.viewType === "kpi" || s.viewType === "note" || s.viewType === "query") ?? [];
   if (chartIds.length === 0) return null;
 
   const prevViewId = getState().activeChart?.id ?? getState().chartViews[0]?.id ?? null;
@@ -84,14 +86,29 @@ export async function exportStoryCarouselZip(
       getState().setToast(`${skipped.length} slide(s) failed: ${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""}`);
     }
 
+    const textNotes = textSlots.map((s, i) => {
+      if (s.viewType === "note") return `${i + 1}. Note: ${s.noteBody ?? "(empty)"}`;
+      if (s.viewType === "kpi") return `${i + 1}. KPI ${s.kpiLabel ?? ""}: ${s.kpiValue ?? "—"}`;
+      return `${i + 1}. Query slot (${s.viewId}) — not rendered as PNG; open the dashboard in Loom`;
+    });
+  const omittedLine =
+      textSlots.length > 0
+        ? `\n\n${textSlots.length} non-chart slot(s) are not PNG slides (see kpi-note.txt).\n`
+        : "";
+    if (textSlots.length) {
+      getState().setToast(`${textSlots.length} KPI/note/query slot(s) exported as text only`);
+    }
     const zip = await buildCarouselZip(slides, [
       {
         name: "caption.txt",
-        text: `${dashboard?.name ?? "Story"}\n\n${captionParts.join("\n\n—\n\n")}\n`,
+        text: `${dashboard?.name ?? "Story"}\n\n${captionParts.join("\n\n—\n\n")}\n${omittedLine}`,
       },
+      ...(textNotes.length
+        ? [{ name: "kpi-note.txt", text: textNotes.join("\n") }]
+        : []),
       {
         name: "README.txt",
-        text: `Loom story pack — ${preset.label}\n${slides.length} slides\nDrop into Instagram carousel or Stories in order.\n`,
+        text: `Loom story pack — ${preset.label}\n${slides.length} chart slides${textSlots.length ? ` · ${textSlots.length} text-only slots` : ""}\nDrop into Instagram carousel or Stories in order.\n`,
       },
     ]);
     return { blob: zip, count: slides.length, skipped };

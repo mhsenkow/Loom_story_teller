@@ -274,7 +274,8 @@ export function formatSourceFootnote(
   })();
   if (mode === "name") return p.title;
   if (mode === "credit") {
-    return [p.title, p.credit].filter(Boolean).join(" · ");
+    const isPartialSample = Boolean(p.rowsLabel && (p.rowsLabel.includes(" of ") || p.rowsLabel.includes("truncated")));
+    return [p.title, p.credit, isPartialSample ? p.rowsLabel : null].filter(Boolean).join(" · ");
   }
   const when = p.capturedAt
     ? `as of ${new Date(p.capturedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}`

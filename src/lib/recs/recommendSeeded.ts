@@ -6,6 +6,24 @@
 import { classifyColumns } from "../columnClassify";
 import { COLORS, columnsHaveLatLon, defaultLineAreaAggregate, diversifyRecommendations, isLatLonPair, isRateLikeField, measureColumns, nominalQualityBoost, pearsonAbs, pickColorColumn, sampleNumericPair } from "./columns";
 import { baseConfig } from "./createChartRec";
+
+function averageRanks(vals: number[]): number[] {
+  const idx = vals.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  const out = new Array<number>(vals.length);
+  for (let i = 0; i < idx.length; ) {
+    let j = i + 1;
+    while (j < idx.length && idx[j]!.v === idx[i]!.v) j++;
+    const avg = (i + j - 1) / 2;
+    for (let k = i; k < j; k++) out[idx[k]!.i] = avg;
+    i = j;
+  }
+  return out;
+}
+
+function spearmanAbs(xs: number[], ys: number[]): number {
+  if (xs.length < 3) return 0;
+  return pearsonAbs(averageRanks(xs), averageRanks(ys));
+}
 import { expandRecommendationsWithExtras } from "./expand";
 import { isGeoRegionField } from "../geoFields";
 import { GEO_MAP_KIND_OPTIONS, buildGeoMapRec, geoMapDataSupport, getGeoMapRandomEncoding } from "../geoMapsRec";
@@ -80,12 +98,16 @@ export function recommendSeeded(
         corrNote = "geographic coordinates";
       } else if (pair) {
         const absR = pearsonAbs(pair.xs, pair.ys);
-        if (absR >= 0.75) {
+        const absRho = spearmanAbs(pair.xs, pair.ys);
+        if (absR >= 0.45 && absRho < 0.25 && pair.xs.length >= 12) {
+          score -= 8;
+          corrNote = `outlier-driven (|r|≈${absR.toFixed(2)}, |ρ|≈${absRho.toFixed(2)})`;
+        } else if (absR >= 0.75) {
           score += 22;
-          corrNote = `strong correlation (|r|≈${absR.toFixed(2)})`;
+          corrNote = `strong correlation (|r|≈${absR.toFixed(2)}, |ρ|≈${absRho.toFixed(2)})`;
         } else if (absR >= 0.45) {
           score += 14;
-          corrNote = `moderate correlation (|r|≈${absR.toFixed(2)})`;
+          corrNote = `moderate correlation (|r|≈${absR.toFixed(2)}, |ρ|≈${absRho.toFixed(2)})`;
         } else if (absR >= 0.2) {
           score += 6;
           corrNote = `weak correlation (|r|≈${absR.toFixed(2)})`;
@@ -118,14 +140,17 @@ export function recommendSeeded(
   }
 
   // --- BAR: each nominal × each numeric (sum) — allow up to 50 categories (e.g. US states) ---
+  const isNonAdditive = (fieldName: string) =>
+    isRateLikeField(fieldName) ||
+    /(^|_)(median|mean|avg|average|per|price|index|age|temp|temperature|latitude|longitude|ttm|rolling|cumulative|ytd)($|_)/i.test(fieldName);
   for (const nom of nomCols.slice(0, 5)) {
     if (nom.distinct_count < 2 || nom.distinct_count > 50) continue;
     for (const num of numCols.slice(0, 4)) {
-      const rate = isRateLikeField(num.name);
+      const rate = isNonAdditive(num.name);
       let score = 62;
       if (nom.distinct_count >= 3 && nom.distinct_count <= 20) score += 15;
       score += nominalQualityBoost(nom.name);
-      if (rate) score -= 35; // summing %/rates is almost always wrong
+      if (rate) score -= 35; // summing %/rates/medians/prices is almost always wrong
 
       recs.push({
         id: `bar-sum-${nom.name}-${num.name}`,
@@ -156,7 +181,7 @@ export function recommendSeeded(
   for (const nom of nomCols.slice(0, 4)) {
     if (nom.distinct_count < 2 || nom.distinct_count > 40) continue;
     for (const num of numCols.slice(0, 4)) {
-      const rate = isRateLikeField(num.name);
+      const rate = isNonAdditive(num.name);
       let score = 58;
       if (nom.distinct_count >= 3 && nom.distinct_count <= 20) score += 10;
       score += nominalQualityBoost(nom.name);

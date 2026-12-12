@@ -528,7 +528,7 @@ function buildDataCubeRec(
   const color = sizeField
     ? { field: sizeField, type: "quantitative", aggregate: vlAgg, scale: { scheme: "blues" } }
     : { aggregate: "count", type: "quantitative", scale: { scheme: "blues" } };
-  const aggWord: Record<YAggregateOption, string> = { sum: "sum", mean: "avg", count: "count", min: "min", max: "max" };
+  const aggWord: Record<YAggregateOption, string> = { sum: "sum", mean: "avg", median: "median", count: "count", min: "min", max: "max" };
 
   return {
     id: `gpu-dataCube-${xField}-${y.name}-${z.name}-${sizeField ?? "count"}-${agg}`,

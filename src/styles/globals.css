@@ -54,6 +54,7 @@
 .discover-header-link:hover { color: var(--loom-text); background: var(--loom-surface); }
 .discover-header-link:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: 2px; }
 .discover-icon-button {
+  position: relative;
   display: grid; place-items: center; width: 2.125rem; height: 2.125rem;
   flex-shrink: 0; border-radius: .375rem; color: var(--loom-muted); font-size: 1.125rem;
 }
@@ -130,6 +131,25 @@
 .discover-size-picker button:focus-visible,
 .discover-layout-picker button:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: 2px; }
 
+@media (max-width: 767px) {
+  .discover-size-picker button,
+  .discover-layout-picker button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    padding-inline: .5rem;
+    font-size: .6875rem;
+  }
+  .discover-icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .discover-filter-toggle {
+    display: inline-flex;
+    min-height: 2.75rem;
+    padding-inline: .5rem;
+  }
+}
+
 .discover-scroll {
   overflow-y: auto; overscroll-behavior-y: contain; flex: 1; min-height: 0;
   padding: .75rem .125rem .5rem; margin-inline: -.125rem;
@@ -196,6 +216,13 @@
   background: color-mix(in srgb, var(--loom-surface) 88%, transparent);
   font-size: .5625rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
 }
+/* Item 48: analysis chip when forecast/anomaly preset exists */
+.discover-story-analysis-chip {
+  position: absolute; top: .4rem; right: .4rem; padding: .1rem .35rem;
+  border-radius: .2rem; color: var(--loom-label);
+  background: color-mix(in srgb, var(--loom-surface) 88%, transparent);
+  font-size: .5rem; font-weight: 600; letter-spacing: .03em; pointer-events: none;
+}
 .discover-story-updated {
   position: absolute; top: .5rem; right: .5rem; width: .35rem; height: .35rem;
   border-radius: 50%; background: var(--loom-accent); opacity: .85;
@@ -242,6 +269,10 @@
 .discover-story-open { display: flex; flex: 1; flex-direction: column; text-align: left; min-width: 0; width: 100%; }
 .discover-story-open:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: -3px; border-radius: .3rem; }
 .discover-story-open:disabled { cursor: progress; }
+.discover-story-unit { margin: 0; color: var(--loom-muted); font-size: .5625rem; font-family: var(--font-mono); }
+.discover-variant-strip { display: flex; gap: .35rem; padding: 0 .75rem .55rem; background: var(--chart-bg); }
+.discover-variant-thumb { flex: 1; min-width: 0; border: 1px solid var(--loom-border); border-radius: .35rem; overflow: hidden; padding: 0; background: transparent; cursor: pointer; }
+.discover-variant-thumb > div { height: 3.25rem; }
 .discover-story-preview { position: relative; width: 100%; overflow: hidden; padding: .75rem .75rem 1rem; background: var(--chart-bg); }
 .discover-grid[data-size="compact"] .discover-story-preview { padding: .5rem .5rem .75rem; }
 .discover-grid[data-size="broadsheet"] .discover-story-preview { padding: 1rem 1rem 1.125rem; }
@@ -394,9 +425,10 @@
   .discover-method summary { font-size: .6875rem; }
   .discover-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: .4rem; }
   .discover-grid-lead, .discover-grid-wide, .discover-grid-brief { grid-column: auto; }
+  /* Item 54: phone chart height raised from 5.5rem → 8rem for legibility. */
   .discover-layout-flow .discover-grid-lead .discover-story-preview > div,
   .discover-layout-flow .discover-grid-wide .discover-story-preview > div,
-  .discover-layout-flow .discover-grid-brief .discover-story-preview > div { height: 5.5rem; }
+  .discover-layout-flow .discover-grid-brief .discover-story-preview > div { height: 8rem; }
   .discover-layout-flow .discover-tier-lead .discover-story-open { flex-direction: column; }
   .discover-layout-flow .discover-tier-lead .discover-story-preview {
     width: 100%; border-right: 0;
@@ -419,8 +451,11 @@
   .discover-story-views-count { min-height: 2.25rem; }
   /* Extra bottom room so the absolute kind label still fits under the chart. */
   .discover-story-preview { padding: .35rem .35rem 1.125rem; }
-  .discover-story-preview > div { height: 5.5rem; }
+  .discover-story-preview > div { height: 8rem; }
   .discover-layout-tiles .discover-story-preview > div { height: auto; }
+  /* Item 54: hide kind chip when chart area is shorter than 6rem */
+  .discover-story-preview > div:has(canvas) { container-type: size; }
+  @container (max-height: 6rem) { .discover-story-kind { display: none; } }
   .discover-layout-list .discover-story-preview { width: 5.5rem; }
   .discover-layout-list .discover-story-preview > div { height: 4rem; }
   .discover-layout-list .discover-story-blurb { display: none; }
@@ -489,8 +524,6 @@ code, pre, .font-mono { font-variant-ligatures: none; }
   --weight-ui-strong: 600;
   /* Primary button foreground — overridden when accent fails WCAG on white */
   --btn-primary-fg: #ffffff;
-  /* Secondary label token (stronger than muted for captions / chart axes) */
-  --color-label: #a4a4b2;
 
   /* ---- Layout ---- */
   --sidebar-width: 260px;

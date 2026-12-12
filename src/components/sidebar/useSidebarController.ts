@@ -142,6 +142,9 @@ export function useSidebarController() {
     }
     const inc = inspect.tabularDiagnostics?.incompatible_count ?? 0;
     if (inc > 0) parts.push(`${inc} mixed-type cell(s)`);
+    if (inspect.xlsxMeta && inspect.xlsxMeta.sheets.length > 1) {
+      parts.push(`sheet “${inspect.xlsxMeta.sheet}” (1 of ${inspect.xlsxMeta.sheets.length} sheets)`);
+    }
     return parts.length ? parts.join("; ") : null;
   }
 
@@ -212,6 +215,10 @@ export function useSidebarController() {
           if (!isActiveWebImport(importId)) break;
           const path = webFileStablePathFromFile(file);
           const displayName = webFileDisplayName(path);
+          if (inspect.xlsxMeta && inspect.xlsxMeta.sheets.length > 1) {
+            const { rekeyXlsxWorkbook } = await import("@/lib/webIngest");
+            rekeyXlsxWorkbook(`__file__:${file.name}:${file.size}`, path);
+          }
           cache[path] = inspect;
           entries.push({
             path,
@@ -503,7 +510,7 @@ export function useSidebarController() {
     if (sidebarOverlays && sidebarOpen) toggleSidebar();
     try {
       const cached = webFileCache[file.path];
-      const result = cached ?? await inspectFile(file.path, 500);
+      const result = cached ?? await inspectFile(file.path, 2500);
       if (useLoomStore.getState().selectedFile?.path !== file.path) return;
       activateDataset({ file, stats: result.stats, sample: result.sample, inspectingFilePath: null });
       if (useLoomStore.getState().dataRegionOpen) { setDataRegionOpen(false); setDataSourcesExpanded(false); }
@@ -725,6 +732,9 @@ export function useSidebarController() {
       const { text, truncated } = await fetchCsvTextWeb(url);
       const path = webFileStablePathFromFile(new File([], name));
       const { inspect, extension } = await ingestWebBytes(name, { text });
+      if (truncated) {
+        inspect.sample = { ...inspect.sample, truncated: true };
+      }
       const rowCount = inspect.sample.total_rows ?? inspect.sample.rows.length;
       const { guessHomepageFromDataUrl } = await import("@/lib/dataProvenance");
       const entry: FileEntry = {

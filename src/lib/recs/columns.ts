@@ -30,10 +30,18 @@ export function defaultLineAreaAggregate(yField: string | null, columns: ColumnI
   return "mean";
 }
 
-/** Numeric columns suitable as measures (excludes ids, ranks, zip codes, etc.). */
+/** Angles / bearings — circular quantities; never sum or mean as ordinary measures. */
+export function isCircularColumn(name: string): boolean {
+  const n = name.toLowerCase();
+  return /^(wind_dir|bearing|true_track|raan|mean_anomaly|arg_perigee|heading|azimuth)$/.test(n)
+    || /(^|_)(bearing|heading|azimuth|wind_dir|true_track|raan|mean_anomaly|arg_perigee)($|_)/.test(n);
+}
+
+/** Numeric columns suitable as measures (excludes ids, ranks, zip codes, angles, etc.). */
 export function isMeasureColumn(c: ColumnInfo, rowCount?: number): boolean {
   if (inferType(c.data_type, c.name, c.min_value, c.max_value) !== "quantitative") return false;
   const n = c.name.toLowerCase();
+  if (isCircularColumn(n)) return false;
   if (/^(id|uuid|guid|objectid|fid|fips|zip|zipcode|postal|rank|rownum|seq|index|namespace|ns|status|status_code|type_code|category_id|cat|weekday|dow)$/.test(n)) return false;
   if (/(^|_)(id|code|key|ref|rank|fips|zipcode)($|_)/.test(n)) return false;
   // "disaster_number", "case_no": identifiers, not quantities ("number_of_x" stays a measure).

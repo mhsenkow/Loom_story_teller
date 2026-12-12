@@ -155,29 +155,18 @@ async function downscaleBlob(
   }
 }
 
-/** Apply burn-in footer onto a PNG blob (post-process). */
+/** Apply burn-in footer onto a PNG blob inside a padded outer bottom frame so chart ink is never covered. */
 export async function applyBurnInToPng(
   blob: Blob,
   sourceLabel?: string | null,
 ): Promise<Blob> {
   const st = useLoomStore.getState();
-  if ((st.chartVisualOverrides.sourceFootnote ?? "credit") !== "off") {
-    return blob;
-  }
-  try {
-    const { formatChartTimeFootnote } = await import("@/lib/chartTime");
-    const rows = st.sampleRows;
-    const timeLine = formatChartTimeFootnote(
-      rows?.rows,
-      rows?.columns,
-      st.activeChart,
-      st.columnStats,
-    );
-    if (timeLine) return blob;
-  } catch {
-    /* keep burn-in path */
-  }
-  const burnIn = st.exportBurnIn;
+  const hasOnChartSourceFootnote = (st.chartVisualOverrides.sourceFootnote ?? "credit") !== "off";
+  const burnIn = {
+    ...st.exportBurnIn,
+    // Avoid duplicating source credit if already drawn in the chart footnote, but NEVER suppress timestamp/handle/mark.
+    includeSource: hasOnChartSourceFootnote ? false : st.exportBurnIn.includeSource,
+  };
   if (
     !burnIn.includeSource &&
     !burnIn.includeTimestamp &&
@@ -188,17 +177,20 @@ export async function applyBurnInToPng(
   }
   try {
     const bmp = await createImageBitmap(blob);
+    const footerH = Math.max(30, Math.round(Math.min(bmp.width, bmp.height) * 0.045));
     const c = document.createElement("canvas");
     c.width = bmp.width;
-    c.height = bmp.height;
+    c.height = bmp.height + footerH;
     const ctx = c.getContext("2d");
     if (!ctx) {
       bmp.close();
       return blob;
     }
+    const theme = getThemeUiColors(st.appSettings.theme);
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(bmp, 0, 0);
     bmp.close();
-    const theme = getThemeUiColors(useLoomStore.getState().appSettings.theme);
     drawExportBurnIn(ctx, c.width, c.height, {
       burnIn,
       sourceLabel,

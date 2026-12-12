@@ -70,7 +70,14 @@ export function createTableSlice(set: Setter) {
         }
         return next;
       }),
-    resetViewCohort: () => set((s) => ({ ...resetViewCohortPatch(), lockedColorField: s.lockedColorField })),
+    resetViewCohort: () =>
+      set((s) => ({
+        ...resetViewCohortPatch(),
+        lockedColorField: s.lockedColorField,
+        ...(s.activeChart?.timeWindow
+          ? { activeChart: { ...s.activeChart, timeWindow: null, timeWindowField: null } }
+          : {}),
+      })),
     unlockColorAndResetLocks: () => set({ lockedColorField: null }),
     pushTableUndo: () =>
       set((s) => ({ tableUndoStack: [snapshotTableState(s), ...s.tableUndoStack].slice(0, 20), tableRedoStack: [] })),

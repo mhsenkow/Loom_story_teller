@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+test.skip(!process.env.LOOM_E2E, "Set LOOM_E2E=1 with a production static export");
+
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 568 }]) {
   test.describe(`3D camera at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, isMobile: viewport.width < 768, hasTouch: viewport.width < 768, deviceScaleFactor: 1 });

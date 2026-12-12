@@ -69,6 +69,7 @@ export { CUBE_MAX_BINS, pickDataCubeEncoding, rankCubeDimensions } from "./dataC
 const AGG_LABEL: Record<YAggregateOption, string> = {
   sum: "Sum",
   mean: "Average",
+  median: "Median",
   count: "Count",
   min: "Min",
   max: "Max",
@@ -258,12 +259,14 @@ class Acc {
   min = Infinity;
   max = -Infinity;
   first = -1;
+  vals: number[] = [];
   add(r: number, v: number) {
     this.count += 1;
     if (this.first === -1) this.first = r;
     if (Number.isFinite(v)) {
       this.valid += 1;
       this.sum += v;
+      if (this.vals.length < 512) this.vals.push(v);
       if (v < this.min) this.min = v;
       if (v > this.max) this.max = v;
     }
@@ -275,6 +278,12 @@ class Acc {
     if (this.valid === 0) return null;
     if (agg === "sum") return this.sum;
     if (agg === "mean") return this.sum / this.valid;
+    if (agg === "median") {
+      if (!this.vals.length) return this.sum / this.valid;
+      const sorted = [...this.vals].sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+    }
     return agg === "min" ? this.min : this.max;
   }
 }

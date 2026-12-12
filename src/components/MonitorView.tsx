@@ -17,6 +17,7 @@ import { MONITOR_TEMPLATES } from "@/lib/monitoring/templates";
 import { notificationPermission, requestNotificationPermission, type NotifyPermission } from "@/lib/monitoring/notify";
 import { runMonitorNow } from "@/lib/monitoring/runner";
 import { openMonitorChart } from "@/lib/monitoring/openChart";
+import { seedDiveFromMonitor } from "@/lib/monitoring/seedDiveFromMonitor";
 import { exportMonitorsJson, parseMonitorsJson } from "@/lib/monitoring/storage";
 import { downloadBlob } from "@/lib/download";
 import { ALERT_OUTCOME_LABELS, type AlertOutcome, type CheckRecord, type CheckStatus, type Monitor, type MonitorAlert } from "@/lib/monitoring/types";
@@ -34,6 +35,7 @@ import { draftForFeed, type MonitorDraft } from "@/lib/monitoring/templates";
 import type { QueryResult } from "@/lib/queryTypes";
 import { MonitorSparkline } from "./monitor/MonitorSparkline";
 import { friendlyError } from "./sidebar/shared";
+import EmptyState from "@/components/EmptyState";
 
 const STATUS_STYLE: Record<CheckStatus | "idle" | "paused", { dot: string; label: string }> = {
   ok: { dot: "bg-loom-success", label: "OK" },
@@ -90,9 +92,33 @@ function AlertReview({ alert, monitor }: { alert: MonitorAlert; monitor?: Monito
       </div>
       {monitor?.decision && <p className="text-xs text-loom-muted"><span className="text-loom-label">Planned action:</span> {monitor.decision}</p>}
       {monitor && (
-        <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border" onClick={() => void openMonitorChart(monitor)}>
-          {monitor.chart ? `See it on “${monitor.chart.title}”` : "See it on a chart"} →
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border" onClick={() => void openMonitorChart(monitor)}>
+            {monitor.chart ? `See it on “${monitor.chart.title}”` : "See it on a chart"} →
+          </button>
+          <button
+            type="button"
+            className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border"
+            onClick={() =>
+              void openMonitorChart(monitor).then(() => {
+                useLoomStore.getState().setViewMode("explorer");
+              })
+            }
+          >
+            Inspect in Explorer
+          </button>
+          <button
+            type="button"
+            className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border"
+            onClick={() => {
+              void openMonitorChart(monitor).then(() => {
+                if (monitor) seedDiveFromMonitor(monitor);
+              });
+            }}
+          >
+            Slice in Dive
+          </button>
+        </div>
       )}
       <div className="space-y-1.5">
         <p className="text-2xs text-loom-label uppercase tracking-wide">What happened?</p>
@@ -155,7 +181,11 @@ function ForYourData() {
     if (!kind || !activeChart) return null;
     const s = useLoomStore.getState();
     const title = s.chartTitleOverrides?.[activeChart.id] ?? activeChart.title;
-    const r = monitorDraftFromChart(activeChart, path, chartLinkFromState(s), title);
+    const r = monitorDraftFromChart(activeChart, path, chartLinkFromState(s), title, {
+      tableColumnFilters: s.tableColumnFilters,
+      viewTimeField: s.viewTimeField,
+      viewTimeWindow: s.viewTimeWindow,
+    });
     return "draft" in r ? r.draft : null;
   }, [kind, activeChart, path]);
   const suggestions = useMemo(() => (kind && feed.sample ? suggestMonitorsForFeed(kind, feed.sample as QueryResult) : []), [kind, feed.sample]);
@@ -187,7 +217,18 @@ function ForYourData() {
   );
 }
 
+function useScheduleMaySlip(): boolean {
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.visibilityState === "hidden");
+  useEffect(() => {
+    const onVis = () => setHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  return hidden;
+}
+
 function MonitorCard({ m, checks, alerts }: { m: Monitor; checks: CheckRecord[]; alerts: MonitorAlert[] }) {
+  const tabHidden = useScheduleMaySlip();
   const running = useLoomStore((s) => s.monitorsRunning.includes(m.id));
   const { setMonitorEnabled, removeMonitor, openMonitorEditor, setToast } = useLoomStore.getState();
   const now = useNow();
@@ -221,6 +262,9 @@ function MonitorCard({ m, checks, alerts }: { m: Monitor; checks: CheckRecord[];
       <p className="text-2xs text-loom-muted"><span className="text-loom-label">Decision:</span> {m.decision}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-loom-muted">
         <span>{describeSchedule(m.schedule)}</span>
+        {!m.cloud && tabHidden && m.enabled && (
+          <span className="loom-badge" title="Background tabs run checks less often in the browser">May slip</span>
+        )}
         {last && <span>Last {ago(last.at, now)}</span>}
         {m.enabled && m.nextRunAt != null && <span>Next {m.nextRunAt <= now ? "now" : ago(m.nextRunAt, now)}</span>}
         {m.expected.length > 0 && <span>{m.expected.length} expected window{m.expected.length > 1 ? "s" : ""}</span>}
@@ -344,6 +388,9 @@ export function MonitorView() {
 
         {monitors.length === 0 ? (
           <section className="space-y-3" aria-labelledby="mon-start">
+            <EmptyState variant="quiet" title="No monitors yet" compact>
+              Name the decision each metric supports — then Loom watches the feed and asks what you did when it fires.
+            </EmptyState>
             <h2 id="mon-start" className="text-sm font-medium text-loom-text">{hasFeedOpen ? "Or start from an example" : "Start from an example"}</h2>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {MONITOR_TEMPLATES.map((t) => (

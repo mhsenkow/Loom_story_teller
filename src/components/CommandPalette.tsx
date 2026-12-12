@@ -41,6 +41,8 @@ import { loadWebFileIndex } from "@/lib/webFileStore";
 import { requestLoadRemoteCsv, requestOpenRecentFile } from "@/lib/loomDatasetEvents";
 import { requestWhatsNew } from "@/lib/changelog";
 import { VISUAL_PRESETS, type VisualPresetId } from "@/lib/lookSystem";
+import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
+import { pickDefaultTimeField } from "@/lib/chartTime";
 
 export type CommandPaletteProps = {
   open: boolean;
@@ -224,7 +226,46 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         const ask = match.nlAsk?.trim() || query.trim();
         store.setNlQueryInput(ask);
         store.setViewMode("query");
+        if (isOllamaConfigured() && columnStats.length && selectedFile) {
+          const tableName = selectedFile.name.replace(/\.[^.]+$/, "") || "data";
+          setBusy(true);
+          void generateSqlFromOllama(
+            ask,
+            tableName,
+            columnStats,
+            useLoomStore.getState().sampleRows?.rows,
+          ).then((sql) => {
+            if (sql) {
+              store.setQuerySql(sql);
+              store.setToast("SQL ready — run or edit");
+            } else {
+              store.setToast("Couldn't generate SQL — edit the ask or check Local AI");
+            }
+            setBusy(false);
+            onClose();
+          });
+          return;
+        }
         store.setToast("Query — finish or edit the ask");
+        onClose();
+        return;
+      }
+      if (id === "action:apply-filter" && match.tableFilterPatch) {
+        const next = { ...store.tableColumnFilters, ...match.tableFilterPatch };
+        store.setTableColumnFilters(next);
+        store.setViewMode("explorer");
+        store.setToast("Filter applied");
+        onClose();
+        return;
+      }
+      if (id === "action:apply-time" && match.timeWindow) {
+        const field = store.viewTimeField ?? pickDefaultTimeField(columnStats, activeChart);
+        if (!field) {
+          store.setToast("No time column for that window");
+          return;
+        }
+        store.setViewTimeWindow(field, match.timeWindow);
+        store.setToast(`Time window · ${match.timeWindow}`);
         onClose();
         return;
       }
@@ -258,8 +299,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         return;
       }
       if (id === "action:reset-view") {
+        const hadColor = !!store.lockedColorField;
         store.resetViewCohort();
-        store.setToast("View reset");
+        store.setToast(hadColor ? "View reset · color lock kept" : "View reset");
         onClose();
         return;
       }
@@ -289,16 +331,40 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         store.setLockedColorField(col);
         if (activeChart && columnStats.length) {
           const tableName = selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data";
-          const fit = fitEncodingToKind(activeChart.kind, columnStats, activeChart, {
+          const c = activeChart;
+          const fit = fitEncodingToKind(c.kind, columnStats, c, {
             lockedColorField: col,
           });
           const rec = createChartRec(
-            activeChart.kind,
+            c.kind,
             columnStats,
             fit.xField,
             fit.yField,
             fit.colorField,
             tableName,
+            {
+              sizeField: c.sizeField ?? null,
+              zField: c.zField ?? null,
+              rowField: c.rowField ?? null,
+              yAggregate: c.yAggregate ?? null,
+              topN: c.topN ?? null,
+              groupInto: c.groupInto ?? null,
+              y2Field: c.y2Field ?? null,
+              comparePrevious: c.comparePrevious ?? null,
+              barStackMode: c.barStackMode ?? undefined,
+              rollingWindow: c.rollingWindow ?? null,
+              yScale: c.yScale ?? null,
+              seriesNormalize: c.seriesNormalize ?? null,
+              residualOverlay: c.residualOverlay ?? null,
+              anomalyHighlight: c.anomalyHighlight ?? null,
+              bumpMode: c.bumpMode ?? null,
+              wordCloudMode: c.wordCloudMode ?? null,
+              pyramidScaleMode: c.pyramidScaleMode ?? null,
+              deltaDisplay: c.deltaDisplay ?? null,
+              layoutDirection: c.layoutDirection ?? null,
+              timeWindowField: c.timeWindowField ?? null,
+              timeWindow: c.timeWindow ?? null,
+            },
           );
           if (rec) {
             store.setActiveChart(rec);
@@ -351,10 +417,33 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               yField: named[1] ?? columnStats[1]?.name ?? columnStats[0]?.name ?? "",
               colorField: named[2] ?? lockedColorField,
             };
-        if (named[0]) fit.xField = named[0];
-        if (named[1]) fit.yField = named[1];
-        if (named[2]) fit.colorField = named[2];
-        else if (lockedColorField) fit.colorField = lockedColorField;
+        if (named.length > 0) {
+          const byName = new Map(columnStats.map((c) => [c.name, c]));
+          const isTemporal = (n: string) => /DATE|TIME/i.test(byName.get(n)?.data_type ?? "");
+          const isNumeric = (n: string) => /INT|FLOAT|DOUBLE|DECIMAL|REAL/i.test(byName.get(n)?.data_type ?? "");
+          const temporalNamed = named.filter(isTemporal);
+          const numericNamed = named.filter((n) => !isTemporal(n) && isNumeric(n));
+          const nominalNamed = named.filter((n) => !isTemporal(n) && !isNumeric(n));
+          if (kind === "scatter" || kind === "bubble" || kind === "hexbin") {
+            if (numericNamed[0]) fit.xField = numericNamed[0];
+            if (numericNamed[1]) fit.yField = numericNamed[1];
+            if (nominalNamed[0]) fit.colorField = nominalNamed[0];
+            else if (lockedColorField) fit.colorField = lockedColorField;
+          } else {
+            if (temporalNamed[0]) fit.xField = temporalNamed[0];
+            else if (nominalNamed[0]) fit.xField = nominalNamed[0];
+            else if (named[0]) fit.xField = named[0];
+
+            if (numericNamed[0] && numericNamed[0] !== fit.xField) fit.yField = numericNamed[0];
+            else if (named[1] && named[1] !== fit.xField) fit.yField = named[1];
+
+            const colorCandidate = nominalNamed.find((n) => n !== fit.xField) ?? named.find((n) => n !== fit.xField && n !== fit.yField);
+            if (colorCandidate) fit.colorField = colorCandidate;
+            else if (lockedColorField) fit.colorField = lockedColorField;
+          }
+        } else if (lockedColorField) {
+          fit.colorField = lockedColorField;
+        }
         const rawExtras = match.chartExtras ?? {};
         const extras = {
           ...rawExtras,
@@ -488,26 +577,27 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       className="!items-start sm:!items-start pt-[min(18vh,7rem)] sm:pt-[min(22vh,9rem)]"
     >
       <div
-        className="loom-command-glass w-full rounded-2xl border border-white/15 shadow-loom-lg overflow-hidden"
+        className="loom-command-glass w-full rounded-2xl border border-loom-border/60 shadow-loom-lg overflow-hidden"
         style={{
           background: "color-mix(in srgb, var(--glass-1) 88%, transparent)",
           backdropFilter: "blur(18px) saturate(160%)",
           WebkitBackdropFilter: "blur(18px) saturate(160%)",
         }}
       >
-        <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-white/10">
+        <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-loom-border/50">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="text-loom-muted shrink-0">
             <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.6" />
             <path d="M16 16l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <input aria-label="Value"
+          <input
+            aria-label="Search commands, views, and charts"
             ref={inputRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Try: distribution, over time, site vs cfs, tufte, flood…"
-            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-loom-text placeholder:text-loom-muted/80 font-mono"
+            className="flex-1 min-w-0 bg-transparent border-0 outline-none focus-visible:ring-1 focus-visible:ring-loom-accent rounded text-sm text-loom-text placeholder:text-loom-muted/80 font-mono"
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={matches[active] ? `${listId}-${active}` : undefined}
@@ -515,16 +605,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             spellCheck={false}
             disabled={busy}
           />
-          <button aria-label="<button
-            type=&quot;button&quot;
-            title={listening ? &quot;Stop listening"
+          <button
+            aria-label={listening ? "Stop voice input" : "Speak a command"}
             type="button"
             title={listening ? "Stop listening" : "Speak a command"}
             aria-pressed={listening}
             className={`shrink-0 size-8 grid place-items-center rounded-full border transition-colors ${
               listening
                 ? "border-loom-accent bg-loom-accent/20 text-loom-accent animate-pulse"
-                : "border-white/15 text-loom-muted hover:text-loom-text hover:border-loom-accent/40"
+                : "border-loom-border/60 text-loom-muted hover:text-loom-text hover:border-loom-accent/40"
             }`}
             onClick={() => {
               type SpeechRec = {
@@ -576,7 +665,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               <path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </button>
-          <kbd className="shrink-0 text-[10px] font-mono tracking-wide px-1.5 py-0.5 rounded-md border border-white/15 text-loom-muted bg-black/20">
+          <kbd className="shrink-0 text-[10px] font-mono tracking-wide px-1.5 py-0.5 rounded-md border border-loom-border/60 text-loom-muted bg-loom-elevated/80">
             ESC
           </kbd>
         </div>
@@ -595,7 +684,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 <button
                   key={chip}
                   type="button"
-                  className="px-2.5 py-1 rounded-full text-2xs font-mono border border-white/10 bg-black/25 text-loom-text hover:border-loom-accent/50 hover:bg-loom-accent/10 transition-colors"
+                  className="px-2.5 py-1 rounded-full text-2xs font-mono border border-loom-border/50 bg-loom-elevated/70 text-loom-text hover:border-loom-accent/50 hover:bg-loom-accent/10 transition-colors"
                   onClick={() => {
                     const item = COMMAND_PALETTE_ITEMS.find((i) => i.id === id);
                     if (item) void run({ ...item, score: 1 });
@@ -618,7 +707,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 <button
                   type="button"
                   className={`w-full text-left px-3.5 py-2.5 flex items-baseline justify-between gap-3 transition-colors ${
-                    i === active ? "bg-loom-accent/15 text-loom-text" : "text-loom-text hover:bg-white/5"
+                    i === active ? "bg-loom-accent/15 text-loom-text" : "text-loom-text hover:bg-loom-elevated/60"
                   }`}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => void run(m)}

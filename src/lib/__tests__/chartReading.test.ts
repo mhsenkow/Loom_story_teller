@@ -66,8 +66,18 @@ describe("chart readings", () => {
     const reading = buildChartReading(chart("bar"), [hit("A", 2), hit("missing", NaN), auxiliary])!;
     expect(reading.headline).toBe("A is highest at 2.");
   });
+  it("summarizes scatter correlation from plotted readings", () => {
+    const pts = [hit("a", 1, 0), hit("b", 2, 1), hit("c", 3, 2)];
+    const reading = buildChartReading(chart("scatter"), pts)!;
+    expect(reading.headline).toMatch(/association between day and Average sales/);
+    expect(reading.headline).toMatch(/R²/);
+  });
+  it("summarizes box medians per group", () => {
+    const reading = buildChartReading(chart("box"), [hit("East", 10), hit("West", 20)])!;
+    expect(reading.headline).toContain("West has the highest median");
+  });
   it("does not explain unsupported or ambiguous recipes", () => {
-    for (const rec of [chart("scatter"), chart("line", { rowField: "city" }), chart("line", { y2Field: "profit" }), chart("line", { comparePrevious: true })]) {
+    for (const rec of [chart("line", { rowField: "city" }), chart("line", { y2Field: "profit" }), chart("line", { comparePrevious: true })]) {
       expect(buildChartReading(rec, [hit("A", 3, 0)])).toBeNull();
     }
     expect(buildChartReading(chart("bar"), [])).toBeNull();

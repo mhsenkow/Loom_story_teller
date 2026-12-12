@@ -22,6 +22,7 @@ import {
   restoreChartRec,
 } from "@/lib/chartLink";
 import { sanitizeChartVisualOverrides } from "@/lib/chartVisualSanitize";
+import { analysisScope } from "@/lib/timeSeriesAnalysis";
 import { storyIdFromSharedPath } from "@/lib/shareLineage";
 import { publicLoomWebOrigin } from "@/lib/publicOrigin";
 
@@ -60,6 +61,10 @@ export function ChartLinkSync() {
   const inspectingFilePath = useLoomStore((s) => s.inspectingFilePath);
   const chartLink = useLoomStore((s) => s.chartLink);
   const pinnedTooltips = useLoomStore((s) => s.pinnedTooltips);
+  const focusedSeries = useLoomStore((s) => s.focusedSeries);
+  const customRefLines = useLoomStore((s) => s.customRefLines);
+  const chartAnnotations = useLoomStore((s) => s.chartAnnotations);
+  const smartResults = useLoomStore((s) => s.smartResults);
   const prevView = useRef<string | null>(null);
 
   // Apply a shared link once its dataset (columns + rows) is open.
@@ -109,6 +114,24 @@ export function ChartLinkSync() {
           columns: p.c,
         })),
       ],
+      focusedSeries: chartLink.focusedSeries ?? null,
+      customRefLines: chartLink.refLines?.length
+        ? {
+            ...s.customRefLines,
+            [rec.id]: chartLink.refLines.map((r, i) => ({
+              id: `rl-link-${i}`,
+              axis: r.axis,
+              value: r.value,
+              label: r.label ?? "",
+            })),
+          }
+        : s.customRefLines,
+      chartAnnotations: chartLink.annotations?.length
+        ? { ...s.chartAnnotations, [rec.id]: chartLink.annotations }
+        : s.chartAnnotations,
+      smartResults: chartLink.analysis
+        ? { ...s.smartResults, analysis: { scope: analysisScope(rec), ...chartLink.analysis } }
+        : s.smartResults,
     });
     // Snapshot reopen already toasted in WebSessionResume — don't stack a second one.
     if (!storyIdFromSharedPath(selectedFile.path)) {
@@ -155,6 +178,10 @@ export function ChartLinkSync() {
       showMarginals,
       appSettings: { chartAspect, chartDevice },
       pinnedTooltips,
+      focusedSeries,
+      customRefLines,
+      chartAnnotations,
+      smartResults,
     });
     if (!link) return;
     const hash = `#${encodeChartLink(link)}`;
@@ -176,6 +203,10 @@ export function ChartLinkSync() {
     chartAspect,
     chartDevice,
     pinnedTooltips,
+    focusedSeries,
+    customRefLines,
+    chartAnnotations,
+    smartResults,
   ]);
 
   return null;

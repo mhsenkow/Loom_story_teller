@@ -86,6 +86,10 @@ pub const SOURCE_SPECS: &[SourceSpec] = &[
             ("tsunami", B),
             ("sig", I),
             ("net", V),
+            ("felt", I),
+            ("cdi", D),
+            ("mmi", D),
+            ("alert", V),
         ],
         order_by: "ts DESC",
         poll_secs: 60,
@@ -2127,6 +2131,10 @@ pub(crate) fn usgs_rows(body: &Value) -> Result<Vec<Row>, String> {
                 Cell::Bool(p.get("tsunami").and_then(as_i64_loose) == Some(1)),
                 ji(p.get("sig")),
                 js(p.get("net")),
+                ji(p.get("felt")),
+                jf(p.get("cdi")),
+                jf(p.get("mmi")),
+                js(p.get("alert")),
             ])
         })
         .collect())

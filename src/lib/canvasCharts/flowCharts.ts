@@ -264,7 +264,8 @@ export function renderFullSankey(ctx: CanvasRenderingContext2D, rows: unknown[][
     const src = String(r[xi]);
     const tgt = String(r[targetIdx]);
     const v = yi >= 0 && targetIdx !== yi ? chartNumber(r[yi]) : 1;
-    const val = isNaN(v) ? 1 : Math.abs(v);
+    if (yi >= 0 && targetIdx !== yi && isNaN(v)) continue;
+    const val = Math.abs(yi >= 0 && targetIdx !== yi ? v : 1);
     const key = `${src}\0${tgt}`;
     flows.set(key, (flows.get(key) ?? 0) + val);
     sourceTotals.set(src, (sourceTotals.get(src) ?? 0) + val);

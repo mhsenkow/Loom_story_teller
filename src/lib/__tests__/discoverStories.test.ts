@@ -68,8 +68,8 @@ describe("discoverStories", () => {
     expect(DISCOVER_STORY_LIMIT).toBeGreaterThanOrEqual(ALL_SOURCE_KINDS.length * VARIANTS_PER_SOURCE);
   });
 
-  it("caps the mobile gallery at 120 after considering the full per-feed breadth", () => {
-    expect(DISCOVER_STORY_LIMIT_MOBILE).toBe(120);
+  it("caps the mobile gallery at 256 after considering the full per-feed breadth", () => {
+    expect(DISCOVER_STORY_LIMIT_MOBILE).toBe(256);
     expect(VARIANTS_PER_SOURCE_MOBILE).toBe(VARIANTS_PER_SOURCE);
     expect(VARIANTS_PER_SOURCE_MOBILE * ALL_SOURCE_KINDS.length).toBeGreaterThanOrEqual(
       DISCOVER_STORY_LIMIT_MOBILE,

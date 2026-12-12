@@ -2,7 +2,7 @@
 "use client";
 import { useState } from "react";
 import { useAnalysisConfig } from "./AnalysisCards";
-import { eventPosition } from "@/lib/timeSeriesAnalysis";
+import { eventPosition, eventsAvailable } from "@/lib/timeSeriesAnalysis";
 import { useLoomStore } from "@/lib/store";
 
 export default function OverlaysTab() {
@@ -13,7 +13,11 @@ export default function OverlaysTab() {
   const [error, setError] = useState("");
   const kind = series.kind;
   const events = config.events ?? [];
-  const issue = unavailable ?? (kind === "band" ? "Choose a date or numeric X axis for event overlays." : null);
+  const chart = useLoomStore((s) => s.activeChart);
+  const issue =
+    !eventsAvailable(chart)
+      ? "Event bands work on line, area, and bar charts with a date or numeric X axis."
+      : unavailable ?? (kind === "band" ? "Choose a date or numeric X axis for event overlays." : null);
   return <div className="p-3 space-y-4">
     <div><h2 className="text-base font-semibold">What else was happening?</h2><p className="mt-1 text-xs text-loom-muted">Put launches, incidents, campaigns, and other context beside your time series. A marker shows when; a shaded range shows how long.</p></div>
     {issue && <p className="text-xs text-loom-muted">{issue}</p>}

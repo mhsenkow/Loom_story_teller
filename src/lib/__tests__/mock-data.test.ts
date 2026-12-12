@@ -7,6 +7,8 @@ import {
   sniffCsvDelimiter,
   coerceCsvNumber,
   parseCsvToInspectResult,
+  detectWideTimeColumns,
+  unpivotWideTable,
   looksLikeSpreadsheetBinary,
   inspectFromTabular,
   inferTabularColumnTypes,
@@ -218,14 +220,19 @@ c,only-d,d
       expect(inferTabularColumnTypes(columns, lex2)[0]).toBe("DATE");
     });
 
-    it("normalizes booleans to 0/1 consistently across formats", () => {
+    it("keeps native and string booleans as BOOLEAN flags", () => {
       const { sample } = inspectFromTabular(
         ["flag"],
-        [[true], [false], ["true"]],
+        [[true], [false], ["true"], ["false"]],
       );
-      expect(sample.types[0]).toBe("DOUBLE");
-      expect(sample.rows[0]![0]).toBe(1);
-      expect(sample.rows[1]![0]).toBe(0);
+      expect(sample.types[0]).toBe("BOOLEAN");
+      expect(sample.rows.map((r) => r[0])).toEqual([true, false, true, false]);
+    });
+
+    it("keeps the last CSV record when the file has no trailing newline", () => {
+      const { sample } = parseCsvToInspectResult("eof.csv", "a,b\n1,2\n3,4");
+      expect(sample.rows).toHaveLength(2);
+      expect(sample.rows[1]).toEqual([3, 4]);
     });
 
     it("preserves ZIP, FIPS, and long digit identifiers as strings", () => {
@@ -251,6 +258,76 @@ c,only-d,d
       expect(sniffCsvDelimiter("a\tb\tc\n1\t2\t3")).toBe("\t");
       expect(sniffCsvDelimiter("a;b;c\n1;2;3")).toBe(";");
       expect(sniffCsvDelimiter("a,b,c\n1,2,3")).toBe(",");
+    });
+  });
+
+  describe("Dieter Rams ingest honesty", () => {
+    it("does not flag DATE cells as mixed-type DOUBLE errors", () => {
+      const { sample, diagnostics } = inspectFromTabular(
+        ["recorded_on", "amount"],
+        [
+          ["2026-01-15", "$1.2M"],
+          ["2026-02-20", "$500K"],
+          ["2026-03-25", "($250K)"],
+        ],
+      );
+      expect(sample.types).toEqual(["DATE", "DOUBLE"]);
+      expect(diagnostics.incompatible_count).toBe(0);
+      expect(sample.rows.map((r) => r[1])).toEqual([1_200_000, 500_000, -250_000]);
+    });
+
+    it("detects column units and EU number locale consistently", () => {
+      const { stats, sample } = inspectFromTabular(
+        ["Price", "Margin", "EU_Rev"],
+        [
+          ["$1,200", "14.5%", "1.234,56"],
+          ["$2,400", "(3.2%)", "1.234"],
+          ["$3,100", "8.0%", "2.500,00"],
+        ],
+      );
+      expect(stats[0]?.unit).toBe("USD");
+      expect(stats[1]?.unit).toBe("%");
+      expect(sample.rows.map((r) => r[1])).toEqual([14.5, -3.2, 8]);
+      expect(sample.rows.map((r) => r[2])).toEqual([1234.56, 1234, 2500]);
+    });
+
+    it("normalizes non-ISO EU slash and month-name dates to ISO", () => {
+      const { sample, diagnostics } = inspectFromTabular(
+        ["d_eu", "d_named"],
+        [
+          ["15/03/2024", "Mar 15, 2024"],
+          ["22/04/2024", "Apr 22, 2024"],
+          ["01/05/2024", "May 1, 2024"],
+        ],
+      );
+      expect(sample.types).toEqual(["DATE", "DATE"]);
+      expect(diagnostics.incompatible_count).toBe(0);
+      expect(sample.rows[0]).toEqual(["2024-03-15", "2024-03-15"]);
+      expect(sample.rows[2]).toEqual(["2024-05-01", "2024-05-01"]);
+    });
+
+    it("reports truncated=true and honest total_rows when CSV exceeds row cap", () => {
+      const csv = ["x,y", ...Array.from({ length: 12 }, (_, i) => `${i},${i * 2}`)].join("\n");
+      const { sample } = parseCsvToInspectResult("big.csv", csv, 6);
+      expect(sample.rows.length).toBe(5);
+      expect(sample.truncated).toBe(true);
+      expect(sample.total_rows).toBe(12);
+    });
+
+    it("detects and unpivots wide year tables into tidy long format", () => {
+      const { sample } = inspectFromTabular(
+        ["Country", "2020", "2021", "2022", "2023"],
+        [
+          ["US", 10, 12, 14, 16],
+          ["DE", 8, 9, 10, 11],
+        ],
+      );
+      const wide = detectWideTimeColumns(sample.columns, sample.types);
+      expect(wide?.label).toBe("year");
+      expect(wide?.periodColumns).toEqual(["2020", "2021", "2022", "2023"]);
+      const unpivoted = unpivotWideTable(sample, wide!.periodColumns, "year", "value");
+      expect(unpivoted.sample.columns).toEqual(["Country", "year", "value"]);
+      expect(unpivoted.sample.rows).toHaveLength(8);
     });
   });
 });

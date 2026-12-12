@@ -50,4 +50,8 @@ export class SocialService {
   async deleteOwn(commentId: string, voter: string) {
     return this.store.deleteOwn(commentId, await hashVoter(voter, this.pepper));
   }
+
+  moderateComment(commentId: string, hidden: boolean) {
+    return this.store.moderateComment(commentId, hidden);
+  }
 }

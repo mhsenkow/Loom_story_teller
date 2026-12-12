@@ -7,6 +7,7 @@ import { requestDiscoverScan } from "@/lib/discoverStories";
 import { isDesktop } from "@/lib/tauri";
 import { WEB_FILE_ACCEPT, WEB_FILE_ACCEPT_LABEL } from "@/lib/webFormats";
 import { WEB_VAULT_LABEL, isWebVaultPath, type LinkedFolderMeta, type LinkedFolderScanProgress } from "@/lib/webDataFolder";
+import EmptyState from "@/components/EmptyState";
 
 export function FilesView({
   mountedFolder,
@@ -114,16 +115,16 @@ export function FilesView({
         <div className="mt-2 pt-2 border-t border-loom-border/50">
           {isWeb ? (
             <>
-              <div className="rounded-md border border-loom-border/80 bg-loom-surface/40 px-2 py-1.5 mb-2">
+              <div className="rounded-md border border-loom-border/80 bg-loom-surface/40 px-2 py-1.5 mb-2 max-md:py-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="text-loom-accent text-xs shrink-0" aria-hidden>
                     &#x25CF;
                   </span>
-                  <span className="text-xs font-medium text-loom-text truncate">
+                  <span className="text-xs max-md:text-[11px] font-medium text-loom-text truncate">
                     {folderName ?? WEB_VAULT_LABEL}
                   </span>
-                  <span className="loom-badge ml-auto shrink-0 tabular-nums">
-                    {webVaultFileCount ?? 0}
+                  <span className="loom-badge ml-auto shrink-0 tabular-nums max-md:text-[10px]">
+                    {webVaultFileCount ?? 0} files
                   </span>
                 </div>
                 {linkedMeta ? (
@@ -336,18 +337,25 @@ export function FilesView({
 
       <div className="flex-1 overflow-y-auto py-1 min-h-0">
         {files.length === 0 && !isScanning && (
-          <div className="px-4 py-8 text-center">
-            <p className="text-sm text-loom-muted">
-              {!isWeb ? "No data files found" : selectedFile ? "No files of your own yet" : "Nothing open yet"}
-            </p>
-            <p className="text-xs text-loom-muted mt-1">
+          <div className="px-2 py-4">
+            <EmptyState
+              compact
+              variant="data"
+              title={
+                !isWeb ? "No data files found" : selectedFile ? "No files of your own yet" : "Nothing open yet"
+              }
+              action={
+                <button type="button" onClick={onOpenDataRegion} className="loom-btn-primary text-xs">
+                  Open Data library
+                </button>
+              }
+            >
               {!isWeb
-                ? "Mount a folder or open "
+                ? "Mount a folder or open the Data library for live feeds and sample packs."
                 : selectedFile
-                  ? "Add one above, or find more feeds in "
-                  : "Try a live feed or curated pack in "}
-              <button type="button" onClick={onOpenDataRegion} className="text-loom-accent hover:underline">Data library</button>
-            </p>
+                  ? "Add a file above, or browse the Data library for more sources."
+                  : "Try a live feed or curated pack from the Data library."}
+            </EmptyState>
           </div>
         )}
         {files.map((file) => (

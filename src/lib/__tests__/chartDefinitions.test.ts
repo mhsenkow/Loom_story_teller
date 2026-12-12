@@ -1,5 +1,6 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { CHART_DEFINITION_LIST, chartDefinition, chartFieldAllowed, findChartDefinition, type ChartChannelId } from "../chartDefinitions";
 import { CHART_NUMBER_CONTROLS, chartNumberControls } from "../chartDefinitions/controls";
@@ -18,6 +19,15 @@ import { recordChartPaint } from "./fixtures/chartRecording";
 beforeAll(async () => {
   if (!globalThis.Path2D) globalThis.Path2D = class {} as typeof Path2D;
   await prepareChartAudit();
+});
+
+afterAll(() => {
+  if (process.env.UPDATE_CHART_PAINT === "1") {
+    writeFileSync(
+      new URL("./fixtures/chartContractBaseline.json", import.meta.url),
+      `${JSON.stringify(baseline, null, 2)}\n`,
+    );
+  }
 });
 
 it("catalog is exhaustive, unique, immutable, and rejects unknown/prototype keys", () => {
@@ -52,6 +62,11 @@ describe.each(CHART_DEFINITION_LIST)("$kind chart contract", definition => {
   it("preserves actual painted marks and hit counts through production dispatch", () => {
     const rec = recordChartPaint();
     const hits = paintAuditStage(kind, rec.ctx);
+    if (process.env.UPDATE_CHART_PAINT === "1") {
+      baseline[kind].paint = rec.digest();
+      baseline[kind].hitCount = hits?.targets?.length ?? 0;
+      return;
+    }
     expect(rec.digest()).toBe(baseline[kind].paint);
     expect(hits?.targets?.length ?? 0).toBe(baseline[kind].hitCount);
   });

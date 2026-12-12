@@ -44,6 +44,9 @@ function unitCubeVertices(): Float32Array<ArrayBuffer> {
 }
 
 export class LoomCubeRenderer {
+  deviceLost = false;
+  private initGeneration = 0;
+  private disposed = false;
   private deviceLease: SharedGpuDeviceLease | null = null;
   private device: GPUDevice | null = null;
   private context: GPUCanvasContext | null = null;
@@ -56,11 +59,26 @@ export class LoomCubeRenderer {
   private bindGroup: GPUBindGroup | null = null;
   private depthTexture: GPUTexture | null = null;
 
-  async init(canvas: HTMLCanvasElement, deviceLease: SharedGpuDeviceLease): Promise<boolean> {
+  async init(
+    canvas: HTMLCanvasElement,
+    deviceLease: SharedGpuDeviceLease,
+    onDeviceLost?: () => void,
+  ): Promise<boolean> {
+    const gen = ++this.initGeneration;
+    this.disposed = false;
+    this.deviceLost = false;
     try {
       if (!navigator.gpu) return false;
+      if (gen !== this.initGeneration || this.disposed) return false;
       this.deviceLease = deviceLease;
       this.device = deviceLease.device;
+      void deviceLease.device.lost.then(() => {
+        if (gen !== this.initGeneration) return;
+        this.deviceLost = true;
+        this.device = null;
+        this.context = null;
+        onDeviceLost?.();
+      });
       this.context = canvas.getContext("webgpu") as GPUCanvasContext | null;
       if (!this.context) return false;
       this.canvas = canvas;
@@ -236,11 +254,14 @@ export class LoomCubeRenderer {
   }
 
   destroy() {
+    this.disposed = true;
+    this.initGeneration++;
     this.instanceBuffer?.destroy();
     this.vertexBuffer?.destroy();
     this.uniformBuffer?.destroy();
     this.depthTexture?.destroy();
     this.instanceBuffer = null;
+    this.instanceCapacity = 0;
     this.depthTexture = null;
     this.deviceLease?.release();
     this.deviceLease = null;

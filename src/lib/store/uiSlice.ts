@@ -7,7 +7,7 @@ import { resolveThemePairing } from "../themePairing";
 import type { ExportBurnInOptions, SocialExportTarget, SocialPresetId } from "../socialExport";
 import { DEFAULT_BURN_IN } from "../socialExport";
 import type { VizPreferenceModel } from "../vizPreferences";
-import { emptyVizPreferenceModel, extractVizFeatures, recordVizSwipe, setCachedVizPreferences } from "../vizPreferences";
+import { emptyVizPreferenceModel, setCachedVizPreferences } from "../vizPreferences";
 import {
   emptySourcePreferences,
   recordSourceOpen,
@@ -18,17 +18,49 @@ import {
   type SourceReaction,
 } from "../sourcePreferences";
 import { refForPath, type SourceRef } from "../sourceRef";
-import { resolveDeepScanSource } from "../deepScan";
-import { runDeepScan } from "../deepScanClient";
-import { setPersistedVizPreferences } from "../persist";
 import { clearAllWebFileInspects } from "../webFileStore";
 import { clearLinkedDirectory } from "../webDataFolder";
 import { clearPersistedPreferences, clearPersistedSessionKeys } from "../persist";
+import { trimWebFileCacheToBudget } from "../webMemoryBudget";
 import type { LoomState, AppSettings, FileEntry, PromptDialogConfig, ViewMode } from "./types";
 import type { ChartRecommendation } from "../recommendations";
-import { datasetScopedResetSlice, chartActivationPatch } from "./coreSlice";
+import { datasetScopedResetSlice } from "./coreSlice";
 
-let deepScanGeneration = 0;
+function deleteIdbBestEffort(dbName: string): Promise<void> {
+  if (typeof indexedDB === "undefined") return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function clearExtraLocalStorageKeys(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (
+        k === "loom-monitors" ||
+        k.startsWith("loom-social") ||
+        k.startsWith("loom-source-snapshot:") ||
+        k.startsWith("loom-col-widths:")
+      ) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) localStorage.removeItem(k);
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 export function uiInitialState() {
   return {
@@ -42,6 +74,7 @@ export function uiInitialState() {
     recentFiles: [] as FileEntry[],
     lastSession: null as { folderPath: string | null; filePath: string | null; viewMode: ViewMode } | null,
     toastMessage: null as string | null,
+    toastAssertive: false,
     toastShowUndo: false,
     promptDialog: null as PromptDialogConfig | null,
     socialExportTarget: null as SocialExportTarget | null,
@@ -73,6 +106,7 @@ export function uiInitialState() {
     vizSwipeKept: 0,
     vizSwipeSkipped: 0,
     vizSchemaSignature: null as string | null,
+    vizSwipeUndo: null as LoomState["vizSwipeUndo"],
     // Dive / chart links
     diveQuery: null as LoomState["diveQuery"],
     diveLink: null as LoomState["diveLink"],
@@ -85,7 +119,10 @@ type Getter = () => LoomState;
 
 export function createUiSlice(set: Setter, get: Getter, initialState: Record<string, unknown>) {
   return {
-    setWebFileCache: (cache: LoomState["webFileCache"]) => set({ webFileCache: cache }),
+    setWebFileCache: (cache: LoomState["webFileCache"]) =>
+      set((s) => ({
+        webFileCache: trimWebFileCacheToBudget(cache, s.selectedFile?.path ?? null),
+      })),
     beginWebImport: () => {
       const id = get().webImportOperationId + 1;
       set({ webImportOperationId: id });
@@ -106,8 +143,18 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
     removeRecentFile: (path: string) => set((s) => ({ recentFiles: s.recentFiles.filter((f) => f.path !== path), lastSession: s.lastSession?.filePath === path ? null : s.lastSession })),
     clearRecentFiles: () => set({ recentFiles: [], lastSession: null }),
     setLastSession: (sess: LoomState["lastSession"]) => set({ lastSession: sess }),
-    setToast: (msg: string | null, options?: { undo?: boolean }) =>
-      set({ toastMessage: msg, toastShowUndo: options?.undo ?? false, ...(msg == null ? { toastShowUndo: false } : {}) }),
+    setToast: (msg: string | null, options?: { undo?: boolean; assertive?: boolean }) => {
+      const assertive =
+        msg != null &&
+        (options?.assertive ??
+          /(?:failed|couldn'?t|could not|error|invalid|unavailable|not open)/i.test(msg));
+      set({
+        toastMessage: msg,
+        toastShowUndo: options?.undo ?? false,
+        toastAssertive: assertive,
+        ...(msg == null ? { toastShowUndo: false, toastAssertive: false } : {}),
+      });
+    },
     setPromptDialog: (config: PromptDialogConfig | null) => set({ promptDialog: config }),
     setSocialExportTarget: (v: SocialExportTarget | null) => set({ socialExportTarget: v }),
     setSocialExportReady: (v: boolean) => set({ socialExportReady: v }),
@@ -143,61 +190,6 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
       const next = recordSourceOpen(get().sourcePrefs, ref);
       if (next !== get().sourcePrefs) get().setSourcePrefs(next);
     },
-    startDeepScan: () => {
-      const s = get();
-      if (!s.columnStats.length || (!s.sampleRows && !s.queryResult)) { get().setToast("Load a dataset before scanning"); return; }
-      const token = ++deepScanGeneration;
-      const pathAtStart = s.selectedFile?.path ?? "";
-      set({ vizSwipeOpen: true, vizScanStatus: "scanning", vizScanMessage: "Profiling columns…", vizSwipeDeck: [], vizSwipeIndex: 0, vizSwipeKept: 0, vizSwipeSkipped: 0, vizSchemaSignature: null });
-      const run = async () => {
-        const live = get();
-        if (token !== deepScanGeneration || !live.vizSwipeOpen || (live.selectedFile?.path ?? "") !== pathAtStart) return;
-        const path = live.selectedFile?.path ?? "";
-        const source = resolveDeepScanSource(path, live.selectedFile?.name ?? "data");
-        let result: Awaited<ReturnType<typeof runDeepScan>>;
-        try {
-          result = await runDeepScan(
-            { columns: s.columnStats, data: s.sampleRows ?? s.queryResult!, prefs: live.vizPreferences, source, deckLimit: 16 },
-            (message) => { const current = get(); if (token !== deepScanGeneration || !current.vizSwipeOpen || (current.selectedFile?.path ?? "") !== pathAtStart) return; set({ vizScanMessage: message }); },
-          );
-        } catch (err) {
-          const afterError = get();
-          if (token === deepScanGeneration && afterError.vizSwipeOpen && (afterError.selectedFile?.path ?? "") === pathAtStart) {
-            set({ vizScanStatus: "idle", vizScanMessage: null, toastMessage: err instanceof Error ? err.message : "Deep scan failed" });
-          }
-          return;
-        }
-        const after = get();
-        if (token !== deepScanGeneration || !after.vizSwipeOpen || (after.selectedFile?.path ?? "") !== pathAtStart) return;
-        set({ vizSwipeDeck: result.deck, vizSwipeIndex: 0, vizScanStatus: result.deck.length ? "ready" : "done", vizScanMessage: null, vizSchemaSignature: result.profile.schemaSignature, chartRecs: result.deck.length ? result.deck : after.chartRecs });
-      };
-      if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => { setTimeout(() => void run(), 40); });
-      else setTimeout(() => void run(), 0);
-    },
-    swipeViz: (direction: "left" | "right") => {
-      const s = get();
-      const rec = s.vizSwipeDeck[s.vizSwipeIndex];
-      if (!rec || s.vizScanStatus !== "ready") return;
-      const features = extractVizFeatures(rec, s.columnStats, s.vizSchemaSignature ?? undefined);
-      const action = direction === "right" ? "like" : "dislike";
-      const nextPrefs = recordVizSwipe(s.vizPreferences, action, features);
-      setCachedVizPreferences(nextPrefs);
-      try { setPersistedVizPreferences(nextPrefs); } catch { /* quota */ }
-      const patch: Partial<LoomState> = {
-        vizPreferences: nextPrefs,
-        vizSwipeKept: s.vizSwipeKept + (direction === "right" ? 1 : 0),
-        vizSwipeSkipped: s.vizSwipeSkipped + (direction === "left" ? 1 : 0),
-      };
-      if (direction === "right") {
-        Object.assign(patch, chartActivationPatch(rec, s.smartResults));
-        patch.chartRecs = [rec, ...s.chartRecs.filter((r) => r.id !== rec.id)];
-      }
-      const nextIndex = s.vizSwipeIndex + 1;
-      patch.vizSwipeIndex = nextIndex;
-      if (nextIndex >= s.vizSwipeDeck.length) patch.vizScanStatus = "done";
-      set(patch);
-    },
-    closeVizSwipe: () => { deepScanGeneration++; set({ vizSwipeOpen: false, vizScanStatus: "idle", vizScanMessage: null, vizSwipeDeck: [], vizSwipeIndex: 0 }); },
     resetWorkspace: () =>
       set({
         ...datasetScopedResetSlice(initialState),
@@ -207,6 +199,7 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
       } as Partial<LoomState>),
     resetPreferencesInStore: () => {
       setCachedSourcePreferences(emptySourcePreferences());
+      setCachedVizPreferences(emptyVizPreferenceModel());
       set({
         appSettings: { ...(initialState.appSettings as AppSettings) },
         queryHistory: [], querySnippets: [],
@@ -221,8 +214,14 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
       set((s) => ({ webImportOperationId: s.webImportOperationId + 1 }));
       await clearAllWebFileInspects();
       await clearLinkedDirectory();
+      await Promise.all([
+        deleteIdbBestEffort("loom-chart-thumbs"),
+        deleteIdbBestEffort("loom-discovery"),
+      ]);
       clearPersistedPreferences();
       clearPersistedSessionKeys();
+      clearExtraLocalStorageKeys();
+      get().resetPreferencesInStore();
       get().resetWorkspace();
     },
     reset: () => set(initialState as Partial<LoomState>),

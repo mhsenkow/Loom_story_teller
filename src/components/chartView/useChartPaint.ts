@@ -1,6 +1,13 @@
 // Wires the active-chart paint pass (LOOM-141).
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { paintActiveChart, type ChartPaintParams } from "./paintActiveChart";
+import {
+  dataCubeChartView,
+  drawDataCubeBackLayer,
+  drawDataCubeFrontLayer,
+  renderDataCubeCanvas,
+} from "@/lib/dataCube";
+import { stageDpr } from "./constants";
 
 export type UseChartPaintArgs = ChartPaintParams & {
   sampleRows: ChartPaintParams["sampleRows"] | null | undefined;
@@ -30,6 +37,9 @@ export function useChartPaint(args: UseChartPaintArgs): void {
     extractScatterData,
     getEffectiveScatterBounds,
     scatterView,
+    cartesianXView,
+    facetPage,
+    cartesianPlotRef,
     chartRenderOpts,
     chartVisualOverrides,
     chartTitleOverrides,
@@ -69,6 +79,42 @@ export function useChartPaint(args: UseChartPaintArgs): void {
     setCubeAnim,
   } = args;
 
+  const cubeHoverRef = useRef(cubeHover);
+  cubeHoverRef.current = cubeHover;
+
+  // Lightweight voxel-hover repaint for DataCube so hovering doesn't re-run the
+  // full stage paint (and never touches non-DataCube charts).
+  useEffect(() => {
+    if (activeChart?.kind !== "dataCube") return;
+    const frame = refs.cubeFrameRef.current;
+    const canvas2D = refs.canvas2DRef.current;
+    if (!frame || !canvas2D) return;
+    const ctx = canvas2D.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    const dpr = stageDpr();
+    const optsWithHover = { ...frame.opts, hovered: cubeHover };
+    frame.opts = optsWithHover;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (useWebGpuCube && refs.cubeRendererRef.current && refs.axesOverlayRef.current) {
+      const octx = refs.axesOverlayRef.current.getContext("2d");
+      if (octx) {
+        const view = dataCubeChartView(frame.cube, frame.w, frame.h, optsWithHover);
+        ctx.fillStyle = themeUi.bg;
+        ctx.fillRect(0, 0, frame.w, frame.h);
+        const far = drawDataCubeBackLayer(ctx, frame.cube, view, optsWithHover);
+        refs.cubeRendererRef.current.render(frame.cube, view, continuousStops, opacity, optsWithHover);
+        octx.clearRect(0, 0, refs.axesOverlayRef.current.width, refs.axesOverlayRef.current.height);
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawDataCubeFrontLayer(octx, frame.cube, view, far, optsWithHover);
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+    } else {
+      renderDataCubeCanvas(ctx, frame.cube, frame.w, frame.h, optsWithHover);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hover-only fast path for DataCube
+  }, [cubeHover, activeChart?.kind]);
+
   useEffect(() => {
     if (!canvasSized || !activeChart || !sampleRows) return;
     return paintActiveChart({
@@ -91,6 +137,9 @@ export function useChartPaint(args: UseChartPaintArgs): void {
       socialExportReady,
       getEffectiveScatterBounds,
       scatterView,
+      cartesianXView,
+      facetPage,
+      cartesianPlotRef,
       chartRenderOpts,
       chartVisualOverrides,
       chartTitleOverrides,
@@ -105,7 +154,7 @@ export function useChartPaint(args: UseChartPaintArgs): void {
       containerSize,
       sceneOrbit,
       dataCube,
-      cubeHover,
+      cubeHover: cubeHoverRef.current,
       cubeSlice,
       cubeTableOpen,
       cubeAnim,
@@ -139,6 +188,9 @@ export function useChartPaint(args: UseChartPaintArgs): void {
     extractScatterData,
     getEffectiveScatterBounds,
     scatterView,
+    cartesianXView,
+    facetPage,
+    cartesianPlotRef,
     chartRenderOpts,
     chartVisualOverrides.animateEntrance,
     chartVisualOverrides.sizeScale,
@@ -158,7 +210,6 @@ export function useChartPaint(args: UseChartPaintArgs): void {
     sceneOrbit,
     dataCube,
     useWebGpuCube,
-    cubeHover,
     continuousStops,
     cubeSlice,
     cubeTableOpen,

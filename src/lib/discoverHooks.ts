@@ -12,13 +12,16 @@ import type { DiscoverKind } from "./discoverStories";
 import type { SourceKind } from "./sourceRegistry";
 import { isDiscoverPackKind } from "./discoverPacks";
 import { stormLevel } from "./webStreams";
-import { extremeSince, firstCrossAbove, monthName, monthlySeries, recentAnomaly, trendForecast } from "./seriesSignals";
+import { extremeSince, firstCrossAbove, monthName, monthlySeries, recentAnomaly, trendCrossing, trendForecast } from "./seriesSignals";
+import { formatDiscoverValue } from "./discoverEditorial";
 
 export type DiscoverHookResult = {
   hook: string;
   blurb: string;
   score: number;
   preferKind?: string;
+  /** Prefer several chart kinds so Discover keeps one of each when possible. */
+  preferKinds?: string[];
   /** The measure the hook is about — the headline opens on a chart whose Y is this field. */
   preferField?: string;
   category: string;
@@ -78,23 +81,58 @@ function hook_usgs(
 ): DiscoverHookResult {
   let maxMag = 0;
   let place = "";
+  let tsunamiCount = 0;
+  let deepCount = 0;
+  let feltWidely = 0;
+  let alert: "" | "red" | "orange" = "";
   for (let r = 0; r < sample.rows.length; r++) {
     const m = numAt(sample, r, "magnitude");
     if (m > maxMag) {
       maxMag = m;
       place = strAt(sample, r, "place");
     }
+    const tsFlag = sample.rows[r]?.[colIndex(sample, "tsunami")];
+    if (tsFlag === true || tsFlag === "true" || tsFlag === 1) tsunamiCount++;
+    if (numAt(sample, r, "depth") > 300) deepCount++;
+    if (numAt(sample, r, "felt") >= 100) feltWidely++;
+    const pager = strAt(sample, r, "alert");
+    if (pager === "red" || (pager === "orange" && alert !== "red")) alert = pager;
   }
+  const feltNote = feltWidely > 0 ? `${feltWidely} quake${feltWidely > 1 ? "s" : ""} felt by 100+ people` : "";
   
-  // Detect clusters of significant quakes
   const significant = detectEventCount(sample, "magnitude", 5);
+  const fmtMag = (v: number) => formatDiscoverValue(v, "magnitude", "usgs");
+  
+  if (alert === "red" || alert === "orange") {
+    return {
+      hook: `${alert === "red" ? "Red" : "Orange"} alert — M${fmtMag(maxMag)} quake${place ? ` near ${place}` : ""}`,
+      blurb: [feltNote, tsunamiCount ? `${tsunamiCount} tsunami flag${tsunamiCount > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || "USGS PAGER impact alert",
+      score: alert === "red" ? 99 : 96,
+      preferKind: "geoPoints",
+      preferKinds: ["geoPoints", "scatter", "bar"],
+      preferField: "felt",
+      category: "Earth",
+    };
+  }
+
+  if (tsunamiCount > 0 && maxMag >= 5) {
+    return {
+      hook: `Tsunami alert — M${fmtMag(maxMag)} quake${place ? ` near ${place}` : ""}`,
+      blurb: `${tsunamiCount} event${tsunamiCount > 1 ? "s" : ""} flagged for possible tsunami`,
+      score: 99,
+      preferKind: "geoPoints",
+      preferKinds: ["geoPoints", "line", "scatter"],
+      category: "Earth",
+    };
+  }
   
   if (maxMag >= 7) {
     return {
-      hook: `M${maxMag.toFixed(1)} major earthquake${place ? ` — ${place}` : ""}`,
+      hook: `M${fmtMag(maxMag)} major earthquake${place ? ` — ${place}` : ""}`,
       blurb: "Monitor for aftershocks and tsunami alerts",
       score: 98,
       preferKind: "geoPoints",
+      preferKinds: ["geoPoints", "line", "globe"],
       category: "Earth",
     };
   }
@@ -102,16 +140,17 @@ function hook_usgs(
   if (maxMag >= 5 && significant > 1) {
     return {
       hook: `${significant} significant quakes (M5+)${place ? ` — strongest near ${place}` : ""}`,
-      blurb: "Several strong events in the past day",
+      blurb: [deepCount > 0 ? `${deepCount} deep quake${deepCount > 1 ? "s" : ""} (> 300 km)` : "Several strong events in the past day", feltNote].filter(Boolean).join(" · "),
       score: 95,
       preferKind: "geoPoints",
+      preferKinds: ["geoPoints", "line", "geoHex"],
       category: "Earth",
     };
   }
   
   if (maxMag >= 5) {
     return {
-      hook: `M${maxMag.toFixed(1)} quake${place ? ` — ${place}` : ""}`,
+      hook: `M${fmtMag(maxMag)} quake${place ? ` — ${place}` : ""}`,
       blurb: "Map it and see the distribution",
       score: 92,
       preferKind: "geoPoints",
@@ -120,8 +159,8 @@ function hook_usgs(
   }
   
   return {
-    hook: `${n} quakes today · max M${maxMag.toFixed(1)}`,
-    blurb: "View global distribution on the globe",
+    hook: `${n} quakes today · max M${fmtMag(maxMag)}`,
+    blurb: deepCount > 0 ? `${deepCount} deep event${deepCount > 1 ? "s" : ""} (> 300 km) · view global distribution` : "View global distribution on the globe",
     score: 80 + Math.min(15, n),
     preferKind: "globe",
     category: "Earth",
@@ -136,32 +175,48 @@ function hook_hn(
   let best = 0;
   let title = "";
   let comments = 0;
+  let bestVelocity = 0;
+  let velTitle = "";
+  let bestRatio = 0;
+  let ratioTitle = "";
+  const now = Date.now();
   for (let r = 0; r < sample.rows.length; r++) {
     const p = numAt(sample, r, "points");
     const c = numAt(sample, r, "num_comments");
+    const t = strAt(sample, r, "title");
     if (p > best) {
       best = p;
-      title = strAt(sample, r, "title");
+      title = t;
       comments = c;
+    }
+    const created = Date.parse(strAt(sample, r, "created_at"));
+    if (Number.isFinite(created) && p > 0) {
+      const hours = Math.max(0.1, (now - created) / 3_600_000);
+      const vel = p / hours;
+      if (vel > bestVelocity) { bestVelocity = vel; velTitle = t; }
+    }
+    if (p > 10 && c > 0) {
+      const ratio = c / p;
+      if (ratio > bestRatio) { bestRatio = ratio; ratioTitle = t; }
     }
   }
   const short = title.length > 48 ? `${title.slice(0, 46)}…` : title;
+  const velShort = velTitle.length > 40 ? `${velTitle.slice(0, 38)}…` : velTitle;
   
-  // Detect viral stories
   let hook = "";
   let blurb = "";
   let score = 70 + Math.min(25, best / 20);
   
   if (best >= 300 && comments >= 100) {
-    hook = `${best} pts · ${comments} comments: ${short}`;
-    blurb = "Viral story — hot discussion";
+    hook = `${formatDiscoverValue(best, "points", "hn")} pts · ${formatDiscoverValue(comments, "num_comments", "hn")} comments: ${short}`;
+    blurb = bestVelocity >= 50 ? `Climbing at ${Math.round(bestVelocity)} pts/hr` : "Viral story — hot discussion";
     score = 95;
   } else if (best >= 150) {
-    hook = `${best} pts · ${short}`;
-    blurb = `${comments} comments · discussion awaiting`;
+    hook = `${formatDiscoverValue(best, "points", "hn")} pts · ${short}`;
+    blurb = bestRatio >= 2 && ratioTitle ? `Most debated: "${ratioTitle.slice(0, 30)}…" (${bestRatio.toFixed(1)}× comments to points)` : `${comments} comments · discussion awaiting`;
     score = 85;
   } else if (short) {
-    hook = `${best} pts · ${short}`;
+    hook = bestVelocity >= 30 ? `Rising fast: ${velShort} (${Math.round(bestVelocity)} pts/hr)` : `${formatDiscoverValue(best, "points", "hn")} pts · ${short}`;
     blurb = "Scores vs engagement";
   } else {
     hook = `${n} stories on the front page`;
@@ -208,13 +263,26 @@ function hook_firms(
   chart: ChartRecommendation,
 ): DiscoverHookResult {
   const peak = maxFiniteAt(sample, "frp");
+  let night = 0;
+  let high = 0;
+  for (let r = 0; r < sample.rows.length; r++) {
+    const when = strAt(sample, r, "daynight").toUpperCase();
+    if (when === "N" || when === "NIGHT") night++;
+    const confidence = strAt(sample, r, "confidence").toLowerCase();
+    if (confidence === "h" || confidence === "high" || confidence === "nominal") high++;
+  }
+  const bits = [
+    night ? `${night.toLocaleString()} at night` : "",
+    high ? `${high.toLocaleString()} high-confidence` : "",
+  ].filter(Boolean);
       return {
         hook: peak
           ? `${n.toLocaleString()} US fire hotspots · peak FRP ${peak.value.toFixed(0)}`
           : `${n.toLocaleString()} US fire hotspots`,
-        blurb: chart.subtitle || "VIIRS active fires on the map.",
+        blurb: bits.length ? bits.join(" · ") : chart.subtitle || "VIIRS active fires on the map.",
         score: 75 + Math.min(20, n / 50),
         preferKind: "geoPoints",
+        preferKinds: ["geoPoints", "geoHex", "scatter"],
         category: "Earth",
       };
 }
@@ -275,14 +343,27 @@ function hook_crypto(
     }
   }
   
+  let topCap = 0;
+  let topName = "";
+  for (let r = 0; r < sample.rows.length; r++) {
+    const cap = numAt(sample, r, "market_cap");
+    if (cap > topCap) {
+      topCap = cap;
+      topName = strAt(sample, r, "name") || strAt(sample, r, "symbol");
+    }
+  }
+  const capBlurb = topName && topCap > 0
+    ? `${topName} leads at $${topCap >= 1e12 ? `${(topCap / 1e12).toFixed(2)}T` : topCap >= 1e9 ? `${(topCap / 1e9).toFixed(1)}B` : Math.round(topCap).toLocaleString("en-US")}`
+    : "Compare crypto performance side by side";
   const sign = chg >= 0 ? "+" : "";
   const verb = chg >= 0 ? "surges" : "drops";
   if (!sym) {
     return {
       hook: `${n} crypto markets`,
-      blurb: "Compare crypto performance side by side",
+      blurb: capBlurb,
       score: 72,
       preferKind: "isoScatter",
+      preferKinds: ["isoScatter", "bar", "bubble"],
       category: "Markets",
     };
   }
@@ -290,9 +371,10 @@ function hook_crypto(
   if (bestAbs >= 20) {
     return {
       hook: `${sym} ${verb} ${sign}${bestAbs.toFixed(1)}% today`,
-      blurb: "Significant volatility across crypto markets",
+      blurb: capBlurb,
       score: clampScore(90 + Math.min(8, bestAbs / 5)),
       preferKind: "isoScatter",
+      preferKinds: ["isoScatter", "bar", "bubble"],
       category: "Markets",
     };
   }
@@ -300,18 +382,20 @@ function hook_crypto(
   if (bestAbs >= 10) {
     return {
       hook: `${sym} ${sign}${chg.toFixed(1)}% today`,
-      blurb: "Notable price movement in crypto markets",
+      blurb: capBlurb,
       score: clampScore(82 + Math.min(8, bestAbs / 3)),
       preferKind: "isoScatter",
+      preferKinds: ["isoScatter", "bar", "bubble"],
       category: "Markets",
     };
   }
 
   return {
     hook: `${sym} ${sign}${chg.toFixed(1)}% today`,
-    blurb: "Compare crypto performance side by side",
+    blurb: capBlurb,
     score: clampScore(75 + Math.min(15, bestAbs)),
     preferKind: "isoScatter",
+    preferKinds: ["isoScatter", "bar", "bubble"],
     category: "Markets",
   };
 }
@@ -422,6 +506,8 @@ function hook_meteo(
   }
   let hottest = -Infinity;
   let city = "";
+  let coldest = Infinity;
+  let coldCity = "";
   let wettest = -Infinity;
   let wetCity = "";
   for (const [c, v] of latest) {
@@ -429,42 +515,52 @@ function hook_meteo(
       hottest = v.temp;
       city = c;
     }
+    if (Number.isFinite(v.temp) && v.temp < coldest) {
+      coldest = v.temp;
+      coldCity = c;
+    }
     if (v.precip > wettest) {
       wettest = v.precip;
       wetCity = c;
     }
   }
+  const coldNote = Number.isFinite(coldest) && coldCity && coldCity !== city
+    ? `${coldCity} is coldest at ${coldest.toFixed(1)}°C`
+    : "";
 
   if (hottest > 35 && city) {
     return {
       hook: `${city} blazing at ${hottest.toFixed(1)}°C`,
-      blurb: "Extreme heat across the city snapshot",
+      blurb: [coldNote, "Extreme heat across the city snapshot"].filter(Boolean).join(" · "),
       score: 92,
       preferKind: "geoBubbles",
+      preferKinds: ["geoBubbles", "line", "bar"],
       category: "Weather",
     };
   }
   if (hottest > 30 && city) {
     return {
       hook: `${city} hottest now at ${hottest.toFixed(1)}°C`,
-      blurb:
-        wettest > 0.2
-          ? `${wetCity} seeing rain while ${city} bakes`
-          : "Temperature extremes across major cities",
+      blurb: [
+        wettest > 0.2 ? `${wetCity} seeing rain while ${city} bakes` : "Temperature extremes across major cities",
+        coldNote,
+      ].filter(Boolean).join(" · "),
       score: 85,
       preferKind: "geoBubbles",
+      preferKinds: ["geoBubbles", "line", "bar"],
       category: "Weather",
     };
   }
   if (city) {
     return {
       hook: `${city} hottest now at ${hottest.toFixed(1)}°C`,
-      blurb:
-        wettest > 0.2 && wetCity
-          ? `${wetCity} sees rain · compare global temps`
-          : "World temperature snapshot",
+      blurb: [
+        wettest > 0.2 && wetCity ? `${wetCity} sees rain · compare global temps` : "World temperature snapshot",
+        coldNote,
+      ].filter(Boolean).join(" · "),
       score: 78,
       preferKind: "geoBubbles",
+      preferKinds: ["geoBubbles", "line", "bar"],
       category: "Weather",
     };
   }
@@ -473,6 +569,7 @@ function hook_meteo(
     blurb: "Temperature and precipitation across 12 cities",
     score: 72,
     preferKind: "geoBubbles",
+    preferKinds: ["geoBubbles", "line", "bar"],
     category: "Weather",
   };
 }
@@ -490,6 +587,8 @@ function hook_world_bank(
       }
       let topLe = -Infinity;
       let topCountry = "";
+      let topGdp = -Infinity;
+      let gdpCountry = "";
       for (let r = 0; r < sample.rows.length; r++) {
         if (numAt(sample, r, "yr") !== bestYr) continue;
         const le = numAt(sample, r, "life_expectancy");
@@ -497,13 +596,22 @@ function hook_world_bank(
           topLe = le;
           topCountry = strAt(sample, r, "country_name");
         }
+        const gdp = numAt(sample, r, "gdp_per_capita");
+        if (gdp > topGdp) {
+          topGdp = gdp;
+          gdpCountry = strAt(sample, r, "country_name");
+        }
       }
       if (topCountry && Number.isFinite(topLe)) {
+        const money = gdpCountry && Number.isFinite(topGdp)
+          ? `${gdpCountry} has the highest GDP per person, $${Math.round(topGdp).toLocaleString("en-US")}.`
+          : "";
         return {
           hook: `${topCountry} lives longest · ${topLe.toFixed(1)} years (${bestYr})`,
-          blurb: chart.subtitle || chart.title,
+          blurb: [chart.subtitle || chart.title, money].filter(Boolean).join(" "),
           score: 84,
           preferKind: "choropleth",
+          preferKinds: ["choropleth", "scatter", "line"],
           category: "Global",
         };
       }
@@ -566,6 +674,7 @@ function hook_aq(
       blurb,
       score,
       preferKind: "geoBubbles",
+      preferKinds: ["geoBubbles", "bar", "line"],
       category: "Air",
     };
   }
@@ -900,15 +1009,18 @@ function hook_spaceweather(
       const kp = peak?.value ?? NaN;
       const g = Number.isFinite(kp) ? stormLevel(kp) : "";
       const storm = g && g !== "G0" ? g : "";
+      const crossing = trendCrossing(monthlySeries(sample, "ts", "kp"), 5, true, 48);
+      const crossNote = crossing ? `A Holt forecast crosses Kp 5 around ${crossing}.` : "";
       return {
         hook: storm
           ? `Geomagnetic storm this week · Kp ${kp.toFixed(1)} (${storm})`
           : Number.isFinite(kp)
             ? `Quiet sun · Kp peaked at ${kp.toFixed(1)}`
             : "Space weather this week",
-        blurb: chart.subtitle || "Kp 5+ means auroras farther from the poles.",
+        blurb: [crossNote, chart.subtitle || "Kp 5+ means auroras farther from the poles."].filter(Boolean).join(" "),
         score: storm ? 92 : 74,
         preferKind: "line",
+        preferKinds: ["line", "area"],
         category: "Space",
       };
 }
@@ -1003,16 +1115,25 @@ function hook_climate(
     
     hook = `${full[0]} was ${avg >= 0 ? "+" : ""}${avg.toFixed(2)}°C vs 20th century`;
     
+    const yearly = allYears.map((y) => {
+      const t = `${y.yr}-01-01`;
+      return { t, x: Date.parse(`${t}T00:00:00Z`), y: y.avg };
+    });
+    const extreme = extremeSince(yearly, "high");
     if (isRecord) {
       hook = `${full[0]} was hottest on record · ${avg.toFixed(2)}°C above normal`;
-      blurb = "Continuing the warming trend since 1880";
+      blurb = extreme?.months
+        ? `Hottest in ${extreme.months}+ years of the modern record`
+        : "Continuing the warming trend since 1880";
       score = 96;
     } else if (top3) {
       hook = `${full[0]} among warmest years · ${avg.toFixed(2)}°C above normal`;
       blurb = "Still in top 3 warmest years recorded";
       score = 92;
     } else {
-      blurb = "Global temperature trend since 1880";
+      blurb = extreme?.record
+        ? "A new high in the 1880–present series"
+        : "Global temperature trend since 1880";
     }
   } else {
     hook = "Global temperature since 1880";
@@ -1296,21 +1417,41 @@ function hook_debt(
   chart: ChartRecommendation,
 ): DiscoverHookResult {
   let latest = "";
-      let total = NaN;
-      for (let r = 0; r < sample.rows.length; r++) {
-        const d = strAt(sample, r, "record_date");
-        if (d > latest) {
-          latest = d;
-          total = numAt(sample, r, "total_debt");
-        }
-      }
-      return {
-        hook: Number.isFinite(total) ? `US debt: $${(total / 1e12).toFixed(2)} trillion` : "US national debt since 1993",
-        blurb: chart.subtitle || chart.title,
-        score: 81,
-        preferKind: "line",
-        category: "Economy",
-      };
+  let total = NaN;
+  for (let r = 0; r < sample.rows.length; r++) {
+    const d = strAt(sample, r, "record_date");
+    if (d > latest) {
+      latest = d;
+      total = numAt(sample, r, "total_debt");
+    }
+  }
+  const series = monthlySeries(sample, "record_date", "total_debt");
+  const trillions = series.map((p) => ({ ...p, y: p.y / 1e12 }));
+  const nowT = Number.isFinite(total) ? total / 1e12 : 0;
+  const nextRound = Math.ceil(nowT + 0.01);
+  const crossing = trendCrossing(trillions, nextRound, true);
+  const anomaly = recentAnomaly(trillions, 12, 3.5, 6);
+  if (crossing) {
+    return {
+      hook: `US debt on pace to cross $${nextRound}T`,
+      blurb: `Projected around ${monthName(crossing)} · now $${nowT.toFixed(2)}T`,
+      score: 92,
+      preferKind: "line",
+      preferKinds: ["line", "area"],
+      preferField: "total_debt",
+      category: "Economy",
+    };
+  }
+  return {
+    hook: Number.isFinite(total) ? `US debt: $${nowT.toFixed(2)} trillion` : "US national debt since 1993",
+    blurb: anomaly
+      ? `A recent spike stands out on the long debt curve · ${chart.subtitle || chart.title}`
+      : chart.subtitle || chart.title,
+    score: anomaly ? 86 : 81,
+    preferKind: "line",
+    preferKinds: ["line", "area"],
+    category: "Economy",
+  };
 }
 
 function hook_usafacts_states(
@@ -1376,18 +1517,24 @@ function hook_usafacts_states(
   const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : NaN);
   const realChange = (mean(realLatest) / mean(realFirst) - 1) * 100;
   if (topState && Number.isFinite(topIncome)) {
+    const realLine = Number.isFinite(realChange) && latest > first
+      ? `After inflation, the typical state's median income is ${realChange >= 0 ? "up" : "down"} ${Math.abs(realChange).toFixed(1)}% since ${first}.`
+      : "";
     const bits = [
-      Number.isFinite(realChange) && latest > first
-        ? `After inflation, the typical state's median income is ${realChange >= 0 ? "up" : "down"} ${Math.abs(realChange).toFixed(1)}% since ${first}.`
-        : "",
       growName && Number.isFinite(growPct) ? `${growName} grew fastest (+${growPct.toFixed(1)}% people).` : "",
       compared ? `Unemployment rose in ${rose} of ${compared} states vs ${prior}.` : "",
+      `${topState}'s nominal median is $${Math.round(topIncome).toLocaleString("en-US")} (${latest}).`,
     ].filter(Boolean);
+    const leadReal = Number.isFinite(realChange) && latest > first && Math.abs(realChange) >= 5;
     return {
-      hook: `${topState} earns the most · $${Math.round(topIncome).toLocaleString("en-US")} median income (${latest})`,
-      blurb: [`${chart.subtitle || chart.title}.`, ...bits].join(" "),
-      score: Number.isFinite(realChange) && Math.abs(realChange) >= 5 ? 86 : 84,
-      preferKind: "choropleth",
+      hook: leadReal
+        ? `Typical state income is ${realChange >= 0 ? "up" : "down"} ${Math.abs(realChange).toFixed(1)}% after inflation since ${first}`
+        : `${topState} earns the most · $${Math.round(topIncome).toLocaleString("en-US")} median income (${latest})`,
+      blurb: [leadReal ? "" : realLine, `${chart.subtitle || chart.title}.`, ...bits].filter(Boolean).join(" "),
+      score: leadReal ? 86 : 84,
+      preferKind: leadReal ? "line" : "choropleth",
+      preferKinds: ["line", "choropleth", "bar"],
+      preferField: leadReal ? "real_median_income" : "median_household_income",
       category: "Economy",
     };
   }
@@ -1455,6 +1602,7 @@ function hook_usafacts_nation(
         blurb: [`${jobsText ? `${jobsText} in ${when}, ` : ""}unemployment ${unemp.toFixed(1)}%.`, extras.length ? `${extras.join(" · ")}.` : ""].filter(Boolean).join(" "),
         score: 86 + Math.min(6, Math.round(e.months / 60)),
         preferKind: "line",
+        preferKinds: ["line", "area", "bar"],
         preferField: m.field,
         category: "Economy",
       };
@@ -1467,6 +1615,7 @@ function hook_usafacts_nation(
       score: 80 + (Number.isFinite(infl) && infl >= 3 ? 4 : 0) + (Number.isFinite(jobs) && jobs < 0 ? 4 : 0) + (inRecession ? 3 : 0),
       // The "Jobs added, last 12 months" bars carry the headline number.
       preferKind: jobsText ? "bar" : "line",
+      preferKinds: jobsText ? ["bar", "line", "area"] : ["line", "area", "bar"],
       category: "Economy",
     };
   }

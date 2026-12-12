@@ -76,15 +76,35 @@ pub async fn scan_folder(
         .map_err(|e| format!("Scan task: {}", e))?
 }
 
+/// Verify a file path belongs to the currently mounted folder before reading or revealing it.
+fn ensure_file_in_mounted(mounted: &MountedFolder, file_path: &str) -> Result<String, String> {
+    let normalized = if let Some((db_part, table_part)) = file_path.split_once('|') {
+        format!("{}|{}", normalize_path_key(db_part), table_part)
+    } else {
+        normalize_path_key(file_path)
+    };
+    if normalized.is_empty() {
+        return Err("File path is empty".to_string());
+    }
+    if !mounted.contains(&normalized) {
+        return Err(
+            "File is outside the currently mounted folder — pick the folder again".to_string(),
+        );
+    }
+    Ok(normalized)
+}
+
 /// Execute a SQL query scoped to a specific data file.
 /// The file is exposed as the table "loom_active" in the query.
 #[tauri::command]
 pub async fn query_file(
     db: State<'_, Arc<LoomDb>>,
+    mounted: State<'_, Arc<MountedFolder>>,
     file_path: String,
     sql: String,
     limit: Option<u32>,
 ) -> Result<QueryResult, String> {
+    let file_path = ensure_file_in_mounted(&mounted, &file_path)?;
     let db = Arc::clone(&*db);
     let limit = limit.unwrap_or(1000);
     tokio::task::spawn_blocking(move || db.query_file(&file_path, &sql, limit))
@@ -96,8 +116,10 @@ pub async fn query_file(
 #[tauri::command]
 pub async fn get_column_stats(
     db: State<'_, Arc<LoomDb>>,
+    mounted: State<'_, Arc<MountedFolder>>,
     file_path: String,
 ) -> Result<Vec<ColumnInfo>, String> {
+    let file_path = ensure_file_in_mounted(&mounted, &file_path)?;
     let db = Arc::clone(&*db);
     tokio::task::spawn_blocking(move || db.get_column_stats(&file_path))
         .await
@@ -108,9 +130,11 @@ pub async fn get_column_stats(
 #[tauri::command]
 pub async fn get_sample_rows(
     db: State<'_, Arc<LoomDb>>,
+    mounted: State<'_, Arc<MountedFolder>>,
     file_path: String,
     limit: Option<u32>,
 ) -> Result<QueryResult, String> {
+    let file_path = ensure_file_in_mounted(&mounted, &file_path)?;
     let db = Arc::clone(&*db);
     let limit = limit.unwrap_or(100);
     tokio::task::spawn_blocking(move || {
@@ -124,9 +148,11 @@ pub async fn get_sample_rows(
 #[tauri::command]
 pub async fn inspect_file(
     db: State<'_, Arc<LoomDb>>,
+    mounted: State<'_, Arc<MountedFolder>>,
     file_path: String,
     limit: Option<u32>,
 ) -> Result<InspectResult, String> {
+    let file_path = ensure_file_in_mounted(&mounted, &file_path)?;
     let db = Arc::clone(&*db);
     let limit = limit.unwrap_or(100);
     let (stats, sample) = tokio::task::spawn_blocking(move || db.inspect_file(&file_path, limit))
@@ -136,6 +162,7 @@ pub async fn inspect_file(
 }
 
 /// Normalize path: strip file:// or file:/// prefix if the dialog returns a URI.
+#[cfg(test)]
 fn normalize_folder_path(s: &str) -> String {
     let s = s.trim();
     if s.starts_with("file://") {
@@ -355,11 +382,11 @@ pub async fn write_binary_file(
 
 /// Reveal a file in the system file manager (Finder on macOS).
 #[tauri::command]
-pub async fn reveal_in_finder(path: String) -> Result<(), String> {
-    let path = normalize_folder_path(&path);
-    if path.is_empty() {
-        return Err("Path is empty".to_string());
-    }
+pub async fn reveal_in_finder(
+    mounted: State<'_, Arc<MountedFolder>>,
+    path: String,
+) -> Result<(), String> {
+    let path = ensure_file_in_mounted(&mounted, &path)?;
     let p = Path::new(&path);
     if !p.exists() {
         return Err("File does not exist".to_string());

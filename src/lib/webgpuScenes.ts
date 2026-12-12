@@ -56,6 +56,9 @@ const DEFAULT_PALETTE = [
 ];
 
 export class LoomSceneRenderer {
+  deviceLost = false;
+  private initGeneration = 0;
+  private disposed = false;
   private deviceLease: SharedGpuDeviceLease | null = null;
   private device: GPUDevice | null = null;
   private context: GPUCanvasContext | null = null;
@@ -64,6 +67,8 @@ export class LoomSceneRenderer {
   private uniformBuffer: GPUBuffer | null = null;
   private dataBuffer: GPUBuffer | null = null;
   private screenBuffer: GPUBuffer | null = null;
+  private dataCapacityBytes = 0;
+  private screenCapacityBytes = 0;
   private computeBindGroup: GPUBindGroup | null = null;
   private renderBindGroup: GPUBindGroup | null = null;
   private paletteBuffer: GPUBuffer | null = null;
@@ -80,16 +85,32 @@ export class LoomSceneRenderer {
   };
   private bounds = { xMin: 0, xMax: 1, yMin: 0, yMax: 1, zMin: 0, zMax: 1 };
 
-  async init(canvas: HTMLCanvasElement, deviceLease: SharedGpuDeviceLease): Promise<boolean> {
+  async init(
+    canvas: HTMLCanvasElement,
+    deviceLease: SharedGpuDeviceLease,
+    onDeviceLost?: () => void,
+  ): Promise<boolean> {
+    const gen = ++this.initGeneration;
+    this.disposed = false;
+    this.deviceLost = false;
     try {
       if (!navigator.gpu) return false;
+      if (gen !== this.initGeneration || this.disposed) return false;
       this.deviceLease = deviceLease;
       this.device = deviceLease.device;
+      void deviceLease.device.lost.then(() => {
+        if (gen !== this.initGeneration) return;
+        this.deviceLost = true;
+        this.device = null;
+        this.context = null;
+        onDeviceLost?.();
+      });
       this.context = canvas.getContext("webgpu") as GPUCanvasContext;
       if (!this.context) return false;
       const format = navigator.gpu.getPreferredCanvasFormat();
       this.context.configure({ device: this.device, format, alphaMode: "premultiplied" });
       await this.createPipelines(format);
+      if (gen !== this.initGeneration || this.disposed) return false;
       return true;
     } catch (e) {
       console.warn("WebGPU scene init failed:", e);
@@ -186,39 +207,54 @@ export class LoomSceneRenderer {
       dataArray[o + 7] = 0;
     }
 
-    this.dataBuffer?.destroy();
-    this.screenBuffer?.destroy();
+    const needDataBytes = Math.max(32, dataArray.byteLength);
+    const needScreenBytes = Math.max(32, this.pointCount * 32);
+    const needRealloc =
+      !this.dataBuffer ||
+      !this.screenBuffer ||
+      needDataBytes > this.dataCapacityBytes ||
+      needScreenBytes > this.screenCapacityBytes;
 
-    this.dataBuffer = this.device.createBuffer({
-      size: dataArray.byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      mappedAtCreation: true,
-    });
-    new Float32Array(this.dataBuffer.getMappedRange()).set(dataArray);
-    this.dataBuffer.unmap();
+    if (needRealloc) {
+      this.dataBuffer?.destroy();
+      this.screenBuffer?.destroy();
+      const allocData = Math.max(needDataBytes, Math.ceil(needDataBytes * 1.25 / 32) * 32);
+      const allocScreen = Math.max(needScreenBytes, Math.ceil(needScreenBytes * 1.25 / 32) * 32);
+      this.dataBuffer = this.device.createBuffer({
+        size: allocData,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.screenBuffer = this.device.createBuffer({
+        size: allocScreen,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.dataCapacityBytes = allocData;
+      this.screenCapacityBytes = allocScreen;
+      this.computeBindGroup = null;
+      this.renderBindGroup = null;
+    }
 
-    this.screenBuffer = this.device.createBuffer({
-      size: this.pointCount * 32,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
+    this.device.queue.writeBuffer(this.dataBuffer!, 0, dataArray);
 
-    this.computeBindGroup = this.device.createBindGroup({
-      layout: this.computePipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.uniformBuffer } },
-        { binding: 1, resource: { buffer: this.dataBuffer } },
-        { binding: 2, resource: { buffer: this.screenBuffer } },
-        { binding: 3, resource: { buffer: this.paletteBuffer } },
-      ],
-    });
+    if (!this.computeBindGroup || !this.renderBindGroup) {
+      this.computeBindGroup = this.device.createBindGroup({
+        layout: this.computePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.uniformBuffer } },
+          { binding: 1, resource: { buffer: this.dataBuffer! } },
+          { binding: 2, resource: { buffer: this.screenBuffer! } },
+          { binding: 3, resource: { buffer: this.paletteBuffer } },
+        ],
+      });
 
-    this.renderBindGroup = this.device.createBindGroup({
-      layout: this.renderPipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.uniformBuffer } },
-        { binding: 1, resource: { buffer: this.screenBuffer } },
-      ],
-    });
+      this.renderBindGroup = this.device.createBindGroup({
+        layout: this.renderPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.uniformBuffer } },
+          { binding: 1, resource: { buffer: this.screenBuffer! } },
+        ],
+      });
+    }
   }
 
   setCamera(yaw: number, pitch: number, zoom?: number) {
@@ -312,12 +348,21 @@ export class LoomSceneRenderer {
   }
 
   destroy() {
+    this.disposed = true;
+    this.initGeneration++;
     this.dataBuffer?.destroy();
     this.screenBuffer?.destroy();
     this.uniformBuffer?.destroy();
     this.paletteBuffer?.destroy();
+    this.dataBuffer = null;
+    this.screenBuffer = null;
+    this.dataCapacityBytes = 0;
+    this.screenCapacityBytes = 0;
+    this.computeBindGroup = null;
+    this.renderBindGroup = null;
     this.deviceLease?.release();
     this.deviceLease = null;
     this.device = null;
+    this.context = null;
   }
 }

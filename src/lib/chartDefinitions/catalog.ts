@@ -78,7 +78,8 @@ export const CHART_DEFINITIONS = {
     analysis: "series",
     adaptation: ["ORDERED_X_KINDS", "NUMERIC_Y_KINDS"],
     label: "Area", family: "classic",
-    capabilities: ["cartesian", "grid", "xChannel", "yChannel", "colorChannel", "aggregate", "facetRow", "groupChannels", "compareY", "comparePrevious", "markMotif", "lineMarks", "legend", "referenceLines", "tooltipHover", "yScale", "rollingWindow", "seriesNormalize", "anomalyHighlight"],
+    // Filled area: no log/symlog Y — missing buckets must stay gaps, not clamped outlines.
+    capabilities: ["cartesian", "grid", "xChannel", "yChannel", "colorChannel", "aggregate", "facetRow", "groupChannels", "compareY", "comparePrevious", "markMotif", "lineMarks", "legend", "referenceLines", "tooltipHover", "rollingWindow", "seriesNormalize", "anomalyHighlight"],
     fields: {"x": {"label": "X", "accepts": ["quantitative", "nominal", "temporal"]}, "y": {"label": "Y", "accepts": ["quantitative"]}, "color": {"label": "Color", "accepts": ["quantitative", "nominal", "temporal"]}, "size": {"label": "Size", "accepts": ["quantitative"]}, "z": {"label": "Z", "accepts": ["quantitative", "nominal", "temporal"]}},
     sizePrimary: false, defaultAggregate: "sum",
     requirements: {"y": false, "numericColumns": 0, "varyingNumericColumns": false, "target": false, "distinctEnd": false}, gpu: "none",

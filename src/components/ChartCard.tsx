@@ -37,7 +37,7 @@ import { partitionRowsByFacet, clampTopN, DEFAULT_TOP_N } from "@/lib/chartFacet
 import { cancelScheduledIdleCallback, scheduleIdleCallback } from "@/lib/idleCallback";
 import { buildFlowGraph, layoutForceNetwork, layoutArcDiagram, strokeArcLink } from "@/lib/flowGraphs";
 import { buildCorrMatrix, buildPareto, rollingMean, normalizeSeriesValues, scaleY, scaleDomain, type YScaleKind } from "@/lib/dsTransforms";
-import { groupedChannelsForThumb } from "@/lib/chartThumbnailCache";
+import { groupedChannelsForThumb, getCachedThumbBitmap, setCachedThumbBitmap, thumbBitmapCacheKey } from "@/lib/chartThumbnailCache";
 import { screenDevicePixelRatio } from "@/lib/chartStagePixels";
 import { aggregateValues } from "@/lib/canvasCharts/plumbing";
 import { chartFont, resolveChartAxisFontSize } from "@/lib/chartType";
@@ -45,9 +45,12 @@ import { ensureChartFontLoaded, resolveChartFontFamily } from "@/lib/fontCatalog
 import { fitTextEllipsis } from "@/lib/chartLayout";
 import { aggregateThumbnailRows } from "@/lib/chartThumbnailAggregation";
 import { renderFullScatter } from "@/lib/canvasCharts/scatter";
-import { renderFullHeatmap } from "@/lib/canvasCharts/lineHeatmap";
+import { renderFullHeatmap, renderFullLine } from "@/lib/canvasCharts/lineHeatmap";
 import { renderFullHexbin } from "@/lib/canvasCharts/statCharts";
 import { preferMeasureAxes } from "@/lib/canvasCharts/shared";
+import { drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
+import { renderFullArea } from "@/lib/canvasCharts/distributions";
+import { chartNumber } from "@/lib/chartNumbers";
 
 const FALLBACK_COLORS = discreteSeriesColors(resolveChartColors({ paletteId: "categorical" }), 8);
 
@@ -160,8 +163,23 @@ export function ChartCard({
     if (!ctx) return;
 
     const dpr = screenDevicePixelRatio();
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    const pw = Math.round(width * dpr);
+    const ph = Math.round(height * dpr);
+
+    // Item 38: reuse cached bitmap when the card scrolls back into view.
+    const cacheKey = thumbBitmapCacheKey(rec.id, theme, pw, ph);
+    const cached = getCachedThumbBitmap(cacheKey);
+    if (cached) {
+      canvas.width = pw;
+      canvas.height = ph;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.drawImage(cached, 0, 0);
+      return;
+    }
+
+    canvas.width = pw;
+    canvas.height = ph;
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -232,6 +250,15 @@ export function ChartCard({
         seriesNormalize: rec.seriesNormalize ?? null,
         residualOverlay: !!rec.residualOverlay,
         anomalyHighlight: !!rec.anomalyHighlight,
+        analysis: rec.kind === "line" && rec.analysisPreset ? {
+          scope: rec.id,
+          forecast: rec.analysisPreset.forecast
+            ? { enabled: true, horizon: rec.analysisPreset.forecast.horizon, horizonMonths: rec.analysisPreset.forecast.horizonMonths, method: rec.analysisPreset.forecast.method, season: rec.analysisPreset.forecast.season }
+            : undefined,
+          anomaly: rec.analysisPreset.anomaly
+            ? { enabled: true, window: rec.analysisPreset.anomaly.window, threshold: rec.analysisPreset.anomaly.threshold }
+            : undefined,
+        } : undefined,
         bumpMode: rec.bumpMode ?? null,
         wordCloudMode: rec.wordCloudMode ?? null,
         pyramidScaleMode: rec.pyramidScaleMode,
@@ -283,7 +310,12 @@ export function ChartCard({
     }
 
     paintPanel(rows, 0, 0, w, h, pad);
-  }, [rec, data, hero, micro, COLORS, SEQ, ui, fontFamily, axisFontSize, themeStyle]);
+
+    // Item 38: cache the bitmap for fast redraw when the card re-enters viewport.
+    if (typeof createImageBitmap === "function") {
+      createImageBitmap(canvas).then((bmp) => setCachedThumbBitmap(cacheKey, bmp)).catch(() => {});
+    }
+  }, [rec, data, hero, micro, COLORS, SEQ, ui, fontFamily, axisFontSize, themeStyle, theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -329,7 +361,7 @@ export function ChartCard({
 
   if (previewOnly) {
     return (
-      <div ref={containerRef} aria-hidden="true" className={`relative w-full loom-plot-surface ${hero ? "h-28 sm:h-52" : "h-28 sm:h-36"}`}>
+      <div ref={containerRef} aria-hidden="true" className={`relative w-full loom-plot-surface ${micro ? "h-14" : hero ? "h-28 sm:h-52" : "h-28 sm:h-36"}`}>
         <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 w-full h-full" />
       </div>
     );
@@ -503,8 +535,8 @@ export function ChartCard({
               </span>
             )}
             {rec.kind === "corrMatrix" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                Pearson r
+              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label" title="Pearson linear correlation — ranks and outliers can disagree with Spearman">
+                Pearson · not Spearman
               </span>
             )}
             {rec.timeWindow && rec.timeWindow !== "all" && (
@@ -564,6 +596,7 @@ type PaintArgs = {
   seriesNormalize?: "index100" | "zscore" | null;
   residualOverlay?: boolean;
   anomalyHighlight?: boolean;
+  analysis?: import("@/lib/timeSeriesAnalysis").TimeSeriesAnalysis;
   bumpMode?: "rank" | "delta" | null;
   wordCloudMode?: "cloud" | "compare" | "grid" | null;
   pyramidScaleMode?: ChartRecommendation["pyramidScaleMode"];
@@ -579,10 +612,21 @@ type PaintArgs = {
   hero: boolean;
 };
 
+/**
+ * Item 33 — renderer audit:
+ * Full mini renderers: scatter, heatmap, hexbin, line, area, geo, dataCube, gpuScene, oddCharts.
+ * Custom card drawers: bar, pareto, corrMatrix, histogram, strip, box, pie, bubble, violin,
+ *   radar, waterfall, lollipop, dumbbell, ridgeline, funnel, parallel, treemap, sunburst,
+ *   forceBubble, sankey, network, arcDiagram.
+ * Adding a new kind should use the full renderer in mini mode when available.
+ */
 function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArgs) {
   ctx.lineCap = a.themeStyle.lineCap ?? "round";
   ctx.lineJoin = a.themeStyle.lineJoin ?? "round";
   const { kind, xIdx, cIdx, y2Idx, sizeIdx, w, h, pad, colors: COLORS, seq: SEQ, ui } = a;
+  // Item 34: empty-state helper available to every branch.
+  const showEmpty = (reason: string) =>
+    drawEmptyMessage(ctx, w, h, reason, resolveChartInk({ themeBg: ui.bg, themeText: ui.text, themeMuted: ui.label, themeBorder: ui.border }), a.fontFamily, true);
   let yIdx = a.yIdx;
   if (a.yAggregate && ["pareto", "pie", "waterfall", "lollipop", "treemap", "sunburst", "forceBubble", "funnel", "sankey", "network", "arcDiagram"].includes(kind)) {
     const aggregated = aggregateThumbnailRows(rows, xIdx, yIdx, cIdx, a.yAggregate, ["sankey", "network", "arcDiagram"].includes(kind));
@@ -614,17 +658,60 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
   } else if (kind === "histogram") {
     drawHistogram(ctx, rows, xIdx, w, h, pad, COLORS);
   } else if (kind === "line") {
-    drawLine(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, y2Idx, a.comparePrevious, a.rollingWindow, a.seriesNormalize, a.yAggregate, a.yScale, a.themeStyle.lineWidth, a.themeStyle.lineCap, a.themeStyle.lineJoin);
-  } else if (kind === "heatmap" && yIdx >= 0) {
-    renderFullHeatmap(ctx, rows, xIdx, yIdx, w, h, pad, { mini: true, colors: SEQ, continuousStops: SEQ, opacity: 1, pointSize: 5, fieldNames: a.columns, colorField: a.columns[cIdx], yAggregate: a.yAggregate, themeBg: ui.bg, themeBorder: ui.border });
+    // Item 31: full mini line — dates, rolling bands, anomaly highlights.
+    const lineChrome = a.hero && a.h >= 140;
+    renderFullLine(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, {
+      mini: !lineChrome,
+      showGrid: lineChrome,
+      analysis: a.analysis,
+      colors: COLORS,
+      continuousStops: SEQ,
+      opacity: 1,
+      pointSize: 5,
+      fieldNames: a.columns,
+      colorField: a.columns[cIdx],
+      yAggregate: a.yAggregate,
+      yScale: a.yScale,
+      comparePrevious: a.comparePrevious,
+      rollingWindow: a.rollingWindow,
+      seriesNormalize: a.seriesNormalize,
+      anomalyHighlight: a.anomalyHighlight,
+      themeBg: ui.bg,
+      themeBorder: ui.border,
+      lineWidth: a.themeStyle.lineWidth,
+      lineCap: a.themeStyle.lineCap,
+      lineJoin: a.themeStyle.lineJoin,
+    }, y2Idx);
+  } else if (kind === "heatmap") {
+    // Item 35: heatmap without Y → fall back to a histogram of X.
+    if (yIdx >= 0) renderFullHeatmap(ctx, rows, xIdx, yIdx, w, h, pad, { mini: true, colors: SEQ, continuousStops: SEQ, opacity: 1, pointSize: 5, fieldNames: a.columns, colorField: a.columns[cIdx], yAggregate: a.yAggregate, themeBg: ui.bg, themeBorder: ui.border });
+    else drawHistogram(ctx, rows, xIdx, w, h, pad, COLORS);
   } else if (kind === "strip" && yIdx >= 0) {
     drawStrip(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS);
   } else if (kind === "box" && yIdx >= 0) {
     drawBox(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, ui);
   } else if (kind === "area") {
-    drawArea(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, y2Idx, a.comparePrevious, a.rollingWindow, a.seriesNormalize, a.yAggregate, a.yScale);
+    // Item 32: full mini area renderer for parity with the opened chart.
+    const areaChrome = a.hero && a.h >= 140;
+    renderFullArea(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, {
+      mini: !areaChrome,
+      showGrid: areaChrome,
+      colors: COLORS,
+      continuousStops: SEQ,
+      opacity: 1,
+      pointSize: 5,
+      fieldNames: a.columns,
+      colorField: a.columns[cIdx],
+      yAggregate: a.yAggregate,
+      yScale: a.yScale,
+      comparePrevious: a.comparePrevious,
+      rollingWindow: a.rollingWindow,
+      seriesNormalize: a.seriesNormalize,
+      themeBg: ui.bg,
+      themeBorder: ui.border,
+    }, y2Idx);
   } else if (kind === "pie") {
-    drawPie(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.themeStyle, ui.text);
+    drawPie(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.themeStyle, ui.text, a.topN);
   } else if (kind === "bubble" && yIdx >= 0) {
     drawBubble(ctx, rows, xIdx, yIdx, cIdx, sizeIdx, w, h, pad, COLORS, a.yScale);
   } else if (kind === "violin" && yIdx >= 0) {
@@ -636,11 +723,15 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
   } else if (kind === "lollipop") {
     drawLollipop(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.topN);
   } else if (kind === "dumbbell" && yIdx >= 0) {
+    // Item 36: dumbbell without a second measure → show empty message.
     if (sizeIdx >= 0) drawDumbbell(ctx, rows, xIdx, yIdx, sizeIdx, w, h, pad, COLORS, a.yAggregate);
+    else showEmpty("Needs two measures");
   } else if (kind === "ridgeline" && yIdx >= 0) {
     drawRidgeline(ctx, rows, xIdx, yIdx, w, h, pad, COLORS);
-  } else if (kind === "hexbin" && yIdx >= 0) {
-    renderFullHexbin(ctx, rows, xIdx, yIdx, w, h, pad, { mini: true, colors: SEQ, continuousStops: SEQ, opacity: 1, pointSize: 5, fieldNames: a.columns, colorField: a.columns[cIdx], yAggregate: a.yAggregate, themeBg: ui.bg });
+  } else if (kind === "hexbin") {
+    // Item 35: hexbin without Y → fall back to histogram of X.
+    if (yIdx >= 0) renderFullHexbin(ctx, rows, xIdx, yIdx, w, h, pad, { mini: true, colors: SEQ, continuousStops: SEQ, opacity: 1, pointSize: 5, fieldNames: a.columns, colorField: a.columns[cIdx], yAggregate: a.yAggregate, themeBg: ui.bg });
+    else drawHistogram(ctx, rows, xIdx, w, h, pad, COLORS);
   } else if (kind === "funnel") {
     drawFunnel(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.topN);
   } else if (kind === "parallel") {
@@ -785,7 +876,7 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
 function numericRange(rows: unknown[][], idx: number): [number, number] {
   let min = Infinity, max = -Infinity;
   for (const r of rows) {
-    const v = Number(r[idx]);
+    const v = chartNumber(r[idx]);
     if (!isNaN(v)) { min = Math.min(min, v); max = Math.max(max, v); }
   }
   if (min === max) { min -= 1; max += 1; }
@@ -805,7 +896,7 @@ function seriesByX(rows: unknown[][], xi: number, yi: number, aggregate?: YAggre
   for (const row of rows) {
     const key = String(row[xi]);
     if (yi >= 0 && (row[yi] == null || row[yi] === "")) continue;
-    const value = yi >= 0 ? Number(row[yi]) : 1;
+    const value = yi >= 0 ? chartNumber(row[yi]) : 1;
     if (!Number.isFinite(value)) continue;
     const group = byX.get(key) ?? [];
     group.push(value);
@@ -854,7 +945,7 @@ function drawPareto(
     const k = String(r[xi]);
     if (yi < 0) byCat.set(k, (byCat.get(k) ?? 0) + 1);
     else {
-      const v = Number(r[yi]);
+      const v = chartNumber(r[yi]);
       if (!isNaN(v)) byCat.set(k, (byCat.get(k) ?? 0) + v);
     }
   }
@@ -1011,7 +1102,7 @@ function drawBar(
   for (const row of rows) {
     const key = String(row[xi]);
     if (yi >= 0 && (row[yi] == null || row[yi] === "")) continue;
-    const value = yi < 0 ? 1 : Number(row[yi]);
+    const value = yi < 0 ? 1 : chartNumber(row[yi]);
     if (!Number.isFinite(value)) continue;
     const group = groups.get(key) ?? [];
     group.push(value);
@@ -1047,7 +1138,7 @@ function drawHistogram(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: num
   const bins = 20;
   const counts = new Array(bins).fill(0);
   for (const r of rows) {
-    const v = Number(r[xi]);
+    const v = chartNumber(r[xi]);
     if (isNaN(v)) continue;
     const b = Math.min(bins - 1, Math.floor(((v - min) / (max - min)) * bins));
     counts[b]++;
@@ -1145,7 +1236,7 @@ function drawStrip(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number,
   const ciLabels = ci >= 0 ? [...new Set(rows.map(r => String(r[ci])))] : null;
 
   for (const r of rows) {
-    const x = Number(r[xi]);
+    const x = chartNumber(r[xi]);
     if (isNaN(x)) continue;
     const yIdx = yLabels.indexOf(String(r[yi]));
     if (yIdx < 0) continue;
@@ -1178,7 +1269,7 @@ function drawBox(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, y
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number[]>();
   for (const r of rows) {
-    const v = Number(r[yi]);
+    const v = chartNumber(r[yi]);
     if (isNaN(v)) continue;
     const k = String(r[xi]);
     if (!groups.has(k)) groups.set(k, []);
@@ -1285,15 +1376,21 @@ function drawArea(
   ctx.globalAlpha = 1;
 }
 
-function drawPie(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[], style: ChartVisualOverrides, themeText: string) {
+function drawPie(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[], style: ChartVisualOverrides, themeText: string, topN: number | null = null) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number>();
   for (const r of rows) {
     const k = String(r[xi]);
-    const v = yi >= 0 ? Number(r[yi]) : 1;
-    groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 1 : v));
+    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
+    if (yi >= 0 && isNaN(v)) continue;
+    groups.set(k, (groups.get(k) ?? 0) + (yi >= 0 ? v : 1));
   }
-  const entries = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  // Item 39: use rec.topN and fold the tail into an "Other" bin.
+  const limit = topN ?? 6;
+  const sorted = [...groups.entries()].sort((a, b) => b[1] - a[1]);
+  const top = sorted.slice(0, limit);
+  const otherVal = sorted.slice(limit).reduce((s, [, v]) => s + v, 0);
+  const entries = otherVal > 0 ? [...top, ["Other", otherVal] as [string, number]] : top;
   const total = entries.reduce((s, [, v]) => s + v, 0);
   if (total === 0) return;
   const cx = w / 2, cy = h / 2;
@@ -1325,7 +1422,7 @@ function drawBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   const plotH = Math.max(1, h - 2 * pad);
   let nValid = 0;
   for (const r of rows) {
-    if (!isNaN(Number(r[xi])) && !isNaN(Number(r[yi]))) nValid++;
+    if (!isNaN(chartNumber(r[xi])) && !isNaN(chartNumber(r[yi]))) nValid++;
   }
   const marks = densityAwarePointMarks({
     n: nValid,
@@ -1341,7 +1438,7 @@ function drawBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   type B = { sx: number; sy: number; r: number; cat: number };
   const bubbles: B[] = [];
   for (const r of rows) {
-    const x = Number(r[xi]), y = Number(r[yi]);
+    const x = chartNumber(r[xi]), y = chartNumber(r[yi]);
     if (isNaN(x) || isNaN(y)) continue;
     let cat = 0;
     if (ci >= 0) {
@@ -1351,7 +1448,7 @@ function drawBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
     }
     let radius = (minR + maxR) / 2;
     if (si >= 0) {
-      const s = Number(r[si]);
+      const s = chartNumber(r[si]);
       if (!isNaN(s)) radius = minR + Math.sqrt((s - sMin) / sRange) * (maxR - minR);
     }
     const sx = pad + ((x - xMin) / xRange) * plotW;
@@ -1379,7 +1476,7 @@ function drawViolin(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number[]>();
   for (const r of rows) {
-    const v = Number(r[yi]);
+    const v = chartNumber(r[yi]);
     if (isNaN(v)) continue;
     const k = String(r[xi]);
     if (!groups.has(k)) groups.set(k, []);
@@ -1429,7 +1526,7 @@ function drawRadar(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNames
   for (let c = 0; c < columnNames.length; c++) {
     if (c === ci) continue;
     const sample = rows.slice(0, 20);
-    const numCount = sample.filter(r => !isNaN(Number(r[c])) && r[c] !== null && r[c] !== "" && typeof r[c] !== "boolean").length;
+    const numCount = sample.filter(r => !isNaN(chartNumber(r[c])) && r[c] !== null && r[c] !== "" && typeof r[c] !== "boolean").length;
     if (numCount >= sample.length * 0.5) numericAxes.push(c);
   }
   if (numericAxes.length < 3) return;
@@ -1478,7 +1575,7 @@ function drawRadar(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNames
   let gi = 0;
   for (const [, gRows] of [...groups.entries()].slice(0, 4)) {
     const means = axes.map((c, ai) => {
-      const vals = gRows.map(r => Number(r[c])).filter(v => !isNaN(v));
+      const vals = gRows.map(r => chartNumber(r[c])).filter(v => !isNaN(v));
       const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
       const [mn, mx] = ranges[ai];
       return mx === mn ? 0.5 : (avg - mn) / (mx - mn);
@@ -1518,7 +1615,7 @@ function drawWaterfall(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: num
   const groups = new Map<string, number>();
   for (const r of rows) {
     const k = String(r[xi]);
-    const v = yi >= 0 ? Number(r[yi]) : 1;
+    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
     groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : v));
   }
   const entries = [...groups.entries()].slice(0, 12);
@@ -1551,7 +1648,7 @@ function drawLollipop(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: numb
   const groups = new Map<string, number>();
   for (const r of rows) {
     const k = String(r[xi]);
-    const v = yi >= 0 ? Number(r[yi]) : 1;
+    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
     groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : v));
   }
   const entries = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, topN ?? 10);
@@ -1580,7 +1677,7 @@ function drawLollipop(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: numb
 function drawTreemap(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, _ci: number, w: number, h: number, pad: number, colors: string[], topN: number | null = null) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number>();
-  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? Number(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
+  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
   const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 20);
   if (entries.length === 0) return;
   type R = { x: number; y: number; w: number; h: number; idx: number };
@@ -1605,7 +1702,7 @@ function drawTreemap(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: numbe
 function drawSunburst(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, _ci: number, w: number, h: number, pad: number, colors: string[], ui: ThemeUiColors, topN: number | null = null) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number>();
-  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? Number(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
+  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
   const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 12);
   if (entries.length === 0) return;
   const total = entries.reduce((s, [, v]) => s + v, 0);
@@ -1631,7 +1728,7 @@ function drawForceBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: n
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, { val: number; cat: string }>();
   for (const r of rows) {
-    const k = String(r[xi]); const v = yi >= 0 ? Number(r[yi]) : 1; const cat = ci >= 0 ? String(r[ci]) : "";
+    const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; const cat = ci >= 0 ? String(r[ci]) : "";
     const prev = groups.get(k);
     if (prev) prev.val += (isNaN(v) ? 0 : v); else groups.set(k, { val: isNaN(v) ? 0 : v, cat });
   }
@@ -1641,7 +1738,11 @@ function drawForceBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: n
   const catLabels = ci >= 0 ? [...new Set(entries.map(e => e.cat))] : [];
   const cx = w / 2, cy = h / 2, maxR = Math.min(w, h) / 2 - pad - 2;
   type C = { x: number; y: number; r: number; cat: string };
-  const circles: C[] = entries.map(e => ({ x: cx + (Math.random() - 0.5) * 6, y: cy + (Math.random() - 0.5) * 6, r: Math.max(2, Math.sqrt(e.val / maxVal) * maxR * 0.45), cat: e.cat }));
+  const circles: C[] = entries.map((e, i) => {
+    const ang = i * 2.399963229728653;
+    const rad = 4 + (i % 7);
+    return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: Math.max(2, Math.sqrt(e.val / maxVal) * maxR * 0.45), cat: e.cat };
+  });
   for (let it = 0; it < 40; it++) {
     for (let i = 0; i < circles.length; i++) {
       circles[i].x += (cx - circles[i].x) * 0.04; circles[i].y += (cy - circles[i].y) * 0.04;
@@ -1665,8 +1766,9 @@ function drawSankey(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   const tIdx = ci >= 0 ? ci : yi; if (tIdx < 0) return;
   const flows = new Map<string, number>(), srcSet = new Set<string>(), tgtSet = new Set<string>();
   for (const r of rows) {
-    const s = String(r[xi]), t = String(r[tIdx]), v = yi >= 0 && tIdx !== yi ? Number(r[yi]) : 1;
-    const key = `${s}\0${t}`; flows.set(key, (flows.get(key) ?? 0) + (isNaN(v) ? 1 : Math.abs(v)));
+    const s = String(r[xi]), t = String(r[tIdx]), v = yi >= 0 && tIdx !== yi ? chartNumber(r[yi]) : 1;
+    if (yi >= 0 && tIdx !== yi && isNaN(v)) continue;
+    const key = `${s}\0${t}`; flows.set(key, (flows.get(key) ?? 0) + Math.abs(yi >= 0 && tIdx !== yi ? v : 1));
     srcSet.add(s); tgtSet.add(t);
   }
   const sources = [...srcSet].slice(0, 6), targets = [...tgtSet].slice(0, 6);
@@ -1753,8 +1855,8 @@ function drawDumbbell(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: numb
   const groups = new Map<string, { a: number[]; b: number[] }>();
   for (const r of rows) {
     const k = String(r[xi]);
-    const a = Number(r[yi]);
-    const b = Number(r[si]);
+    const a = chartNumber(r[yi]);
+    const b = chartNumber(r[si]);
     if (isNaN(a) || isNaN(b)) continue;
     if (!groups.has(k)) groups.set(k, { a: [], b: [] });
     groups.get(k)!.a.push(a);
@@ -1791,7 +1893,7 @@ function drawRidgeline(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: num
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number[]>();
   for (const r of rows) {
-    const k = String(r[yi]); const v = Number(r[xi]);
+    const k = String(r[yi]); const v = chartNumber(r[xi]);
     if (isNaN(v)) continue;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(v);
@@ -1823,7 +1925,7 @@ function drawFunnel(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number>();
   for (const r of rows) {
-    const k = String(r[xi]); const v = yi >= 0 ? Number(r[yi]) : 1;
+    const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1;
     groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v)));
   }
   const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 8);
@@ -1851,7 +1953,7 @@ function drawParallel(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNa
   for (let c = 0; c < columnNames.length; c++) {
     if (c === ci) continue;
     const [min, max] = numericRange(rows, c);
-    const ok = rows.slice(0, 20).some(r => !isNaN(Number(r[c])));
+    const ok = rows.slice(0, 20).some(r => !isNaN(chartNumber(r[c])));
     if (!ok) continue;
     axes.push({ idx: c, min, max });
   }
@@ -1876,7 +1978,7 @@ function drawParallel(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNa
     ctx.strokeStyle = COL[colorIdx]; ctx.lineWidth = 1; ctx.globalAlpha = 0.35;
     ctx.beginPath();
     axes.forEach((ax, i) => {
-      const v = Number(r[ax.idx]); if (isNaN(v)) return;
+      const v = chartNumber(r[ax.idx]); if (isNaN(v)) return;
       const t = (v - ax.min) / (ax.max - ax.min || 1);
       const y = h - pad - t * (h - 2 * pad);
       if (i === 0) ctx.moveTo(xs[i]!, y); else ctx.lineTo(xs[i]!, y);

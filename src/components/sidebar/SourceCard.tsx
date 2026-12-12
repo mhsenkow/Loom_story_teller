@@ -7,8 +7,27 @@ import { sourceClear, sourceSnapshot, sourceStart, sourceStatus, sourceStop } fr
 import { SOURCE_EXPLORE_ROWS, sourceStreamPath, type SourceDef } from "@/lib/sourceRegistry";
 import { feedRef } from "@/lib/sourceRef";
 import { feedHealthNote } from "@/lib/sourceHealth";
+import { discoverFieldUnit } from "@/lib/discoverEditorial";
 import { LoveButton, SaveButton, SourcePrefMenu } from "@/components/SourcePrefControls";
 import { friendlyError, ipcErrorMessage, leaveSourcesShowChart } from "./shared";
+
+function formatCadence(pollMs: number): string {
+  if (!pollMs) return "Static / load once";
+  if (pollMs < 60_000) return `Every ${Math.round(pollMs / 1000)}s`;
+  if (pollMs < 3_600_000) return `Every ${Math.round(pollMs / 60_000)}m`;
+  if (pollMs < 86_400_000) return `Every ${Math.round(pollMs / 3_600_000)}h`;
+  return `Every ${Math.round(pollMs / 86_400_000)}d`;
+}
+
+function formatLastOkAge(ts: number | undefined): string {
+  if (!ts) return "Not checked yet";
+  const mins = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (mins < 2) return "Verified just now";
+  if (mins < 60) return `Verified ${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `Verified ${hrs}h ago`;
+  return `Verified ${Math.round(hrs / 24)}d ago`;
+}
 
 export function SourceCard({ def }: { def: SourceDef }) {
   const status = useLoomStore((s) => s.sourceStatuses[def.kind]);
@@ -20,6 +39,7 @@ export function SourceCard({ def }: { def: SourceDef }) {
   const addRecentFile = useLoomStore((s) => s.addRecentFile);
   const setLastSession = useLoomStore((s) => s.setLastSession);
   const [connecting, setConnecting] = useState(false);
+  const [schemaOpen, setSchemaOpen] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const running = status?.running ?? false;
   const bufferRows = status?.buffer_rows ?? 0;
@@ -153,7 +173,22 @@ export function SourceCard({ def }: { def: SourceDef }) {
       </div>
       {running && (
         <div className="flex items-center justify-between pl-4">
-          <span className="text-2xs text-loom-muted tabular-nums">{(status?.total_events ?? 0).toLocaleString()} rows</span>
+          <span
+            className="text-2xs text-loom-muted tabular-nums"
+            title={
+              (status?.total_events ?? 0) !== bufferRows
+                ? "Rows in the chart buffer vs upstream polls ingested since connect"
+                : "Rows in the chart buffer"
+            }
+          >
+            {bufferRows.toLocaleString()} buffered
+            {(status?.total_events ?? 0) > 0 && (status?.total_events ?? 0) !== bufferRows && (
+              <span className="text-loom-muted/80">
+                {" "}
+                · {(status?.total_events ?? 0).toLocaleString()} polls
+              </span>
+            )}
+          </span>
           <div className="flex gap-1.5">
             <button type="button" onClick={handleClear} aria-label={`Clear ${def.label}`} className="text-2xs py-0.5 px-2 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated">Clear</button>
             <button type="button" onClick={() => void handleExplore()} disabled={bufferRows === 0} aria-label={`Chart it: ${def.label}`}
@@ -189,22 +224,66 @@ export function SourceCard({ def }: { def: SourceDef }) {
         </div>
       )}
       <div className="library-card-foot">
-        {def.attribution ? (
-          <a
-            href={def.homepage}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block min-w-0 text-2xs text-loom-label hover:text-loom-accent w-fit"
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          {def.attribution ? (
+            <a
+              href={def.homepage}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block min-w-0 text-2xs text-loom-label hover:text-loom-accent w-fit"
+            >
+              {def.attribution}
+            </a>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setSchemaOpen((v) => !v)}
+            aria-expanded={schemaOpen}
+            className="text-2xs text-loom-muted hover:text-loom-text underline decoration-dotted underline-offset-2"
           >
-            {def.attribution}
-          </a>
-        ) : null}
+            {schemaOpen ? "Hide schema" : `${def.columns.length} fields · ${def.grain}`}
+          </button>
+        </div>
         <div className="library-card-actions">
           <LoveButton sourceRef={feedRef(def.kind)} label={def.label} />
           <SaveButton sourceRef={feedRef(def.kind)} label={def.label} />
           <SourcePrefMenu sourceRef={feedRef(def.kind)} label={def.label} actions={["spark", "ask", "less", "hide"]} />
         </div>
       </div>
+      {schemaOpen && (
+        <div className="mt-1.5 pt-2 border-t border-loom-border/60 text-2xs space-y-1.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-loom-muted">
+            <span>Cadence: <strong className="text-loom-text font-medium">{formatCadence(def.pollMs)}</strong></span>
+            <span>Grain: <strong className="text-loom-text font-medium">{def.grain}</strong></span>
+            {health?.lastOk ? <span>{formatLastOkAge(health.lastOk)}</span> : null}
+            {def.parserRowCap ? <span>Cap: {def.parserRowCap.toLocaleString()} rows</span> : null}
+          </div>
+          {def.joinKeys && Object.keys(def.joinKeys).length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-loom-muted">Joinable on:</span>
+              {Object.entries(def.joinKeys).map(([role, col]) => (
+                <span key={role} className="px-1.5 py-0.5 rounded bg-loom-accent/10 text-loom-accent font-mono text-[10px]">
+                  {role}:{col}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="max-h-32 overflow-y-auto grid grid-cols-1 gap-0.5 font-mono text-[10px] bg-loom-bg/50 rounded p-1.5 border border-loom-border/50">
+            {def.columns.map((col, idx) => {
+              const typ = def.types[idx] ?? "VARCHAR";
+              const unit = def.units?.[col] ?? discoverFieldUnit(col, def.kind);
+              return (
+                <div key={col} className="flex items-center justify-between gap-2 text-loom-text">
+                  <span className="truncate">{col}</span>
+                  <span className="text-loom-muted shrink-0">
+                    {typ}{unit ? ` · ${unit}` : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useCallback, useId } from "react";
 import { useLoomStore } from "@/lib/store";
 import { runAnomaly, type AnomalyMethod, runTrend, runReferenceLines, runClustering, runCorrelationMatrix } from "@/lib/smartAnalytics";
+import { createChartRec } from "@/lib/recommendations";
 import { isNumericColumnType } from "@/lib/dataCubeSchema";
 import { corrCellInk, corrFillT, sampleCorrDiverging, DEFAULT_CORR_DIVERGING } from "@/lib/corrMatrixStyle";
 import { clampSmartFloat, SMART_Z } from "@/lib/smartInputClamp";
@@ -18,6 +19,8 @@ export default function SmartTab() {
   const [anomalyMethod, setAnomalyMethod] = useState<AnomalyMethod>("z-score");
   const [anomalyThreshold, setAnomalyThreshold] = useState(2.5);
   const setTableFilterRowIndices = useLoomStore(s => s.setTableFilterRowIndices);
+  const setActiveChart = useLoomStore((s) => s.setActiveChart);
+  const selectedFile = useLoomStore((s) => s.selectedFile);
   const activeChart = useLoomStore((s) => s.activeChart);
   const sampleRows = useLoomStore((s) => s.sampleRows);
   const columnStats = useLoomStore((s) => s.columnStats);
@@ -114,7 +117,7 @@ export default function SmartTab() {
         {(anomalyMethod === "z-score" || anomalyMethod === "mad") && (
           <div>
             <label htmlFor={anomalyThresholdId} className="block text-2xs text-loom-muted mb-0.5">Threshold</label>
-            <input aria-label="Value"
+            <input
               id={anomalyThresholdId}
               type="number"
               min={1}
@@ -138,10 +141,17 @@ export default function SmartTab() {
         {smartResults?.anomaly?.rowIndices && smartResults.anomaly.rowIndices.length > 0 && (
           <button
             type="button"
-            onClick={() => setTableFilterRowIndices(smartResults.anomaly!.rowIndices)}
+            onClick={() => {
+              const indices = smartResults.anomaly!.rowIndices;
+              const st = useLoomStore.getState();
+              setTableFilterRowIndices(indices);
+              if (anomalyCol) st.setStatsFocusColumn(anomalyCol);
+              st.setViewMode("explorer");
+              setToast(`Inspecting ${indices.length} anomal${indices.length === 1 ? "y" : "ies"} in Explorer`);
+            }}
             className="w-full px-2 py-1 text-2xs text-loom-muted border border-loom-border rounded hover:bg-loom-elevated"
           >
-            Filter table to anomalies
+            Inspect {smartResults.anomaly.rowIndices.length} anomal{smartResults.anomaly.rowIndices.length === 1 ? "y" : "ies"} in Explorer
           </button>
         )}
       </div>
@@ -158,6 +168,11 @@ export default function SmartTab() {
         >
           Run
         </button>
+        {smartResults?.trend && activeChart.kind === "line" && (
+          <p className="text-2xs text-loom-muted" role="status">
+            Pearson r = {smartResults.trend.r.toFixed(3)}, R² = {(smartResults.trend.r2 * 100).toFixed(1)}% (n = {smartResults.trend.n})
+          </p>
+        )}
       </div>
 
       {/* Reference lines */}
@@ -213,7 +228,8 @@ export default function SmartTab() {
         <p className="text-2xs text-loom-muted">Group points by position (k-means style). Colors by cluster on scatter.</p>
         <div>
           <label className="block text-2xs text-loom-muted mb-0.5">Clusters (k)</label>
-          <input aria-label="Value"
+          <input
+            aria-label="Number of clusters (k)"
             type="number"
             min={2}
             max={8}
@@ -271,12 +287,29 @@ export default function SmartTab() {
                         const valid = Number.isFinite(v);
                         const fill = valid ? sampleCorrDiverging(DEFAULT_CORR_DIVERGING, corrFillT(v)) : "var(--loom-elevated)";
                         const ink = valid ? corrCellInk(v, fill, "var(--loom-surface)", "var(--loom-text)") : "var(--loom-label)";
+                        const clickable = i !== j && valid && (columnStats?.length ?? 0) > 0;
                         return (
                           <td
                             key={j}
-                            className="px-1 py-0.5 text-center"
+                            className={`px-1 py-0.5 text-center ${clickable ? "cursor-pointer hover:ring-1 hover:ring-inset hover:ring-loom-accent" : ""}`}
                             style={{ background: fill, color: ink }}
-                            title={`${corr.columns[i]} × ${corr.columns[j]}: ${Number.isFinite(v) ? v.toFixed(3) : "n/a"}`}
+                            title={
+                              clickable
+                                ? `Click to open scatter: ${corr.columns[i]} × ${corr.columns[j]} (r = ${v.toFixed(3)})`
+                                : `${corr.columns[i]} × ${corr.columns[j]}: ${Number.isFinite(v) ? v.toFixed(3) : "n/a"}`
+                            }
+                            onClick={
+                              clickable
+                                ? () => {
+                                    const tableName = selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data";
+                                    const rec = createChartRec("scatter", columnStats ?? [], corr.columns[i]!, corr.columns[j]!, null, tableName);
+                                    if (rec) {
+                                      setActiveChart(rec);
+                                      setToast(`Scatter: ${corr.columns[i]} × ${corr.columns[j]} (r = ${v.toFixed(2)})`);
+                                    }
+                                  }
+                                : undefined
+                            }
                           >
                             {Number.isFinite(v) ? v.toFixed(2) : "—"}
                           </td>

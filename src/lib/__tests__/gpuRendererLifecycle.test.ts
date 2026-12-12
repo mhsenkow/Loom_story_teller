@@ -288,7 +288,7 @@ describe("LoomSceneRenderer buffer lifecycle", () => {
     expect(fake.submits).toBe(2);
     r.destroy();
   });
-  it("replaces (never accumulates) the data/screen buffers on every upload", async () => {
+  it("reuses data/screen buffers at the same size and replaces (never accumulates) on growth", async () => {
     stubNavigatorGpu();
     const fake = createFakeDevice();
     const { canvas } = createCanvas();
@@ -300,6 +300,9 @@ describe("LoomSceneRenderer buffer lifecycle", () => {
     expect(fake.live()).toHaveLength(4);
     const firstData = fake.buffers[2]!;
     r.uploadData(scenePts(10), sceneBounds);
+    expect(firstData.destroyed).toBe(false);
+    expect(fake.live()).toHaveLength(4);
+    r.uploadData(scenePts(20), sceneBounds);
     expect(firstData.destroyed).toBe(true);
     expect(fake.live()).toHaveLength(4);
   });

@@ -44,7 +44,9 @@ describe("ChartKindPicker (LOOM-673)", () => {
       const dialog = screen.getByRole("dialog");
       expect(dialog).toBeTruthy();
       expect(screen.queryByRole("combobox")).toBeNull();
-      // Unsupported kinds stay visible with their reason.
+      // Fits-this-table defaults on: unsupported kinds stay out of the gallery.
+      expect(screen.queryByRole("option", { name: /Histogram/ })).toBeNull();
+      fireEvent.click(screen.getByLabelText("Fits this table"));
       expect(screen.getByRole("option", { name: /Histogram/ })).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(screen.getByRole("option", { name: /^Bar/ }));
       expect(onChange).toHaveBeenCalledWith("bar", expect.objectContaining({ id: "p", kind: "bar" }));

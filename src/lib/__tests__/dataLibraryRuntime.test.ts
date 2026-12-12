@@ -15,7 +15,7 @@ vi.mock("../tauri", () => ({
 }));
 vi.mock("../datasetPipeline", () => ({
   activateDataset: vi.fn(),
-  statsForQueryResult: vi.fn(() => []),
+  mergeCombinationColumnStats: vi.fn(() => []),
 }));
 const recipe: DataCombination = {
   id: "live",
@@ -65,7 +65,7 @@ describe("combination refresh", () => {
     ]);
     expect(sourceStart).toHaveBeenCalledTimes(4);
   });
-  it("does not relabel a stale feed snapshot as refreshed", async () => {
+  it("does not fail a populated feed just because the snapshot is marked stale", async () => {
     vi.mocked(sourceStatus).mockResolvedValue({
       running: true,
       total_events: 1,
@@ -75,9 +75,24 @@ describe("combination refresh", () => {
       uptime_secs: 1,
       snapshot_stale: true,
     });
-    await expect(evaluateCombination(recipe)).rejects.toThrow(
-      /could not refresh/,
-    );
+    await expect(evaluateCombination(recipe)).resolves.toMatchObject({ matched: 1 });
+  });
+  it("fails when a stale feed has no rows to join", async () => {
+    vi.mocked(sourceStatus).mockResolvedValue({
+      running: true,
+      total_events: 0,
+      events_per_sec: 0,
+      buffer_rows: 0,
+      started_at: 0,
+      uptime_secs: 1,
+      snapshot_stale: true,
+      last_error: "upstream down",
+    });
+    vi.mocked(sourceSnapshot).mockResolvedValue({
+      stats: [],
+      sample: { columns: ["id"], types: ["VARCHAR"], rows: [], total_rows: 0 },
+    });
+    await expect(evaluateCombination(recipe)).rejects.toThrow(/could not refresh/);
   });
   it("does not replace the active dataset after the library was left during a load", async () => {
     vi.mocked(sourceSnapshot).mockResolvedValue({

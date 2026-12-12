@@ -212,11 +212,21 @@ export function getTablePrefsForPath(path: string): TablePrefs | null {
   return map[path] ?? map.__legacy__ ?? null;
 }
 
+const TABLE_PREFS_MAX_PATHS = 100;
+
 export function setTablePrefsForPath(path: string, p: TablePrefs): void {
   const map = getTablePrefsByPath();
-  const next: TablePrefsByPath = { ...map, [path]: p };
-  delete next.__legacy__;
-  safeSetItem(KEY_TABLE_PREFS, JSON.stringify({ byPath: next }));
+  delete map.__legacy__;
+  // Re-insert at the end so Object.keys preserves recency order and cap to 100 paths.
+  delete map[path];
+  map[path] = p;
+  const keys = Object.keys(map);
+  if (keys.length > TABLE_PREFS_MAX_PATHS) {
+    for (const oldKey of keys.slice(0, keys.length - TABLE_PREFS_MAX_PATHS)) {
+      delete map[oldKey];
+    }
+  }
+  safeSetItem(KEY_TABLE_PREFS, JSON.stringify({ byPath: map }));
 }
 
 /** @deprecated Prefer getTablePrefsForPath — kept for callers during migration. */
@@ -336,8 +346,13 @@ export function setPersistedQueryViews(items: QueryViewItemPersist[]): boolean {
 
 export interface DashboardSlotPersist {
   id: string;
-  viewType: "table" | "chart" | "query" | "snapshot";
+  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note";
   viewId: string;
+  colSpan?: 1 | 2 | 3;
+  takeaway?: string;
+  noteBody?: string;
+  kpiValue?: string;
+  kpiLabel?: string;
 }
 
 export interface DashboardItemPersist {

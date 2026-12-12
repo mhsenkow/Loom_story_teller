@@ -19,7 +19,7 @@ import {
   type LibraryAsset,
   type DataCombination,
 } from "./dataLibrary";
-import { activateDataset, statsForQueryResult } from "./datasetPipeline";
+import { activateDataset, mergeCombinationColumnStats } from "./datasetPipeline";
 import { getWebFileInspect } from "./webFileStore";
 
 export async function loadLibraryAsset(
@@ -33,28 +33,33 @@ export async function loadLibraryAsset(
     }
     await sourceStart(kind);
     const status = await sourceStatus(kind);
-    if (status.snapshot_stale || status.last_error)
+    const snap = await sourceSnapshot(kind, SOURCE_EXPLORE_ROWS);
+    if (!snap.sample.rows.length && (status.snapshot_stale || status.last_error))
       throw new Error(
         `${asset.name} could not refresh. Try again when the feed is available.`,
       );
-    return sourceSnapshot(kind, SOURCE_EXPLORE_ROWS);
+    return snap;
   }
   // A remote input stays connected to its URL, even after a local preview has been loaded.
   if (asset.url) {
     const { text, truncated } = await fetchCsvTextWeb(asset.url);
     const { parseCsvToInspectResult } = await import("./mock-data");
-    const result = parseCsvToInspectResult(asset.name, text);
+    const result = parseCsvToInspectResult(asset.name, text, undefined, {
+      dropIncompleteTail: truncated,
+    });
     const requestedLimit = Number(
       new URL(asset.url).searchParams.get("$limit"),
     );
     if (
       truncated ||
       (requestedLimit > 0 && result.sample.rows.length >= requestedLimit)
-    )
+    ) {
+      result.sample.truncated = true;
       result.sample.total_rows = Math.max(
         result.sample.total_rows,
-        result.sample.rows.length + 1,
+        result.sample.rows.length,
       );
+    }
     return result;
   }
   const path = asset.file?.path ?? pathForRef(asset.ref);
@@ -81,13 +86,24 @@ export async function evaluateCombination(recipe: DataCombination) {
     loadLibraryAsset(recipe.left),
     loadLibraryAsset(recipe.right),
   ]);
-  return combineData(
+  const result = combineData(
     left.sample,
     right.sample,
     recipe.leftKey,
     recipe.rightKey,
     recipe.mode,
+    { canonicalRole: recipe.canonicalRole, rightAgg: recipe.rightAgg },
   );
+  return {
+    ...result,
+    columnStats: mergeCombinationColumnStats(
+      left.stats,
+      right.stats,
+      left.sample.columns,
+      right.sample.columns,
+      result.sample,
+    ),
+  };
 }
 export async function openCombination(
   recipe: DataCombination,
@@ -106,7 +122,7 @@ export async function openCombination(
   };
   activateDataset({
     file,
-    stats: statsForQueryResult(result.sample),
+    stats: result.columnStats,
     sample: result.sample,
     extra: {
       viewMode: "explorer",

@@ -5,6 +5,7 @@
 import type { LoomState, QueryViewItem, ViewMode } from "./types";
 import type { QueryResult } from "../queryTypes";
 import { newLoomId } from "../loomId";
+import { createQueryLibrarySlice } from "./queryLibrarySlice";
 
 export function queryInitialState() {
   return {
@@ -38,24 +39,7 @@ export function createQuerySlice(set: Setter) {
       })),
     removeQuerySnapshot: (id: string) => set((s) => ({ querySnapshots: s.querySnapshots.filter((x) => x.id !== id) })),
     setNlQueryInput: (v: string) => set({ nlQueryInput: v }),
-    setQueryHistory: (h: { sql: string; at: number }[]) => set({ queryHistory: h }),
-    appendQueryHistory: (sql: string) =>
-      set((s) => {
-        const t = sql.trim();
-        if (!t) return s;
-        const list = s.queryHistory.filter((q) => q.sql !== t);
-        list.unshift({ sql: t, at: Date.now() });
-        return { queryHistory: list.slice(0, 50) };
-      }),
-    setQuerySnippets: (s_arg: { name: string; sql: string }[]) => set({ querySnippets: s_arg.slice(0, 30) }),
-    addQuerySnippet: (name: string, sql: string) =>
-      set((s) => {
-        const trimmed = name.trim();
-        if (!trimmed) return s;
-        const list = s.querySnippets.filter((x) => x.name !== trimmed);
-        list.unshift({ name: trimmed, sql: sql.trim() });
-        return { querySnippets: list.slice(0, 30) };
-      }),
+    ...createQueryLibrarySlice(set as never, (() => ({})) as never, undefined as never),
     setQueryViews: (views: QueryViewItem[]) => set({ queryViews: views.slice(0, 30) }),
     addQueryView: (name: string, sql: string) =>
       set((s) => ({

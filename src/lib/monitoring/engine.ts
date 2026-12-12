@@ -57,7 +57,18 @@ export function timeMs(v: unknown): number | null {
 }
 
 function matches(cell: unknown, f: MetricFilter): boolean {
-  if (f.op === "contains") return String(cell ?? "").toLowerCase().includes(f.value.toLowerCase());
+  if (f.op === "not-null") return cell != null && String(cell).trim() !== "";
+  if (f.op === "is-null") return cell == null || String(cell).trim() === "";
+  if (f.op === "like" || f.op === "contains") {
+    const hay = String(cell ?? "").toLowerCase();
+    const needle = f.value.toLowerCase();
+    if (f.op === "contains") return hay.includes(needle);
+    try {
+      return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(String(cell ?? ""));
+    } catch {
+      return hay.includes(needle);
+    }
+  }
   const a = num(cell);
   const b = num(f.value);
   if (a != null && b != null) {

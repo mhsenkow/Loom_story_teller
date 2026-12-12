@@ -15,6 +15,7 @@ import { VoteControl } from "@/components/VoteControl";
 import { useLoomStore } from "@/lib/store";
 import { defaultSocialName } from "@/lib/socialIdentity";
 import { formatSocialAgo } from "@/lib/socialRank";
+import EmptyState from "@/components/EmptyState";
 
 const MAX = 400;
 
@@ -176,8 +177,13 @@ export function CommunityThread() {
             </button>
           </p>
         )}
-        {!thread?.error && !comments.length && (
-          <p className="community-empty">{thread?.loading ? "Loading comments…" : "No comments yet. Say what caught your eye."}</p>
+        {!thread?.error && !comments.length && !thread?.loading && (
+          <EmptyState compact variant="quiet" title="No comments yet">
+            Say what caught your eye — others can vote and reply.
+          </EmptyState>
+        )}
+        {!thread?.error && !comments.length && thread?.loading && (
+          <p className="community-empty">Loading comments…</p>
         )}
         <ul className="space-y-3">
           {comments.map((c) => (

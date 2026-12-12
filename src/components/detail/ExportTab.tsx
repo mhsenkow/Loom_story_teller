@@ -12,7 +12,9 @@ import { useState, useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLoomStore } from "@/lib/store";
 import { getRecommendationReason } from "@/lib/recommendations";
-import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
+import { queryResultToCsv, downloadCsv, type CsvExportProfile } from "@/lib/csvExport";
+import { applyExplorerViewToRows } from "@/lib/explorerViewRows";
+import { applyChartTimeWindow, resolveEffectiveTimeRec } from "@/lib/chartTime";
 import { buildDashboardMicrositeHtml } from "@/lib/dashboardMicrosite";
 import { isDesktop } from "@/lib/tauri";
 import { beginShareReadyAspect, endShareReadyAspect } from "@/lib/shareReadySession";
@@ -27,7 +29,8 @@ import {
   publishStoryToWorker,
   recordCanvasVideo,
 } from "@/lib/socialExport";
-import { downloadBlob } from "@/lib/zipStore";
+import { buildZip, downloadBlob } from "@/lib/zipStore";
+import { resolveDataProvenance } from "@/lib/dataProvenance";
 
 export default function ExportTab() {
   const {
@@ -88,6 +91,7 @@ export default function ExportTab() {
   const [configFeedback, setConfigFeedback] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [csvProfile, setCsvProfile] = useState<CsvExportProfile>("utf8");
 
   const clearError = useCallback(() => setCopyError(null), []);
 
@@ -660,6 +664,85 @@ export default function ExportTab() {
               >
                 {configFeedback ? "Copied!" : "Copy fields + look (JSON)"}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== "undefined") window.print();
+                }}
+                aria-label="Print or save as PDF"
+                className="w-full px-3 py-2 text-xs font-medium text-loom-text bg-loom-elevated border border-loom-border rounded hover:border-loom-accent"
+              >
+                Print / Save PDF
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const st = useLoomStore.getState();
+                  const slug = slugifyFilename(displayTitle || selectedFile?.name || "loom-chart");
+                  const entries: { name: string; data: Uint8Array }[] = [];
+                  const enc = new TextEncoder();
+                  if (pngExportHandler) {
+                    try {
+                      const png = await pngExportHandler();
+                      if (png) entries.push({ name: `${slug}.png`, data: new Uint8Array(await png.arrayBuffer()) });
+                    } catch { /* optional */ }
+                  }
+                  if (sampleRows?.rows.length) {
+                    const explorer = applyExplorerViewToRows(sampleRows.rows, sampleRows.columns, {
+                      columnFilters: st.tableColumnFilters,
+                      filterRowIndices: st.tableFilterRowIndices,
+                      columnStats: st.columnStats,
+                      sortColumn: st.tableSortColumn,
+                      sortDir: st.tableSortDir,
+                    });
+                    const timed = applyChartTimeWindow(
+                      explorer.rows,
+                      sampleRows.columns,
+                      resolveEffectiveTimeRec(st.viewTimeWindow, st.viewTimeField, activeChart),
+                    );
+                    const csvText = queryResultToCsv({ ...sampleRows, rows: timed.rows }, csvProfile);
+                    entries.push({ name: `${slug}.csv`, data: enc.encode(csvText) });
+                  }
+                  if (activeChart?.spec) {
+                    entries.push({ name: "spec.vl.json", data: enc.encode(JSON.stringify(activeChart.spec, null, 2)) });
+                  }
+                  const configDoc = {
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    title: displayTitle,
+                    chart: activeChart,
+                    visual: chartVisualOverrides,
+                    filters: st.tableColumnFilters,
+                    timeWindow: st.viewTimeWindow,
+                    provenance: resolveDataProvenance(selectedFile, {
+                      loadedRows: sampleRows?.rows.length ?? null,
+                      totalRows: sampleRows?.total_rows ?? selectedFile?.row_count ?? null,
+                    }),
+                  };
+                  entries.push({ name: "loom-chart.json", data: enc.encode(JSON.stringify(configDoc, null, 2)) });
+                  const readme = [
+                    `# ${displayTitle || activeChart?.title || "Loom Chart"}`,
+                    "",
+                    `Exported: ${new Date().toLocaleString()}`,
+                    `Source: ${selectedFile?.name ?? "Unknown"}`,
+                    `Chart: ${activeChart?.kind ?? "unknown"} (${activeChart?.xField ?? ""} × ${activeChart?.yField ?? "count"})`,
+                    "",
+                    "## Contents",
+                    "- `*.png` — rendered chart image",
+                    "- `*.csv` — active cohort data rows",
+                    `- \`spec.vl.json\` — ${activeChart?.spec && Object.keys(activeChart.spec).length > 0 ? "portable Vega-Lite specification" : "empty — this chart kind relies on Loom canvas/WebGPU (see loom-chart.json)"}`,
+                    "- `loom-chart.json` — full Loom chart recipe, visual overrides, filters, and provenance",
+                  ].join("\n");
+                  entries.push({ name: "README.md", data: enc.encode(readme) });
+                  const zipBytes = buildZip(entries);
+                  downloadBlob(new Blob([zipBytes as BlobPart], { type: "application/zip" }), `${slug}-bundle.zip`);
+                  setToast("Downloaded reproducible bundle (.zip)");
+                }}
+                aria-label="Download reproducible chart bundle as ZIP"
+                className="w-full px-3 py-2 text-xs font-medium text-loom-accent bg-loom-accent/10 border border-loom-accent/40 rounded hover:bg-loom-accent/20"
+              >
+                Reproducible Bundle (.zip)
+              </button>
             </>
           )}
         </div>
@@ -667,26 +750,74 @@ export default function ExportTab() {
 
       {/* Data */}
       <div className="space-y-1.5">
-        <span className="text-2xs font-semibold text-loom-muted uppercase tracking-wider">Data</span>
-        <div className="loom-card space-y-2">
-          {hasTableData && (
-            <button
-              type="button"
-              onClick={() => {
-                const csv = queryResultToCsv(sampleRows!);
-                downloadCsv(csv, selectedFile?.name?.replace(/\.[^.]+$/, "") || "table");
-              }}
-              aria-label="Export current table data as CSV file"
-              className="w-full px-3 py-2 text-xs font-medium text-loom-text bg-loom-elevated border border-loom-border rounded hover:border-loom-accent"
-            >
-              Export table to CSV
-            </button>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-2xs font-semibold text-loom-muted uppercase tracking-wider">Data</span>
+          {(hasTableData || hasQueryData) && (
+            <div className="inline-flex rounded border border-loom-border overflow-hidden text-[10px]" role="group" aria-label="CSV format">
+              {(["utf8", "excel"] as CsvExportProfile[]).map((prof) => (
+                <button
+                  key={prof}
+                  type="button"
+                  aria-pressed={csvProfile === prof}
+                  onClick={() => setCsvProfile(prof)}
+                  className={`px-1.5 py-0.5 ${csvProfile === prof ? "bg-loom-accent/20 text-loom-accent font-medium" : "text-loom-muted hover:text-loom-text"}`}
+                >
+                  {prof === "utf8" ? "UTF-8" : "Excel"}
+                </button>
+              ))}
+            </div>
           )}
+        </div>
+        <div className="loom-card space-y-2">
+          {hasTableData && (() => {
+            const st = useLoomStore.getState();
+            const explorer = applyExplorerViewToRows(sampleRows!.rows, sampleRows!.columns, {
+              columnFilters: st.tableColumnFilters,
+              filterRowIndices: st.tableFilterRowIndices,
+              columnStats: st.columnStats,
+              sortColumn: st.tableSortColumn,
+              sortDir: st.tableSortDir,
+            });
+            const timed = applyChartTimeWindow(
+              explorer.rows,
+              sampleRows!.columns,
+              resolveEffectiveTimeRec(st.viewTimeWindow, st.viewTimeField, activeChart),
+            );
+            const isFiltered = timed.rows.length !== sampleRows!.rows.length;
+            return (
+              <div className="space-y-1.5">
+                {isFiltered && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const csv = queryResultToCsv({ ...sampleRows!, rows: timed.rows }, csvProfile);
+                      downloadCsv(csv, `${selectedFile?.name?.replace(/\.[^.]+$/, "") || "table"}-filtered`);
+                    }}
+                    aria-label="Export filtered cohort rows as CSV file"
+                    className="w-full px-3 py-2 text-xs font-medium text-loom-accent bg-loom-accent/10 border border-loom-accent/40 rounded hover:bg-loom-accent/20"
+                  >
+                    Export filtered cohort ({timed.rows.length.toLocaleString()} rows)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const csv = queryResultToCsv(sampleRows!, csvProfile);
+                    downloadCsv(csv, selectedFile?.name?.replace(/\.[^.]+$/, "") || "table");
+                  }}
+                  aria-label="Export current table data as CSV file"
+                  className="w-full px-3 py-2 text-xs font-medium text-loom-text bg-loom-elevated border border-loom-border rounded hover:border-loom-accent"
+                >
+                  Export {isFiltered ? `full sample (${sampleRows!.rows.length.toLocaleString()} rows)` : "table to CSV"}
+                </button>
+              </div>
+            );
+          })()}
           {hasQueryData && (
             <button
               type="button"
               onClick={() => {
-                const csv = queryResultToCsv(queryResult!);
+                const csv = queryResultToCsv(queryResult!, csvProfile);
                 downloadCsv(csv, selectedFile ? `query-${selectedFile.name.replace(/\.[^.]+$/, "")}` : "query-results");
               }}
               aria-label="Export query results as CSV file"

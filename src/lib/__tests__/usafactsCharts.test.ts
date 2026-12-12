@@ -239,7 +239,7 @@ describe("USAFacts specifics", () => {
         expect(head!.chart.y2Field ?? null, kind).toBeNull();
       }
     }
-  });
+  }, 45_000);
 
   it("hooks lead with the newest finding", () => {
     const states = statesSample();

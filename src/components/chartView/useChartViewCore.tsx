@@ -1,9 +1,10 @@
 // LOOM-141 — ChartView orchestration (state, effects, layout)
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 "use client";
 import EmptyState from "../EmptyState";
 import { chartDefinition } from "@/lib/chartDefinitions";
-import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import { usesCartesianXZoom, usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import type { CartesianXViewSpan } from "@/lib/cartesianXView";
+import { useCartesianXInteractions, type CartesianPlotRef } from "./useCartesianXInteractions";
 import type { ReactNode } from "react";
 import { GPU_GLOBE_ENABLED, stageDpr } from "./constants";
 import { useChartPaint } from "./useChartPaint";
@@ -16,6 +17,7 @@ import { useScatterInteractions } from "./useScatterInteractions";
 import { getEffectiveScatterBounds, useExtractScatterData } from "./extractScatterData";
 import { useAxesOverlay } from "./useAxesOverlay";
 import { buildScatterHitForRow, useCanvas2DInteractions } from "./useCanvas2DInteractions";
+import type { GpuCubeRenderer, GpuScatterRenderer, GpuSceneRenderer } from "./chartStageRefs";
 import { ChartStage } from "./ChartStage";
 import type { ChartViewRuntime } from "./chartViewRuntime";
 import { useDataCubeStage } from "./useDataCubeStage";
@@ -24,12 +26,14 @@ import { useChartRenderOpts } from "./useChartRenderOpts";
 import { useChartScatterGlobeEffects } from "./useChartScatterGlobeEffects";
 import { SuggestionRailHeader, SuggestionRailPanel, SuggestionsEmptyRail, SuggestionsRestoreTab } from "./SuggestionRail";
 import { chartWhyReasonText } from "./ChartToolbar";
+import { getDataBackedRecommendationReason } from "@/lib/recommendationEvidence";
 import { useChartTheme } from "@/components/useChartTheme";
 import { resolveThemeChartStyle } from "@/lib/themeChartStyle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { type LoomState, useLoomStore } from "@/lib/store";
 import { createChartMonitorDraft, monitorRefLines } from "@/lib/monitoring/chartBridge";
+import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { buildChartA11ySummary } from "@/lib/chartA11ySummary";
 import { dataTableRowsFromHits } from "@/lib/chartDataTableFromHits";
 import { buildChartReading } from "@/lib/chartReading";
@@ -39,11 +43,11 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { describeChartColorStatus, discreteSeriesColors, getThemeUiColors, resolveChartColors } from "@/lib/chartPalettes";
 import { useIsMobile, useMediaQuery, useMobileLiveEdit, useShellMode } from "@/lib/useMediaQuery";
 
-import { type ChartRecommendation, createChartRec, getBestSuggestion, getRecommendationReason, getTopSuggestions, recommend, recommendStorySequence, tryBuildRandomChartRec } from "@/lib/recommendations";
+import { type ChartRecommendation, createChartRec, fitEncodingToKind, getBestSuggestion, getRecommendationReason, getTopSuggestions, recommend, recommendStorySequence, tryBuildRandomChartRec } from "@/lib/recommendations";
 import { chartCapabilities, encodingChannelLabels, formatChartAggregationSummary, getChartRenderIssue } from "@/lib/chartSupport";
 import { canUseWebGpuScatter } from "@/lib/webGpuScatterEligibility";
 import { type ArrangeChange } from "@/components/CanvasArrangeOverlay";
-import { ARRANGEMENT_KEYS, hasCanvasArrangement } from "@/lib/canvasArrangement";
+import { ARRANGEMENT_KEYS } from "@/lib/canvasArrangement";
 import type { ChartVisualOverrides } from "@/lib/chartVisualTypes";
 import { type ChartChromeLayout, type ChartChromeTarget } from "@/lib/chartChromeLink";
 import { type AtlasBundle } from "@/lib/geoAtlas";
@@ -68,13 +72,17 @@ import { applyExplorerViewToRows, explorerFiltersActive } from "@/lib/explorerVi
 import { goToDashboardsAfterSave, saveChartView } from "@/lib/saveChartView";
 import { isNumericType } from "@/lib/canvasCharts/shared";
 export function useChartViewCore(): ReactNode | null {
-  // A string key (stable between checks) so a monitor's nextRunAt ticking doesn't redraw the chart.
-  const monitorLinesKey = useLoomStore((s) => JSON.stringify(monitorRefLines(s.monitors, s.selectedFile?.path, s.activeChart?.yField)));
-  const monitorLines = useMemo(() => JSON.parse(monitorLinesKey) as ReturnType<typeof monitorRefLines>, [monitorLinesKey]);
-  const chartMonitorCount = useLoomStore((s) => {
-    const path = s.selectedFile?.path;
-    return path?.startsWith("stream://") ? s.monitors.filter((m) => `stream://${m.metric.source}` === path).length : 0;
-  });
+  const monitors = useLoomStore((s) => s.monitors);
+  const selectedFilePath = useLoomStore((s) => s.selectedFile?.path);
+  const activeYField = useLoomStore((s) => s.activeChart?.yField);
+  const monitorLines = useMemo(
+    () => monitorRefLines(monitors, selectedFilePath, activeYField),
+    [monitors, selectedFilePath, activeYField],
+  );
+  const chartMonitorCount = useMemo(() => {
+    if (!selectedFilePath?.startsWith("stream://")) return 0;
+    return monitors.filter((m) => `stream://${m.metric.source}` === selectedFilePath).length;
+  }, [monitors, selectedFilePath]);
   const {
     selectedFile, sampleRows, chartRecs, activeChart, setActiveChart, setPanelTab, columnStats,
     chartVisualOverrides: savedChartVisualOverrides, aiSuggestionReason, chartTitleOverrides, setChartTitleOverride,
@@ -83,7 +91,7 @@ export function useChartViewCore(): ReactNode | null {
     setHoveredRowIndex,
     tooltipLink, setTooltipLink,
     pinnedTooltips, togglePinnedTooltip, setPinnedTooltips,
-    customRefLines, chartInteractionMode, setChartInteractionMode,
+    customRefLines, focusedSeries, chartInteractionMode, setChartInteractionMode,
     crosshairPos, setCrosshairPos,
     lassoPoints, setLassoPoints,
     barStackMode, connectScatterTrail, showMarginals,
@@ -124,6 +132,7 @@ export function useChartViewCore(): ReactNode | null {
       togglePinnedTooltip: s.togglePinnedTooltip,
       setPinnedTooltips: s.setPinnedTooltips,
       customRefLines: s.customRefLines,
+      focusedSeries: s.focusedSeries,
       chartInteractionMode: s.chartInteractionMode,
       setChartInteractionMode: s.setChartInteractionMode,
       crosshairPos: s.crosshairPos,
@@ -523,9 +532,11 @@ export function useChartViewCore(): ReactNode | null {
     const n = sampleRows.rows.length;
     const t = sampleRows.total_rows ?? n;
     const filtered = explorerFiltersActive(tableColumnFilters, tableFilterRowIndices);
-    if (filtered && shown < n) return `${shown.toLocaleString()} / ${n.toLocaleString()} filtered`;
-    if (shown < n) return `${shown.toLocaleString()} / ${n.toLocaleString()} in window`;
-    if (t > n) return `${n.toLocaleString()} / ${t.toLocaleString()} rows`;
+    const partialSuffix = t > n ? ` of ${t.toLocaleString()}` : sampleRows.truncated ? " (truncated)" : "";
+    if (filtered && shown < n) return `${shown.toLocaleString()} / ${n.toLocaleString()} filtered${partialSuffix}`;
+    if (shown < n) return `${shown.toLocaleString()} / ${n.toLocaleString()} in window${partialSuffix}`;
+    if (t > n) return `${n.toLocaleString()} / ${t.toLocaleString()} rows${sampleRows.truncated ? " (truncated)" : " (sample)"}`;
+    if (sampleRows.truncated) return `${n.toLocaleString()} rows (truncated)`;
     return `${n.toLocaleString()} rows`;
   }, [sampleRows, chartSampleRows, tableColumnFilters, tableFilterRowIndices]);
 
@@ -618,7 +629,12 @@ export function useChartViewCore(): ReactNode | null {
   // Story/dashboard PNG capture must use Canvas 2D — WebGPU readback often
   // yields axes-only frames (grid, no points) when tiles are snapped quickly.
   const previewCaptureActive = useLoomStore((s) => !!s.previewCapture);
-  const forceCanvasCapture = previewCaptureActive || !!socialExportTarget || socialExportReady || arranging || hasCanvasArrangement(chartVisualOverrides);
+  const forceCanvasCapture =
+    previewCaptureActive ||
+    !!socialExportTarget ||
+    socialExportReady ||
+    arranging ||
+    chartVisualOverrides.plotX != null;
   const useWebGPUScatter = canUseWebGpuScatter({
     kind: activeChart?.kind,
     gpuReady,
@@ -720,6 +736,7 @@ export function useChartViewCore(): ReactNode | null {
   );
   const [refreshKey, setRefreshKey] = useState(0);
   const [aiSuggesting, setAiSuggesting] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [scatterTooltip, setScatterTooltip] = useState<{ clientX: number; clientY: number; rowIndex: number; row: (string | number | boolean | null)[]; columns: string[] } | null>(null);
   const [chartTooltip, setChartTooltip] = useState<{
     clientX: number;
@@ -733,8 +750,12 @@ export function useChartViewCore(): ReactNode | null {
   const chartTooltipRef = useRef(chartTooltip);
   chartTooltipRef.current = chartTooltip;
   const [scatterView, setScatterView] = useState({ scale: 1, panX: 0, panY: 0 });
+  const [cartesianXView, setCartesianXView] = useState<CartesianXViewSpan | null>(null);
+  const [facetPage, setFacetPage] = useState(0);
+  const cartesianPlotRef = useRef<CartesianPlotRef | null>(null);
   /** Zoomed/panned scatter shows "Reset view" bottom-right; the pinned chip lifts above it. */
   const scatterViewMoved = usesScatterNavigation(activeChart) && (scatterView.scale !== 1 || scatterView.panX !== 0 || scatterView.panY !== 0);
+  const cartesianXViewMoved = usesCartesianXZoom(activeChart) && cartesianXView != null;
   const [brushRect, setBrushRect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const brushStartRef = useRef<{ x: number; y: number } | null>(null);
   const brushRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -890,6 +911,7 @@ export function useChartViewCore(): ReactNode | null {
       setToast("Not enough data variety to build a story");
       return;
     }
+    const partialStory = story.charts.length < 3;
     const id = createStoryDashboard(
       selectedFile.path,
       selectedFile.name,
@@ -906,11 +928,15 @@ export function useChartViewCore(): ReactNode | null {
     setPanelTab("dashboards");
     if (isMobile && !useLoomStore.getState().panelOpen) useLoomStore.getState().togglePanel();
     if (chartIds.length > 0) {
-      setToast(`Building "${story.title}" — capturing ${chartIds.length} previews…`);
+      setToast(
+        `${partialStory ? `Partial story (${story.charts.length} charts) — ` : ""}Building "${story.title}" — capturing ${chartIds.length} previews…`,
+      );
       await captureStoryDashboardPreviews(id);
     } else {
       useLoomStore.getState().setDashboardsExpanded(true);
-      setToast(`Created "${story.title}" with ${story.charts.length} charts`);
+      setToast(
+        `${partialStory ? "Partial story — " : ""}Created "${story.title}" with ${story.charts.length} chart${story.charts.length === 1 ? "" : "s"}`,
+      );
     }
   }, [
     selectedFile,
@@ -924,6 +950,9 @@ export function useChartViewCore(): ReactNode | null {
 
   const handleSuggestWithAI = useCallback(async () => {
     if (columnStats.length === 0) return;
+    aiAbortRef.current?.abort();
+    const ac = new AbortController();
+    aiAbortRef.current = ac;
     setAiSuggesting(true);
     try {
       const currentChart = activeChart
@@ -934,15 +963,31 @@ export function useChartViewCore(): ReactNode | null {
           colorField: activeChart.colorField,
         }
         : null;
-      const { suggestChartFromOllama } = await import("@/lib/ollama");
-      const suggestion = await suggestChartFromOllama(columnStats, tableName, { currentChart });
-      if (suggestion) {
+      const { suggestChartFromOllama, ollamaSuggestErrorMessage } = await import("@/lib/ollama");
+      const result = await suggestChartFromOllama(columnStats, tableName, {
+        currentChart,
+        sampleRows: sampleRows?.rows?.slice(0, 12),
+        signal: ac.signal,
+      });
+      if (ac.signal.aborted) return;
+      if (result.ok) {
+        const suggestion = result.suggestion;
+        const fit = fitEncodingToKind(
+          suggestion.chartKind,
+          columnStats,
+          {
+            xField: suggestion.xField,
+            yField: suggestion.yField,
+            colorField: suggestion.colorField,
+          },
+          { lockedColorField: useLoomStore.getState().lockedColorField },
+        );
         const rec = createChartRec(
           suggestion.chartKind,
           columnStats,
-          suggestion.xField,
-          suggestion.yField,
-          suggestion.colorField,
+          fit.xField,
+          fit.yField,
+          fit.colorField,
           tableName,
         );
         if (rec) {
@@ -951,18 +996,30 @@ export function useChartViewCore(): ReactNode | null {
           setToast(suggestion.reason ? `AI: ${suggestion.reason}` : "AI chart applied");
           return;
         }
+        setToast("AI chart didn't fit these fields — try another encoding");
+        return;
       }
       if (bestSuggestion) {
         setActiveChart(bestSuggestion);
         setPanelTab("chart");
-        setToast("Ollama unavailable — applied best scored chart");
+        setToast(`${ollamaSuggestErrorMessage(result.error)} Applied best scored chart.`);
       } else {
-        setToast("Ollama unavailable. Start it locally, then try again.");
+        setToast(ollamaSuggestErrorMessage(result.error));
       }
     } finally {
-      setAiSuggesting(false);
+      if (aiAbortRef.current === ac) {
+        aiAbortRef.current = null;
+        setAiSuggesting(false);
+      }
     }
-  }, [columnStats, tableName, activeChart, bestSuggestion, setActiveChart, setPanelTab, setToast]);
+  }, [columnStats, tableName, activeChart, bestSuggestion, sampleRows, setActiveChart, setPanelTab, setToast]);
+
+  const cancelSuggestWithAI = useCallback(() => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiSuggesting(false);
+    setToast("Ask AI cancelled");
+  }, [setToast]);
   const handleTitleStartEdit = useCallback(() => {
     if (!activeChart) return;
     setTitleEditValue(displayTitle);
@@ -1043,7 +1100,12 @@ export function useChartViewCore(): ReactNode | null {
       sampleColumns: sampleRows?.columns,
     });
 
-    useChartShortcuts({
+    useEffect(() => {
+    setFacetPage(0);
+    setCartesianXView(null);
+  }, [activeChart?.id]);
+
+  useChartShortcuts({
       tooltipLink, setTooltipLink, activeChart, chartSampleRows, scatterTooltipRef, chartTooltipRef,
       getEffectiveScatterBounds, setChartInteractionMode, setToast, applyBrushSelection, setLassoPoints,
       setBrushRect, setRulerPins, setCrosshairPos, setScatterView, scatterDataRef, stageHostRef,
@@ -1073,7 +1135,9 @@ export function useChartViewCore(): ReactNode | null {
     const markIdentity = useMemo(
       () =>
         activeChart
-          ? [activeChart.xField, activeChart.yField, activeChart.colorField, activeChart.sizeField, activeChart.tooltipKeyField]
+          ? [activeChart.xField, activeChart.yField, activeChart.colorField, activeChart.sizeField, activeChart.tooltipKeyField].filter(
+              (f): f is string => typeof f === "string" && f.length > 0,
+            )
           : [],
       [activeChart],
     );
@@ -1124,6 +1188,22 @@ export function useChartViewCore(): ReactNode | null {
       handleScatterMouseMove,
       handleScatterMouseUp,
     } = scatterInteractions;
+    const cartesianInteractions = useCartesianXInteractions({
+      activeChart,
+      chartInteractionMode,
+      containerRef,
+      overlayRef,
+      cartesianPlotRef,
+      cartesianXView,
+      setCartesianXView,
+      setCrosshairPos,
+      rulerPins,
+      setRulerPins,
+      crosshairPos,
+      brushRect,
+      setBrushRect,
+      brushStartRef,
+    });
     const {
       pinMark,
       hoverRef,
@@ -1214,6 +1294,8 @@ export function useChartViewCore(): ReactNode | null {
       footnoteOpts,
       fontEpoch,
       chartVisualOverrides,
+      customRefLines,
+      focusedSeries,
     });
 
     useChartScatterGlobeEffects({ activeChart, sampleRows, setScatterView, setSceneOrbit });
@@ -1245,6 +1327,9 @@ export function useChartViewCore(): ReactNode | null {
     socialExportReady,
     getEffectiveScatterBounds,
     scatterView,
+    cartesianXView,
+    facetPage,
+    cartesianPlotRef,
     chartRenderOpts,
     chartVisualOverrides,
     chartTitleOverrides,
@@ -1281,7 +1366,19 @@ export function useChartViewCore(): ReactNode | null {
   });
 
   const whyReasonText =
-    activeChart != null ? chartWhyReasonText(activeChart, aiSuggestionReason, getRecommendationReason) : "";
+    activeChart != null
+      ? chartWhyReasonText(activeChart, aiSuggestionReason, (c) =>
+          getDataBackedRecommendationReason(c, sampleRows, columnStats),
+        )
+      : "";
+  const monitorDisabledReason = useMemo(() => {
+    const path = selectedFile?.path;
+    if (!path) return undefined;
+    if (path === "stream://wiki") return "Wikipedia SSE isn't a poll metric — use Query or a catalog feed to monitor.";
+    if (path.startsWith("combination://")) return "Combinations aren't monitored directly — open a source feed or Dive → Monitor.";
+    if (sourceKindFromPath(path)) return undefined;
+    return "Monitors attach to live feeds — slice uploads in Dive, then Monitor from Dive.";
+  }, [selectedFile?.path]);
   const chartToolRailProps = {
     whyReasonOpen,
     whyReasonText,
@@ -1289,7 +1386,8 @@ export function useChartViewCore(): ReactNode | null {
     onRefresh: handleRefresh,
     showSave: !!selectedFile,
     onSave: saveActiveChartView,
-    showMonitor: !!selectedFile?.path.startsWith("stream://"),
+    showMonitor: !!sourceKindFromPath(selectedFile?.path),
+    monitorDisabledReason,
     chartMonitorCount,
     onMonitor: () => createChartMonitorDraft(),
     chartDataTableOpen,
@@ -1322,6 +1420,7 @@ export function useChartViewCore(): ReactNode | null {
       onSuggestChart={handleSuggestChart}
       onTellStory={handleTellStory}
       onSuggestWithAI={handleSuggestWithAI}
+      onCancelSuggestWithAI={cancelSuggestWithAI}
     />
   );
 
@@ -1362,6 +1461,7 @@ export function useChartViewCore(): ReactNode | null {
           mobileRail={mobileRail}
           chartRecs={chartRecs}
           sampleRows={sampleRows}
+          columnStats={columnStats}
           activeChartId={activeChart?.id}
           header={suggestionHeader}
           onSelectRec={selectRecommendation}
@@ -1483,6 +1583,12 @@ export function useChartViewCore(): ReactNode | null {
             setPinnedTooltips,
             scatterViewMoved,
             scatterView,
+            cartesianXViewMoved,
+            setCartesianXView,
+            facetPage,
+            setFacetPage,
+            cartesianInteractions,
+            cartesianPlotRef,
             getEffectiveScatterBounds,
             chartAnnotations,
             arrangementPreview,

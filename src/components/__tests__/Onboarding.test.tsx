@@ -284,7 +284,7 @@ describe("discovery landing journey", () => {
         {} as IntersectionObserver,
       ),
     );
-    expect(screen.getAllByRole("article")).toHaveLength(48);
+    expect(screen.getAllByRole("article")).toHaveLength(60);
     expect(screen.getByRole("button", { name: "Open chart: Story 0" })).toBe(
       first,
     );
@@ -292,7 +292,7 @@ describe("discovery landing journey", () => {
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "Story 5" },
     });
-    expect(screen.getAllByRole("article").length).toBeLessThanOrEqual(24);
+    expect(screen.getAllByRole("article").length).toBeLessThanOrEqual(36);
     expect(scanDiscoverStories).not.toHaveBeenCalled();
   });
 
@@ -459,7 +459,7 @@ describe("discovery landing journey", () => {
       name: /Chart perspective/,
     });
     expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByText("2↗")).toBeInTheDocument();
+    expect(screen.getByText("2 ways↗")).toBeInTheDocument();
     fireEvent.change(select, { target: { value: alternative.id } });
     fireEvent.click(
       screen.getByRole("button", {

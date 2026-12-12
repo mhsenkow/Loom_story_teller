@@ -4,12 +4,17 @@
 
 "use client";
 
-import { requestHelp, requestWhatsNew } from "@/lib/changelog";
+import dynamic from "next/dynamic";
+import { requestHelp, requestWhatsNew } from "@/lib/appEvents";
 import { formatNumber } from "@/lib/format";
 import { ShareTargetIngest } from "@/components/ShareTargetIngest";
-import { DataRegionView } from "@/components/sidebar/DataRegionView";
 import { FilesView } from "@/components/sidebar/FilesView";
 import { useSidebarController } from "@/components/sidebar/useSidebarController";
+
+const DataRegionView = dynamic(
+  () => import("@/components/sidebar/DataRegionView").then((m) => m.DataRegionView),
+  { ssr: false },
+);
 
 const SIDEBAR_WIDTH = 260;
 const DATA_REGION_WIDTH = 340;

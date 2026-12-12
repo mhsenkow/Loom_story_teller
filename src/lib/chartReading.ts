@@ -21,7 +21,7 @@ const extrema = (points: Observation[]) => {
 
 export function buildChartReading(chart: ChartRecommendation | null, targets: HitTarget[] | undefined): ChartReading | null {
   if (!chart || chart.rowField || chart.comparePrevious || chart.y2Field) return null;
-  const supported = ["bar", "line", "area", "pie", "histogram"];
+  const supported = ["bar", "line", "area", "pie", "histogram", "scatter", "box"];
   if (!supported.includes(chart.kind)) return null;
   const points: Observation[] = [];
   for (const hit of targets ?? []) {
@@ -29,6 +29,44 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
   }
   if (!points.length || points.some(p => p.data.measure !== points[0].data.measure)) return null;
   const measure = points[0].data.measure;
+  if (chart.kind === "scatter") {
+    const pairs = points.filter((p) => Number.isFinite(p.data.order));
+    if (pairs.length < 3) return null;
+    const n = pairs.length;
+    const meanX = pairs.reduce((s, p) => s + p.data.order!, 0) / n;
+    const meanY = pairs.reduce((s, p) => s + p.data.value, 0) / n;
+    let num = 0, dx2 = 0, dy2 = 0;
+    for (const p of pairs) {
+      const dx = p.data.order! - meanX;
+      const dy = p.data.value - meanY;
+      num += dx * dy;
+      dx2 += dx * dx;
+      dy2 += dy * dy;
+    }
+    const r = dx2 > 0 && dy2 > 0 ? num / Math.sqrt(dx2 * dy2) : 0;
+    const r2 = r * r;
+    const strength = Math.abs(r) >= 0.7 ? "Strong" : Math.abs(r) >= 0.4 ? "Moderate" : Math.abs(r) >= 0.2 ? "Weak" : "Very weak";
+    const dir = Math.abs(r) < 0.1 ? "no linear" : r > 0 ? "positive" : "negative";
+    const { high, low } = extrema(pairs);
+    return {
+      headline: `${strength} ${dir} association between ${chart.xField} and ${measure} (r = ${r.toFixed(2)}, R² = ${(r2 * 100).toFixed(0)}%, n = ${n.toLocaleString()}).`,
+      context: `${measure} vs ${chart.xField} · ${n.toLocaleString()} plotted points. Pearson correlation measures linear fit only.`,
+      guide: "Look for clusters, curves, or isolated outliers that can pull a linear correlation up or down.",
+      facts: [fact("Highest Y", high), ...(low !== high ? [fact("Lowest Y", low)] : [])],
+    };
+  }
+  if (chart.kind === "box") {
+    const { high, low, tied } = extrema(points);
+    return {
+      headline:
+        tied > 1
+          ? `${tied} groups share the highest median ${measure} (${number(high.data.value)}).`
+          : `${high.data.label} has the highest median ${measure} at ${number(high.data.value)}.`,
+      context: `${measure} · ${points.length.toLocaleString()} groups shown. Boxes span Q1–Q3 around the median.`,
+      guide: "Compare center lines for typical values and box height for middle-50% spread.",
+      facts: [fact("Highest median", high), ...(low !== high ? [fact("Lowest median", low)] : [])],
+    };
+  }
   if (chart.kind === "line" || chart.kind === "area") {
     const groups = new Map<string, Observation[]>();
     for (const p of points) {

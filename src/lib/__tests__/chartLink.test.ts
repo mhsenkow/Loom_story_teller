@@ -165,7 +165,7 @@ describe("chart links", () => {
         v: 1,
         src: "mock://a.csv",
         u: "javascript:alert(1)",
-        c: { k: "bar", x: "a", a: "median", tf: ["a", 3] },
+        c: { k: "bar", x: "a", a: "mode", tf: ["a", 3] },
         vo: { colorPalette: "seq-blue", nested: { x: 1 }, __proto__x: 1 },
         bs: "sideways",
         ar: "7:3",

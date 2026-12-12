@@ -18,6 +18,9 @@ import { StartHere } from "@/components/StartHere";
 import { useLoomStore } from "@/lib/store";
 import { createChartRec, type YAggregateOption } from "@/lib/recommendations";
 import { isDesktop } from "@/lib/tauri";
+import { sourceKindFromPath } from "@/lib/sourceRegistry";
+import { monitorDraftFromChart } from "@/lib/monitoring/fromChart";
+import { chartLinkFromState } from "@/lib/chartLink";
 import {
   DIVE_AGGS,
   DIVE_BUCKETS,
@@ -52,6 +55,7 @@ import { DIVE_EXPR_FUNCTIONS, applyDerivedColumns, formatExprTime, nextDerivedNa
 import { isLiveDivePath, loadDiveDataset, type DiveDataset } from "@/lib/diveSource";
 import { DiveTimeSeries } from "@/components/DiveTimeSeries";
 import { DiveChipInput } from "@/components/DiveChipInput";
+import { ViewCohortBar } from "@/components/ViewCohortBar";
 
 const LIMITS = [5, 10, 25, 50, 100, 250];
 const KIND_ICON: Record<DiveColumnProfile["kind"], string> = { time: "◷", number: "#", category: "Aa" };
@@ -98,7 +102,7 @@ export function DiveView() {
   const columnStats = useLoomStore((s) => s.columnStats);
   const diveQuery = useLoomStore((s) => s.diveQuery);
   const diveLink = useLoomStore((s) => s.diveLink);
-  const { setDiveQuery, setDiveLink, setToast, setActiveChart, setViewMode, setSampleRows, setQuerySql } =
+  const { setDiveQuery, setDiveLink, setToast, setActiveChart, setViewMode, setSampleRows, setQuerySql, setTableFilterRowIndices, openMonitorEditor } =
     useLoomStore.getState();
 
   const [tapExclude, setTapExclude] = useState(false);
@@ -371,23 +375,61 @@ export function DiveView() {
     if (dims.length === 2 && query.timeColumn) dims.push(query.timeColumn);
     if (dims.length < 3) return null;
     const m = query.metrics[query.orderBy] ?? query.metrics[0]!;
-    const map: Partial<Record<DiveMetric["agg"], YAggregateOption>> = { sum: "sum", avg: "mean", min: "min", max: "max" };
-    return { x: dims[0]!, y: dims[1]!, z: dims[2]!, sizeField: map[m.agg] ? m.column : null, agg: map[m.agg] ?? "count", approx: !map[m.agg] && m.agg !== "count" };
+    const map: Partial<Record<DiveMetric["agg"], YAggregateOption>> = {
+      sum: "sum",
+      avg: "mean",
+      min: "min",
+      max: "max",
+      p50: "median",
+    };
+    const percentileApprox = /^p\d+/.test(m.agg) && m.agg !== "p50";
+    return {
+      x: dims[0]!,
+      y: dims[1]!,
+      z: dims[2]!,
+      sizeField: map[m.agg] ? m.column : null,
+      agg: map[m.agg] ?? "count",
+      approx: percentileApprox || (!map[m.agg] && m.agg !== "count"),
+      approxLabel: percentileApprox ? `${m.agg} uses sample quantile — not exact on grouped cells` : undefined,
+    };
   }, [query]);
 
   const openCube = useCallback(() => {
     if (!cubePlan || !data || !result || !selectedFile) return;
     const rows = result.matchedIndices.slice(0, 20_000).map((i) => data.rows[i]!);
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `Open as cube replaces the Chart/Explorer sample with ${rows.length.toLocaleString()} filtered rows. Continue?`,
-      )
-    ) {
-      return;
-    }
-    setSampleRows({ columns: data.columns, types: data.types ?? data.columns.map(() => "VARCHAR"), rows, total_rows: rows.length });
-    const rec = createChartRec("dataCube", columnStats, cubePlan.x, cubePlan.y, null, selectedFile.name.replace(/\.\w+$/, ""), {
+    const types = data.types ?? data.columns.map(() => "VARCHAR");
+    setSampleRows({ columns: data.columns, types, rows, total_rows: rows.length });
+    // Include any Dive-derived columns that aren't in the base columnStats yet.
+    const existingNames = new Set(columnStats.map((c) => c.name));
+    const derivedStats = data.columns
+      .map((name, ci) => {
+        if (existingNames.has(name)) return null;
+        const distinct = new Set<string>();
+        let nulls = 0;
+        let minV: number | null = null;
+        let maxV: number | null = null;
+        for (const r of rows) {
+          const v = r[ci];
+          if (v == null || v === "") { nulls++; continue; }
+          distinct.add(String(v));
+          const n = Number(v);
+          if (Number.isFinite(n)) {
+            minV = minV == null ? n : Math.min(minV, n);
+            maxV = maxV == null ? n : Math.max(maxV, n);
+          }
+        }
+        return {
+          name,
+          data_type: types[ci] ?? "VARCHAR",
+          null_count: nulls,
+          distinct_count: distinct.size,
+          min_value: minV != null ? String(minV) : null,
+          max_value: maxV != null ? String(maxV) : null,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => c != null);
+    const cubeStats = derivedStats.length > 0 ? [...columnStats, ...derivedStats] : columnStats;
+    const rec = createChartRec("dataCube", cubeStats, cubePlan.x, cubePlan.y, null, selectedFile.name.replace(/\.\w+$/, ""), {
       zField: cubePlan.z,
       sizeField: cubePlan.sizeField,
       yAggregate: cubePlan.agg,
@@ -398,7 +440,15 @@ export function DiveView() {
     }
     setActiveChart(rec);
     setViewMode("chart");
-    setToast(`Cube of ${rows.length.toLocaleString()} filtered rows${cubePlan.approx ? " · metric shown as row count" : ""}`);
+    setToast(
+      `Cube of ${rows.length.toLocaleString()} filtered rows${
+        cubePlan.approxLabel
+          ? ` · ${cubePlan.approxLabel}`
+          : cubePlan.approx
+            ? " · metric shown as row count"
+            : ""
+      }`,
+    );
   }, [cubePlan, data, result, selectedFile, columnStats, setSampleRows, setActiveChart, setViewMode, setToast]);
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -765,7 +815,7 @@ export function DiveView() {
               })}
               {!query.metrics.some((m) => m.agg === "count") && (
                 <label className="flex items-center gap-1.5 text-2xs text-loom-muted">
-                  <input aria-label="update(" type="checkbox" checked={query.hits !== false} onChange={(e) => update({ hits: e.target.checked })} className="accent-[var(--loom-accent)]" />
+                  <input type="checkbox" checked={query.hits !== false} onChange={(e) => update({ hits: e.target.checked })} className="accent-[var(--loom-accent)]" />
                   Show hits (rows per group) in the table
                 </label>
               )}
@@ -851,6 +901,7 @@ export function DiveView() {
 
       {/* ── Results ─────────────────────────────────────────────── */}
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <ViewCohortBar surface="dive" />
         <header className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-loom-border">
           <nav className="loom-seg" aria-label="Dive view">
             {viewTabs.map((t) => (
@@ -880,6 +931,76 @@ export function DiveView() {
               · {result.elapsedMs.toFixed(1)} ms
               {refreshedAt && ready?.live && live && <> · refreshed {new Date(refreshedAt).toLocaleTimeString()}</>}
             </p>
+          )}
+          <button
+            type="button"
+            className="text-2xs px-2 py-1 rounded border border-loom-border text-loom-muted hover:text-loom-text hover:border-loom-accent"
+            onClick={() => {
+              if (data && result?.matchedIndices?.length) {
+                const indices = result.matchedIndices;
+                const rows = indices.map((i) => data.rows[i]!);
+                setSampleRows({
+                  columns: data.columns,
+                  types: data.types ?? data.columns.map(() => "VARCHAR"),
+                  rows,
+                  total_rows: rows.length,
+                });
+                setTableFilterRowIndices(null);
+              } else if (result?.matchedIndices?.length) {
+                setTableFilterRowIndices(result.matchedIndices);
+              }
+              setViewMode("explorer");
+              setToast(
+                result?.matchedIndices?.length
+                  ? `Explorer · ${result.matchedIndices.length.toLocaleString()} Dive rows${data ? " (derived columns included)" : ""}`
+                  : "Explorer",
+              );
+            }}
+            title="Inspect matched Dive rows in Explorer"
+          >
+            Explorer
+          </button>
+          {path && sourceKindFromPath(path) && query?.metrics?.[0] && (
+            <button
+              type="button"
+              className="text-2xs px-2 py-1 rounded border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/10"
+              title="Watch this Dive metric on a schedule"
+              onClick={() => {
+                const st = useLoomStore.getState();
+                const m = query.metrics[query.orderBy ?? 0] ?? query.metrics[0]!;
+                const kind = sourceKindFromPath(path)!;
+                const aggMap: Record<string, YAggregateOption> = {
+                  avg: "mean",
+                  sum: "sum",
+                  count: "count",
+                  min: "min",
+                  max: "max",
+                  median: "median",
+                };
+                const yAgg: YAggregateOption = aggMap[m.agg] ?? "mean";
+                const rec = createChartRec(
+                  "line",
+                  st.columnStats,
+                  query.timeColumn ?? st.columnStats[0]?.name ?? "time",
+                  m.column,
+                  null,
+                  selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data",
+                  { yAggregate: yAgg },
+                );
+                const draftRes = monitorDraftFromChart(rec, path, chartLinkFromState(st), `Dive · ${metricLabel(m)}`, {
+                  tableColumnFilters: st.tableColumnFilters,
+                  viewTimeField: st.viewTimeField,
+                  viewTimeWindow: st.viewTimeWindow,
+                });
+                if ("error" in draftRes) {
+                  setToast(draftRes.error);
+                  return;
+                }
+                openMonitorEditor("new", { ...draftRes.draft, name: `Dive · ${metricLabel(m)}`.slice(0, 80) }, "quick");
+              }}
+            >
+              Monitor
+            </button>
           )}
         </header>
 
@@ -1318,7 +1439,7 @@ function DiveSamples({
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                   {cols.map((c) => (
                     <label key={c} className="flex items-center gap-1 text-2xs text-loom-text font-mono">
-                      <input aria-label="toggle(c)} className=&quot;accent-[var(--loom-accent)]&quot; />" type="checkbox" checked={!visible || visible.includes(c)} onChange={() => toggle(c)} className="accent-[var(--loom-accent)]" />
+                      <input type="checkbox" checked={!visible || visible.includes(c)} onChange={() => toggle(c)} className="accent-[var(--loom-accent)]" />
                       {c}
                     </label>
                   ))}

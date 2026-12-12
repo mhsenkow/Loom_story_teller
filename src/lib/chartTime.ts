@@ -44,24 +44,36 @@ export function temporalColumnNames(columns: ColumnInfo[]): string[] {
 }
 
 const NAIVE_DATETIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
-const US_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
+const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
+const YEAR_MONTH = /^(\d{4})-(\d{2})$/;
+const YEAR_QUARTER = /^(\d{4})-?Q([1-4])$/i;
 
 /**
- * `Date.parse`, except zoneless date-times (`2024-03-15 10:00`) and M/D/YYYY
- * dates read as UTC instead of the viewer's local zone. Axis ticks are placed
- * and labeled in UTC, and feed parsers already treat these shapes as UTC.
+ * `Date.parse`, except zoneless date-times (`2024-03-15 10:00`), M/D/YYYY or
+ * unambiguous D/M/YYYY, YYYY-MM, and YYYY-Q# read as UTC instead of local zone.
  */
 export function parseNaiveUtc(value: string): number {
   const s = value.trim();
   const dt = NAIVE_DATETIME.exec(s);
   if (dt) return Date.parse(`${dt[1]}T${dt[2]}Z`);
-  const us = US_DATE.exec(s);
-  if (us) {
-    const m = Number(us[1]);
-    const d = Number(us[2]);
-    let y = Number(us[3]);
+  const ym = YEAR_MONTH.exec(s);
+  if (ym) {
+    const m = Number(ym[2]);
+    if (m >= 1 && m <= 12) return Date.UTC(Number(ym[1]), m - 1, 1);
+  }
+  const yq = YEAR_QUARTER.exec(s);
+  if (yq) {
+    return Date.UTC(Number(yq[1]), (Number(yq[2]) - 1) * 3, 1);
+  }
+  const sl = SLASH_DATE.exec(s);
+  if (sl) {
+    const a = Number(sl[1]);
+    const b = Number(sl[2]);
+    let y = Number(sl[3]);
     // Same two-digit-year pivot as Date.parse: 00–49 → 20xx, 50–99 → 19xx.
-    if (us[3].length === 2) y += y < 50 ? 2000 : 1900;
+    if (sl[3].length === 2) y += y < 50 ? 2000 : 1900;
+    // Unambiguous DD/MM/YYYY when first component > 12 and second <= 12.
+    const [m, d] = a > 12 && b >= 1 && b <= 12 ? [b, a] : [a, b];
     if (m < 1 || m > 12 || d < 1 || d > 31) return NaN;
     return Date.UTC(y, m - 1, d);
   }

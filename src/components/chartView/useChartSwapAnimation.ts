@@ -1,11 +1,11 @@
 // Chart-kind swap entrance on canvas layers (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { playChartSwap } from "@/lib/motion";
+import type { ChartRecommendation } from "@/lib/recommendations";
 
 export type UseChartSwapAnimationArgs = {
-  activeChart: { id: string; kind: string; xField?: string; yField?: string } | null;
+  activeChart: ChartRecommendation | null;
   socialExportReady: boolean;
   arranging: boolean;
   reducedMotion: boolean;

@@ -7,8 +7,24 @@
 // =================================================================
 
 import { openSourceChart } from "../openSourceChart";
+import { useLoomStore } from "../store";
+import { pickDefaultTimeField } from "../chartTime";
+import { lookbackMinutesToChartWindow, metricFiltersToExplorerFilters } from "../cohortBridge";
 import type { Monitor } from "./types";
 
 export async function openMonitorChart(m: Monitor): Promise<void> {
-  await openSourceChart(m.metric.source, m.chart?.link ?? null);
+  const ok = await openSourceChart(m.metric.source, m.chart?.link ?? null);
+  if (!ok) return;
+  const st = useLoomStore.getState();
+  const filters = metricFiltersToExplorerFilters(m.metric.filters);
+  if (Object.keys(filters).length) st.setTableColumnFilters(filters);
+  const window = lookbackMinutesToChartWindow(m.metric.lookbackMinutes);
+  if (window && window !== "all") {
+    const field =
+      m.metric.timeColumn ??
+      st.viewTimeField ??
+      pickDefaultTimeField(st.columnStats, st.activeChart) ??
+      null;
+  if (field) st.setViewTimeWindow(field, window);
+  }
 }

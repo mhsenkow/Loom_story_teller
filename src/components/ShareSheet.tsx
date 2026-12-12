@@ -144,6 +144,7 @@ function ShareSheetBody() {
   const [copied, setCopied] = useState<null | "caption" | "link">(null);
   const [includeData, setIncludeData] = useState(() => defaultIncludeShareData(selectedFile));
   const captureSeq = useRef(0);
+  const previewChartSigRef = useRef<string | null>(null);
   /** 1200×627 render for link cards (LinkedIn, X, Slack, iMessage…) — its own memo, not the one-slot preview cache. */
   const linkCardRef = useRef<{ key: string; promise: Promise<Blob | null> } | null>(null);
   /** 4:5 render for photo feeds (SeenU) — warmed once the destinations show so the tap stays a tap. */
@@ -221,6 +222,9 @@ function ShareSheetBody() {
     const cached = key ? peekSharePreview(key) : null;
     if (cached) {
       setBlob(cached);
+      previewChartSigRef.current = activeChart
+        ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
+        : null;
       setCapturing(false);
       setFailed(false);
       return;
@@ -239,8 +243,23 @@ function ShareSheetBody() {
         return;
       }
       setBlob(out);
+      previewChartSigRef.current = activeChart
+        ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
+        : null;
     })();
   }, [activeChart, presetId, chartTitle, exportBurnIn.includeLoomMark, exportBurnIn.includeSource, retry]);
+
+  const currentChartSig = activeChart
+    ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
+    : "";
+  const previewStale =
+    !!blob &&
+    previewChartSigRef.current != null &&
+    currentChartSig !== previewChartSigRef.current;
+  const socialPostChars = useMemo(() => {
+    const text = [caption.trim(), link ?? ""].filter(Boolean).join("\n\n");
+    return { text, len: text.length };
+  }, [caption, link]);
 
   useEffect(() => {
     if (!blob) {
@@ -744,20 +763,37 @@ function ShareSheetBody() {
       </label>
 
       <div className="space-y-2.5">
-        <label className="flex items-start gap-2.5 text-xs text-loom-text min-h-9 cursor-pointer">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={exportBurnIn.includeLoomMark}
-            onChange={(e) =>
-              setExportBurnIn((prev) => ({ ...prev, includeLoomMark: e.target.checked }))
-            }
-          />
-          <span>
-            “Made with Loom” footer
-            <span className="block text-2xs text-loom-muted mt-0.5">Burned into the PNG corner</span>
-          </span>
-        </label>
+        <div className="space-y-2 border-t border-loom-border/50 pt-2">
+          <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider">Burn-in footer</span>
+          {(
+            [
+              ["includeSource", "Source (when no on-chart footnote)"],
+              ["includeTimestamp", "Timestamp"],
+              ["includeHandle", "Handle"],
+              ["includeLoomMark", "Made with Loom"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex items-start gap-2.5 text-xs text-loom-text min-h-9 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={!!exportBurnIn[key]}
+                onChange={(e) => setExportBurnIn((prev) => ({ ...prev, [key]: e.target.checked }))}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+          {exportBurnIn.includeHandle && (
+            <input
+              aria-label="@handle"
+              type="text"
+              className="loom-input w-full text-xs"
+              placeholder="@handle"
+              value={exportBurnIn.handleText}
+              onChange={(e) => setExportBurnIn((prev) => ({ ...prev, handleText: e.target.value }))}
+            />
+          )}
+        </div>
 
         <label className="flex items-start gap-2.5 text-xs text-loom-text min-h-9 cursor-pointer">
           <input
@@ -776,17 +812,39 @@ function ShareSheetBody() {
                     shareDataPreview.columnNames.length > 4 ? "…" : ""
                   })`
                 : ""}
+              {(sampleRows?.total_rows ?? 0) > shareDataPreview.rows
+                ? ` · capped at 2,500 of ${(sampleRows?.total_rows ?? 0).toLocaleString()}`
+                : ""}
               . Anyone on loom.ibm.io can reopen the chart.
             </span>
           </span>
         </label>
       </div>
 
+      <p className="text-2xs text-loom-muted flex flex-wrap gap-x-3 gap-y-1" aria-live="polite">
+        {[
+          { label: "X", max: 280 },
+          { label: "Bluesky", max: 300 },
+          { label: "Mastodon", max: 500 },
+        ].map(({ label, max }) => {
+          const over = socialPostChars.len > max;
+          return (
+            <span key={label} className={over ? "text-loom-warning-text" : undefined}>
+              {label} {socialPostChars.len}/{max}
+            </span>
+          );
+        })}
+      </p>
     </div>
   );
 
   const previewBlock = (
     <div className={`flex flex-col ${split ? "h-full min-h-0" : ""}`}>
+      {previewStale && (
+        <p role="status" className="text-2xs text-loom-warning-text mb-2 rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5">
+          Preview image is stale — the chart encoding changed since this PNG was captured.
+        </p>
+      )}
       <div
         className="relative flex-1 min-h-0 flex items-center justify-center rounded-[var(--radius-lg)] bg-loom-bg/80 p-4 sm:p-6"
         style={{
@@ -908,6 +966,7 @@ function ShareSheetBody() {
       {seenuHelp ? (
         <div className="mt-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status">
           <p className="text-loom-text font-medium mb-1">Finish on SeenU</p>
+          <p className="mb-1.5">SeenU has no compose API — you attach the image and paste the caption yourself.</p>
           <ol className="list-decimal pl-4 space-y-0.5">
             <li>{seenuHelp.saved ? "The 4:5 chart image is in your Downloads." : "Save the chart image (button below)."}</li>
             <li>{seenuHelp.copied ? "Caption and link are copied." : "Copy the caption and link."}</li>

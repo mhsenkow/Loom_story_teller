@@ -9,12 +9,14 @@ import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { buildXModel, classifyKeys, formatDataValue, linear, niceTicks } from "../chartAxes";
 import { contrastingInk } from "../chartLayout";
-import { type PlotRect, drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks, drawColorRamp } from "../chartLooks";
+import { type PlotRect, drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks, drawColorRamp, drawLogOmittedPill } from "../chartLooks";
+import { fitTextEllipsis } from "../chartText";
 import { sampleContinuous } from "../chartPalettes";
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { CHART_TEXT_FALLBACK, chartFont, chartTypeRamp } from "../chartType";
 import { layoutLineEndLabels } from "../lineEndLabels";
 import { formatTooltipNumber } from "../chartTooltip";
+import { clipXModel } from "../cartesianXView";
 import { type SeriesNormalize, type YScaleKind, anomalyRowIndices, normalizeSeriesValues, rollingMean, rollingStd, scaleDomain, scaleY } from "../dsTransforms";
 import { type YAggregateOption } from "../recommendations";
 import { axisFont, densityStops, drawXModelAxis, drawZeroLine, labelGutter, timeBuckets } from "./axisHelpers";
@@ -58,7 +60,8 @@ export function renderFullLine(
   }
 
   const tb = timeBuckets(rows, xi);
-  const model = buildXModel([...new Set(rows.map(tb.keyOf))]);
+  let model = buildXModel([...new Set(rows.map(tb.keyOf))]);
+  if (opts?.cartesianXView) model = clipXModel(model, opts.cartesianXView);
   if (model.keys.length === 0) return;
   const posOf = new Map(model.keys.map((k, i) => [k, model.pos[i]!]));
 
@@ -76,8 +79,9 @@ export function renderFullLine(
         }
       }
       const pts = model.keys
-        .filter((k) => byX.has(k) && (measureIdx < 0 || byX.get(k)!.length > 0))
-        .map((k) => ({ key: k, t: posOf.get(k)!, v: aggregateValues(byX.get(k)!, agg) }));
+        .map((k, ki) => ({ k, ki }))
+        .filter(({ k }) => byX.has(k) && (measureIdx < 0 || byX.get(k)!.length > 0))
+        .map(({ k, ki }) => ({ key: k, ki, t: posOf.get(k)!, v: aggregateValues(byX.get(k)!, agg) }));
       // Single series + Compare Y: name both lines by their fields, not "series".
       const field = opts?.fieldNames?.[measureIdx];
       const label = nameSuffix ? (name ? `${name}${nameSuffix}` : field ?? "Compare Y") : name || (y2Idx >= 0 && field ? field : name);
@@ -108,7 +112,12 @@ export function renderFullLine(
     data = data.map((s) => {
       let vals = s.pts.map((p) => p.v);
       if (rollW) vals = rollingMean(vals, rollW);
-      if (normMode) vals = normalizeSeriesValues(vals, normMode);
+      if (normMode) {
+        const baseKey = opts?.normalizeBaseKey;
+        const baseIdx =
+          normMode === "index100" && baseKey ? Math.max(0, model.keys.indexOf(baseKey)) : 0;
+        vals = normalizeSeriesValues(vals, normMode, baseIdx);
+      }
       return { ...s, pts: s.pts.map((p, i) => ({ ...p, v: vals[i]! })) };
     });
   }
@@ -141,8 +150,20 @@ export function renderFullLine(
   }
 
   const originalDomain = model.domain ? [...model.domain] as [number, number] : null;
-  const analysisConfig = ci < 0 && y2Idx < 0 && !comparePrev && !rollW && !normMode && model.domain && (opts?.yScale ?? "linear") === "linear" ? opts?.analysis : undefined;
-  const analysis = computeAnalysis(analysisConfig && originalDomain ? data[0].pts.map(p => ({ x: originalDomain[0] + p.t * (originalDomain[1] - originalDomain[0]), y: p.v })) : [], analysisConfig);
+  const hasVisibleEvents = (opts?.analysis?.events ?? []).some((e) => e.visible);
+  const canForecastAnomaly =
+    ci < 0 && y2Idx < 0 && !comparePrev && !rollW && !normMode && model.domain && (opts?.yScale ?? "linear") === "linear";
+  const analysisConfig =
+    opts?.analysis && (canForecastAnomaly || hasVisibleEvents) ? opts.analysis : undefined;
+  const analysis = computeAnalysis(
+    analysisConfig && originalDomain && canForecastAnomaly
+      ? data[0]!.pts.map((p) => ({
+          x: originalDomain[0] + p.t * (originalDomain[1] - originalDomain[0]),
+          y: p.v,
+        }))
+      : [],
+    analysisConfig,
+  );
   let domainFraction = 1;
   if (analysis.forecast && model.domain && originalDomain) {
     model.domain = [originalDomain[0], analysis.forecast.points.at(-1)!.x];
@@ -150,8 +171,15 @@ export function renderFullLine(
     model.pos = model.pos.map(t => t * domainFraction);
   }
 
+  let droppedLogCount = 0;
   if (opts?.yScale === "log") {
-    data = data.map(s => ({ ...s, pts: s.pts.filter(p => p.v > 0) })).filter(s => s.pts.length);
+    data = data
+      .map((s) => {
+        const kept = s.pts.filter((p) => p.v > 0);
+        droppedLogCount += s.pts.length - kept.length;
+        return { ...s, pts: kept };
+      })
+      .filter((s) => s.pts.length);
     if (!data.length) return;
   }
   const labelSize = chartTypeRamp(opts?.axisFontSize).legend;
@@ -274,17 +302,46 @@ export function renderFullLine(
   data.forEach((s) => {
     const color = cols[s.colorIndex % cols.length]!;
     const pts = s.pts.map((p) => ({ x: X(p.t), y: Y(p.v) }));
+    const focusList = opts?.focusedSeries
+      ? Array.isArray(opts.focusedSeries)
+        ? opts.focusedSeries
+        : [opts.focusedSeries]
+      : null;
+    const dimmed = Boolean(focusList && focusList.length > 0 && !focusList.includes(s.name));
+    const boosted = Boolean(focusList && focusList.length > 0 && focusList.includes(s.name));
     ctx.strokeStyle = color;
-    ctx.lineWidth = s.compare ? Math.max(1.25, lineW * 0.9) : lineW;
+    ctx.lineWidth = dimmed ? Math.max(1, lineW * 0.75) : boosted ? lineW * 1.35 : s.compare ? Math.max(1.25, lineW * 0.9) : lineW;
     ctx.lineJoin = opts?.lineJoin ?? "round";
     ctx.lineCap = opts?.lineCap ?? "round";
-    ctx.globalAlpha = s.compare ? alpha * 0.7 : alpha;
+    ctx.globalAlpha = dimmed ? Math.min(0.18, alpha * 0.2) : s.compare ? alpha * 0.7 : alpha;
     if (s.compare) ctx.setLineDash([5, 4]);
     else applyLineDash(ctx, opts?.lineStrokeStyle);
     ctx.beginPath();
-    if (opts?.lineCurveSmooth && pts.length >= 2) drawSmoothLine(ctx, pts);
-    else pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    // Break line across missing bucket gaps (ki skips >= 2) so missing time periods stay visibly honest.
+    const runs: { x: number; y: number }[][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const gap = i > 0 && s.pts[i]!.ki - s.pts[i - 1]!.ki > 1;
+      if (i === 0 || gap) runs.push([pts[i]!]);
+      else runs[runs.length - 1]!.push(pts[i]!);
+    }
+    for (const run of runs) {
+      if (run.length < 2) continue;
+      if (opts?.lineCurveSmooth) drawSmoothLine(ctx, run);
+      else run.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    }
     ctx.stroke();
+    // Draw subtle dots on isolated single points bounded by missing gaps.
+    if (!s.compare && runs.some((r) => r.length === 1)) {
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      for (const run of runs) {
+        if (run.length !== 1) continue;
+        ctx.beginPath();
+        ctx.arc(run[0]!.x, run[0]!.y, Math.max(2.5, markR * 0.75), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      applyLineDash(ctx, opts?.lineStrokeStyle);
+    }
     if (!s.compare && symbols.active && pts.length <= 160) {
       ctx.setLineDash([]);
       const symbol = symbolOf(s);
@@ -340,19 +397,37 @@ export function renderFullLine(
       };
     }));
   }
-  if (analysisConfig && opts?.scales?.x) {
-    drawAnalysisLayers(ctx, analysis, analysisConfig, model.kind, opts.scales.x, Y, rect, opts);
+  if (analysisConfig) {
+    const spanX = originalDomain ? originalDomain[1] - originalDomain[0] || 1 : span;
+    const Xana =
+      opts?.scales?.x ??
+      ((x: number) =>
+        originalDomain
+          ? rect.left + ((x - originalDomain[0]) / spanX) * span
+          : rect.left + x * span);
+    if (opts) drawAnalysisLayers(ctx, analysis, analysisConfig, model.kind, Xana, Y, rect, opts);
     const entries = [{ label: vTitle, color: cols[0] }];
     if (analysisConfig.forecast?.enabled) entries.push({ label: analysis.forecast ? `Forecast · ${FORECAST_METHOD_LABEL[analysisConfig.forecast.method ?? "line"]}` : "Forecast needs 8 valid points", color: cols[1] ?? cols[0] });
     if (analysisConfig.anomaly?.enabled) entries.push({ label: data[0].pts.length <= analysisConfig.anomaly.window ? "Anomalies need more history" : `${analysis.anomalies.length} unusual ${analysis.anomalies.length === 1 ? "point" : "points"}`, color: cols[2] ?? cols[0] });
     setLegend(opts, entries);
   }
   if (ys.min < 0 && ys.max > 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
+  if (opts) {
+    opts.lastPlotMetrics = {
+      yMin: ys.min,
+      yMax: ys.max,
+      xKind: model.kind,
+      xDomain: model.domain ? ([...model.domain] as [number, number]) : null,
+      yScale: opts.yScale ?? "linear",
+    };
+  }
   drawChartTicks(ctx, 0, 1, ys.min, ys.max, w, h, rect, opts, { x: false });
   drawXModelAxis(ctx, model, w, h, rect, opts);
+  drawLogOmittedPill(ctx, rect, droppedLogCount, opts);
   if (endLabelWidth) {
     const centers = layoutLineEndLabels(data.map(s => Y(s.pts.at(-1)!.v)), rect.top, rect.bottom, labelHeight)!;
     const textX = rect.right + 24;
+    const maxLabelW = Math.max(48, labelRight - textX - 2);
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.textAlign = "left";
@@ -372,10 +447,10 @@ export function renderFullLine(
       ctx.setLineDash([]);
       ctx.fillStyle = opts?.themeText ?? CHART_TEXT_FALLBACK;
       ctx.font = chartFont(labelSize, opts?.fontFamily, 600);
-      ctx.fillText(endLabels[i].name, textX, y - (labelSize + 5) / 2);
+      ctx.fillText(fitTextEllipsis(ctx, endLabels[i].name, maxLabelW), textX, y - (labelSize + 5) / 2);
       ctx.fillStyle = opts?.themeMuted ?? opts?.themeText ?? CHART_TEXT_FALLBACK;
       ctx.font = chartFont(labelSize, opts?.fontFamily);
-      ctx.fillText(endLabels[i].value, textX, y + (labelSize + 5) / 2);
+      ctx.fillText(fitTextEllipsis(ctx, endLabels[i].value, maxLabelW), textX, y + (labelSize + 5) / 2);
       pushHit(opts, {
         shape: "rect", x: textX - 3, y: y - labelHeight / 2,
         w: labelRight - textX + 3, h: labelHeight,

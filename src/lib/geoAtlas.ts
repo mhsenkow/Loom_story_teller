@@ -10,24 +10,9 @@ import { feature as topoFeature, mesh as topoMesh } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from "geojson";
 import { isLatField, isLonField } from "./geoFields";
+import type { AtlasKind } from "./geoAtlasMeta";
 
-/** Basemap atlas. Lon/lat charts default to world; choropleths pick from the data. */
-export type AtlasKind = "world" | "worldDetail" | "us" | "usCounties";
-
-export const ATLAS_OPTIONS: {
-  value: AtlasKind;
-  label: string;
-  description: string;
-}[] = [
-  { value: "world", label: "World", description: "Countries — clear globe and world maps" },
-  { value: "worldDetail", label: "World detail", description: "Countries at higher resolution" },
-  { value: "us", label: "US states", description: "United States with Alaska & Hawaii insets" },
-  { value: "usCounties", label: "US counties", description: "County polygons for detailed US fills" },
-];
-
-export function isUsAtlasKind(kind: AtlasKind): boolean {
-  return kind === "us" || kind === "usCounties";
-}
+export { ATLAS_OPTIONS, isUsAtlasKind, type AtlasKind } from "./geoAtlasMeta";
 
 export type GeoFeature = Feature<Geometry, GeoJsonProperties> & { id?: string | number };
 

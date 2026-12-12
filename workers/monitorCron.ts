@@ -241,11 +241,25 @@ export async function evaluateBundle(
   return { bundle, changed };
 }
 
-/** Cron entry: walk every device bundle (paged), evaluate, write back what changed. */
-export async function runMonitorCron(kv: MonitorKv, now: number, fetchSource: SourceFetch, parse: SourceParse, notify: Notifier = makeNotifier()): Promise<{ devices: number; evaluated: number }> {
+export const DEFAULT_CRON_MAX_DEVICES = 250;
+export const DEFAULT_CRON_MAX_MS = 20_000;
+
+/** Cron entry: walk due device bundles (paged, bounded by device & wall-clock budgets), evaluate, write back what changed. */
+export async function runMonitorCron(
+  kv: MonitorKv,
+  now: number,
+  fetchSource: SourceFetch,
+  parse: SourceParse,
+  notify: Notifier = makeNotifier(),
+  opts: { maxDevices?: number; maxDurationMs?: number } = {},
+): Promise<{ devices: number; evaluated: number; truncated: boolean }> {
+  const maxDevices = opts.maxDevices ?? DEFAULT_CRON_MAX_DEVICES;
+  const maxDurationMs = opts.maxDurationMs ?? DEFAULT_CRON_MAX_MS;
+  const startedAt = Date.now();
   let cursor: string | undefined;
   let devices = 0;
   let evaluated = 0;
+  let truncated = false;
   // Each device's monitors share upstream snapshots within one cron run.
   const shared = new Map<SourceKind, Promise<unknown>>();
   const cachedFetch: SourceFetch = (kind) => {
@@ -259,6 +273,10 @@ export async function runMonitorCron(kv: MonitorKv, now: number, fetchSource: So
       const dueLater = typeof metadata?.nextDue === "number" && metadata.nextDue > now;
       const expired = typeof metadata?.exp === "number" && now >= metadata.exp * 1000;
       if (dueLater && !expired) continue;
+      if (devices >= maxDevices || Date.now() - startedAt >= maxDurationMs) {
+        truncated = true;
+        break;
+      }
       devices++;
       const bundle = (await kv.get(name, "json")) as CloudBundle | null;
       if (!bundle) continue;
@@ -280,9 +298,10 @@ export async function runMonitorCron(kv: MonitorKv, now: number, fetchSource: So
         await kv.put(name, JSON.stringify(out), { expiration: bundleExpiry(out), metadata: bundleListMeta(out) });
       }
     }
+    if (truncated) break;
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
-  return { devices, evaluated };
+  return { devices, evaluated, truncated };
 }
 
 /**

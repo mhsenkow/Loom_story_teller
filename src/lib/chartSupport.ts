@@ -274,6 +274,11 @@ export interface EncodingPanelHint {
   id: string;
   level: EncodingPanelHintLevel;
   message: string;
+  /** Optional one-click fix applied directly to activeChart. */
+  fix?: {
+    label: string;
+    patch: Partial<ChartRecommendation>;
+  };
 }
 
 /**
@@ -323,6 +328,7 @@ export function encodingPanelHints(
         id: "topn-above-cardinality",
         level: "warn",
         message: `Top ${chart.topN} is larger than “${chart.xField}” (${distinct} distinct) — every category already shows.`,
+        fix: { label: "Show all", patch: { topN: null } },
       });
     }
   }
@@ -335,6 +341,7 @@ export function encodingPanelHints(
         id: "color-high-cardinality",
         level: "warn",
         message: `“${chart.colorField}” has ${distinct} values — the legend will be hard to read. Group into fewer chunks, or use Facet or Top N.`,
+        fix: { label: "Group into 8", patch: { groupInto: 8 } },
       });
     }
   }
@@ -350,6 +357,39 @@ export function encodingPanelHints(
           id: "y-skew-suggest-log",
           level: "info",
           message: `Y spans ~${Math.round(max / min)}× (min ${min} → max ${max}). Try Log or Symlog under Y scale.`,
+          fix: { label: "Switch to Log", patch: { yScale: "log" } },
+        });
+      }
+    }
+  }
+
+  if (
+    chart.yField &&
+    (chart.yAggregate ?? defaultYAggregate(chart.kind)) === "sum" &&
+    (chart.kind === "bar" || chart.kind === "line" || chart.kind === "area" || chart.kind === "pie" || chart.kind === "lollipop") &&
+    /(rate|pct|percent|ratio|share|margin|median|mean|avg|average|price|index|age|per_|_per|_pc$|temp|aqi|score)/i.test(chart.yField)
+  ) {
+    hints.push({
+      id: "non-additive-sum",
+      level: "warn",
+      message: `Summing “${chart.yField}” can mislead because rates, averages, and prices aren’t additive.`,
+      fix: { label: "Switch to Average", patch: { yAggregate: "mean" } },
+    });
+  }
+
+  if (chart.y2Field && chart.yField && !chart.seriesNormalize) {
+    const yA = byName.get(chart.yField);
+    const yB = byName.get(chart.y2Field);
+    const maxA = Math.abs(Number(yA?.max_value ?? NaN));
+    const maxB = Math.abs(Number(yB?.max_value ?? NaN));
+    if (Number.isFinite(maxA) && Number.isFinite(maxB) && maxA > 0 && maxB > 0) {
+      const ratio = Math.max(maxA, maxB) / Math.min(maxA, maxB);
+      if (ratio >= 5) {
+        hints.push({
+          id: "compare-y-scale-mismatch",
+          level: "info",
+          message: `“${chart.yField}” and “${chart.y2Field}” differ by ~${Math.round(ratio)}× in scale — Normalize to Index 100 to compare trends directly.`,
+          fix: { label: "Index 100", patch: { seriesNormalize: "index100" } },
         });
       }
     }

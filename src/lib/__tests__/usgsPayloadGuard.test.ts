@@ -24,7 +24,10 @@ describe("USGS payload guard", () => {
       ],
     });
     expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveLength(16);
     expect(rows[0]?.[0]).toBe("us1");
     expect(rows[0]?.[1]).toBe(4.2);
+    expect(rows[0]?.[12]).toBeNull();
+    expect(rows[0]?.[15]).toBeNull();
   });
 });

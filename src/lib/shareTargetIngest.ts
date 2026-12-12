@@ -9,11 +9,17 @@ export function parseShareIngestToken(hash: string): string | null {
 
 export async function loadSharedTargetFile(token: string): Promise<File | null> {
   if (typeof caches === "undefined") return null;
-  const cache = await caches.open("loom-shell-v1");
-  const res = await cache.match(`/share-ingest/${token}`);
-  if (!res) return null;
-  const name = res.headers.get("x-loom-share-name") ?? "shared-file.csv";
-  const type = res.headers.get("content-type") ?? "application/octet-stream";
-  const buf = await res.arrayBuffer();
-  return new File([buf], name, { type });
+  const key = `/share-ingest/${token}`;
+  // Check dedicated build-independent share cache first, with legacy fallback.
+  for (const name of ["loom-share-v1", "loom-shell-v1"]) {
+    const cache = await caches.open(name);
+    const res = await cache.match(key);
+    if (!res) continue;
+    const fileName = res.headers.get("x-loom-share-name") ?? "shared-file.csv";
+    const type = res.headers.get("content-type") ?? "application/octet-stream";
+    const buf = await res.arrayBuffer();
+    await cache.delete(key).catch(() => undefined);
+    return new File([buf], fileName, { type });
+  }
+  return null;
 }

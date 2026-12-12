@@ -7,7 +7,17 @@
 // =================================================================
 
 import { filterCatalog, type CatalogEntry, type CatalogFreshness } from "./sourceCatalog";
-import { SOURCE_GROUP_LABELS, type SourceGeo, type SourceGroup, type SourceTopic } from "./sourceRegistry";
+import type { ColumnInfo } from "./queryTypes";
+import {
+  JOIN_ROLES,
+  SOURCE_BY_KIND,
+  SOURCE_GROUP_LABELS,
+  sourceKindFromPath,
+  type JoinRole,
+  type SourceGeo,
+  type SourceGroup,
+  type SourceTopic,
+} from "./sourceRegistry";
 import { hasExplicitSourcePreferences, isHidden, isSourceMarked, isSourceSaved, sourceAffinity, type SourcePreferences } from "./sourcePreferences";
 
 export type FeedSort = "foryou" | "freshest" | "az";
@@ -15,6 +25,7 @@ export type FeedWhere = "world" | "us" | "city";
 
 export const FEED_WHERE_LABELS: Record<FeedWhere, string> = { world: "World", us: "US", city: "City" };
 export const FEED_FRESHNESS_LABELS: Record<CatalogFreshness, string> = { live: "Live", daily: "Daily", historical: "Historical" };
+export const FEED_JOIN_ROLE_LABELS: Record<JoinRole, string> = { state: "US State", country: "Country", year: "Year", month: "Month", date: "Date" };
 /** "World" covers single-country feeds outside the US too (e.g. the UK grid). */
 const WHERE_GEO: Record<FeedWhere, SourceGeo[]> = { world: ["world", "region"], us: ["us"], city: ["city"] };
 
@@ -27,6 +38,8 @@ export interface FeedBrowserState {
   topics: SourceTopic[];
   where: FeedWhere[];
   freshness: CatalogFreshness[];
+  joinRole?: JoinRole | null;
+  healthyOnly?: boolean;
   savedOnly: boolean;
   /** Heart, spark, or curious. */
   markedOnly: boolean;
@@ -39,6 +52,8 @@ export const DEFAULT_FEED_BROWSER_STATE: FeedBrowserState = {
   topics: [],
   where: [],
   freshness: [],
+  joinRole: null,
+  healthyOnly: false,
   savedOnly: false,
   markedOnly: false,
   sort: "foryou",
@@ -55,7 +70,34 @@ export interface FeedBrowseResult {
   groups: FeedGroup[];
   /** Entries hidden by preference that match the other filters. */
   hiddenCount: number;
+  /** Feeds hidden because Verified live skipped resting sources. */
+  restingHidden: number;
   total: number;
+}
+
+const JOIN_ROLE_COLUMN_HINTS: Record<JoinRole, RegExp> = {
+  state: /^(state(_abbr|_code|_fips)?|st|us_state|fips)$/i,
+  country: /^(country(_code)?|cca3|iso3|iso_3|nation)$/i,
+  year: /^(year|yr|fy|fiscal_year)$/i,
+  month: /^(month|ym|year_month|obs_month)$/i,
+  date: /^(date|ts|time|timestamp|record_date|.*_at$|.*_date$)$/i,
+};
+
+/** Join roles the open dataset can match on (registry for feeds, column names for files). */
+export function joinKeysForOpenDataset(
+  path: string | null | undefined,
+  stats: ColumnInfo[],
+): Partial<Record<JoinRole, string>> {
+  const kind = sourceKindFromPath(path ?? undefined);
+  if (kind && SOURCE_BY_KIND[kind]?.joinKeys) {
+    return { ...SOURCE_BY_KIND[kind].joinKeys };
+  }
+  const out: Partial<Record<JoinRole, string>> = {};
+  for (const role of JOIN_ROLES) {
+    const col = stats.find((s) => JOIN_ROLE_COLUMN_HINTS[role].test(s.name))?.name;
+    if (col) out[role] = col;
+  }
+  return out;
 }
 
 /** Sort label: "Featured" (registry order) until the person has any preference. */
@@ -68,14 +110,19 @@ export function feedSortLabel(sort: FeedSort, prefs: SourcePreferences): string 
 const FRESH_RANK: Record<CatalogFreshness, number> = { live: 0, daily: 1, historical: 2 };
 
 export function filtersActive(s: FeedBrowserState): boolean {
-  return !!(s.query.trim() || s.topics.length || s.where.length || s.freshness.length || s.savedOnly || s.markedOnly);
+  return !!(s.query.trim() || s.topics.length || s.where.length || s.freshness.length || s.joinRole || s.healthyOnly || s.savedOnly || s.markedOnly);
 }
 
 export function browseFeeds(
   entries: CatalogEntry[],
   state: FeedBrowserState,
   prefs: SourcePreferences,
-  opts: { lastUpdated?: (entry: CatalogEntry) => number | null | undefined; now?: number } = {},
+  opts: {
+    lastUpdated?: (entry: CatalogEntry) => number | null | undefined;
+    isResting?: (entry: CatalogEntry) => boolean;
+    openJoinKeys?: Partial<Record<JoinRole, string>>;
+    now?: number;
+  } = {},
 ): FeedBrowseResult {
   const now = opts.now ?? Date.now();
   const matched = filterCatalog(entries, {
@@ -83,11 +130,18 @@ export function browseFeeds(
     topics: state.topics,
     geo: geosForWhere(state.where),
     freshness: state.freshness,
+    joinRole: state.joinRole ?? undefined,
+    openJoinKeys: opts.openJoinKeys,
   });
   const relevance = new Map(matched.map((e, i) => [e.ref, i]));
   const registry = new Map(entries.map((e, i) => [e.ref, i]));
   let hiddenCount = 0;
+  let restingHidden = 0;
   const kept = matched.filter((e) => {
+    if (state.healthyOnly && opts.isResting?.(e)) {
+      restingHidden += 1;
+      return false;
+    }
     if (state.savedOnly && !isSourceSaved(e.ref, prefs)) return false;
     if (state.markedOnly && !isSourceMarked(e.ref, prefs)) return false;
     if (!state.showHidden && isHidden(e.ref, prefs)) {
@@ -98,7 +152,10 @@ export function browseFeeds(
   });
   const searching = state.query.trim() !== "";
   const affinity = (e: CatalogEntry) => sourceAffinity(e.ref, prefs, now);
+  const restingPenalty = (e: CatalogEntry) => (opts.isResting?.(e) ? 1 : 0);
   const order = (a: CatalogEntry, b: CatalogEntry): number => {
+    const restCmp = restingPenalty(a) - restingPenalty(b);
+    if (restCmp !== 0 && state.sort !== "az") return restCmp;
     if (state.sort === "az") return a.label.localeCompare(b.label);
     if (state.sort === "freshest") {
       const ta = opts.lastUpdated?.(a) ?? 0;
@@ -122,7 +179,7 @@ export function browseFeeds(
   }
   const packs = rest.filter((e) => e.type === "pack");
   if (packs.length) groups.push({ id: "packs", label: "Curated open packs", entries: packs.sort(order) });
-  return { groups, hiddenCount, total: kept.length };
+  return { groups, hiddenCount, restingHidden, total: kept.length };
 }
 
 /** Topics that read well as “worth opening” leads in the Digest view. */

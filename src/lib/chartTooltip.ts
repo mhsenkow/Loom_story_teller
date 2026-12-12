@@ -105,6 +105,8 @@ export type Canvas2DHitContext = {
   targets?: HitTarget[];
   /** Chrome regions from the last paint (axis/title/legend). */
   chromeLayout?: import("./chartChromeLink").ChartChromeLayout | null;
+  /** Facet small-multiple cells (plot rect + scales for overlays). */
+  facetCells?: { key: string; rect: { x: number; y: number; w: number; h: number }; scales?: import("./chartRenderTypes").ChartRenderOpts["scales"] }[];
 };
 
 /**
@@ -240,12 +242,39 @@ export function canvasHitReadout(
   };
 }
 
-/** Number for tooltips: grouped thousands, ≤2 decimals. */
-export function formatTooltipNumber(v: number): string {
+export type TooltipDisplayFormat = "currency" | "percent" | "integer" | "decimal" | "year";
+
+/** Map column displayFormat + axis unit into formatTooltipNumber's unit slot. */
+export function tooltipFormatUnit(
+  displayFormat?: TooltipDisplayFormat | null,
+  axisUnit?: string | null,
+): string | null {
+  if (displayFormat === "currency") return "USD";
+  if (displayFormat === "percent") return "%";
+  if (displayFormat === "year") return "year";
+  return axisUnit?.trim() ? axisUnit : null;
+}
+
+/** Number for tooltips: grouped thousands, ≤2 decimals, optional unit/year awareness. */
+export function formatTooltipNumber(v: number, unit?: string | null, displayFormat?: TooltipDisplayFormat | null): string {
   if (!Number.isFinite(v)) return "";
+  if (displayFormat === "integer") return Math.round(v).toLocaleString();
+  const u = (tooltipFormatUnit(displayFormat, unit) ?? "").trim().toLowerCase();
+  if (u === "year" && Number.isInteger(v) && v >= 1000 && v <= 2999) return String(v);
   const abs = Math.abs(v);
   const digits = abs >= 100 ? 0 : abs >= 1 ? 2 : 4;
-  return v.toLocaleString(undefined, { maximumFractionDigits: digits });
+  const raw = v.toLocaleString(undefined, { maximumFractionDigits: digits });
+  if (!u) return raw;
+  const neg = raw.startsWith("-");
+  const unsigned = neg ? raw.slice(1) : raw;
+  if (u === "usd" || u === "$" || u === "us$") return `${neg ? "-" : ""}$${unsigned}`;
+  if (u === "eur" || u === "€") return `${neg ? "-" : ""}€${unsigned}`;
+  if (u === "gbp" || u === "£") return `${neg ? "-" : ""}£${unsigned}`;
+  if (u === "jpy" || u === "¥") return `${neg ? "-" : ""}¥${unsigned}`;
+  if (u === "%" || u === "pct" || u === "percent") return `${raw}%`;
+  if (u === "°c" || u === "°f") return `${raw}${(unit ?? u).trim()}`;
+  const suffix = (displayFormat ? tooltipFormatUnit(displayFormat, unit) : unit)?.trim() ?? "";
+  return suffix.length <= 8 && suffix ? `${raw} ${suffix}` : raw;
 }
 
 export type TooltipLink = { field: string; value: string };
@@ -255,6 +284,11 @@ function aggregateValues(values: number[], agg: YAggregateOption): number {
   if (agg === "count") return values.length;
   if (agg === "sum") return values.reduce((a, b) => a + b, 0);
   if (agg === "mean") return values.reduce((a, b) => a + b, 0) / values.length;
+  if (agg === "median") {
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  }
   if (agg === "min") {
     let m = values[0]!;
     for (let i = 1; i < values.length; i++) m = Math.min(m, values[i]!);

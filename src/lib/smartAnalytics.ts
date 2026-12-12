@@ -28,6 +28,9 @@ export interface TrendResult {
   slope: number;
   intercept: number;
   points: { x: number; y: number }[]; // line segment in data space
+  r: number;
+  r2: number;
+  n: number;
 }
 
 export interface ReferenceLine {
@@ -267,6 +270,18 @@ export function runTrend(
   }
   if (x.length < 2) return null;
   const { slope, intercept } = linearRegression(x, y);
+  const n = x.length;
+  const meanX = x.reduce((a, b) => a + b, 0) / n;
+  const meanY = y.reduce((a, b) => a + b, 0) / n;
+  let num = 0, dx2 = 0, dy2 = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = x[i]! - meanX;
+    const dy = y[i]! - meanY;
+    num += dx * dy;
+    dx2 += dx * dx;
+    dy2 += dy * dy;
+  }
+  const r = dx2 > 0 && dy2 > 0 ? num / Math.sqrt(dx2 * dy2) : 0;
   const xMin = Math.min(...x);
   const xMax = Math.max(...x);
   return {
@@ -274,6 +289,9 @@ export function runTrend(
     yField,
     slope,
     intercept,
+    r,
+    r2: r * r,
+    n,
     points: [
       { x: xMin, y: slope * xMin + intercept },
       { x: xMax, y: slope * xMax + intercept },

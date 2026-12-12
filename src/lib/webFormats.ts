@@ -92,7 +92,7 @@ export const WEB_FILE_ACCEPT = WEB_FORMATS.flatMap((f) =>
 ).join(",");
 
 /** Human label for buttons / empty states. */
-export const WEB_FILE_ACCEPT_LABEL = "CSV, TSV, JSON, Parquet, Excel";
+export const WEB_FILE_ACCEPT_LABEL = "CSV, TSV, JSON, NDJSON, JSONL, Parquet, Excel (.xlsx)";
 
 export function extensionOfFileName(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? name;

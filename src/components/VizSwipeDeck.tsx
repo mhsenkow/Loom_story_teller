@@ -8,6 +8,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { lockDocumentScroll } from "@/lib/documentScrollLock";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useLoomStore } from "@/lib/store";
 import { ChartCard } from "@/components/ChartCard";
@@ -36,6 +37,8 @@ export function VizSwipeDeck() {
   const prefs = useLoomStore((s) => s.vizPreferences);
   const reducedMotion = useLoomStore((s) => s.appSettings.reducedMotion);
   const swipeViz = useLoomStore((s) => s.swipeViz);
+  const unswipeViz = useLoomStore((s) => s.unswipeViz);
+  const vizSwipeUndo = useLoomStore((s) => s.vizSwipeUndo);
   const closeVizSwipe = useLoomStore((s) => s.closeVizSwipe);
 
   const data = sampleRows ?? queryResult;
@@ -61,15 +64,19 @@ export function VizSwipeDeck() {
     committing.current = false;
   }, [index, open]);
 
-  // Lock body scroll while the overlay is open
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
+    return lockDocumentScroll();
   }, [open]);
+
+  const [, setUndoTick] = useState(0);
+  useEffect(() => {
+    if (!vizSwipeUndo) return;
+    const id = window.setInterval(() => setUndoTick((n) => n + 1), 600);
+    return () => window.clearInterval(id);
+  }, [vizSwipeUndo]);
+  const undoVisible =
+    !!vizSwipeUndo && Date.now() - vizSwipeUndo.at < 8000 && (status === "ready" || status === "done");
 
   useEffect(() => {
     return () => {
@@ -219,10 +226,19 @@ export function VizSwipeDeck() {
               {learned > 0 && status !== "scanning" ? ` · ${learned} learned` : ""}
             </p>
           </div>
+          {undoVisible && status === "ready" ? (
+            <button
+              type="button"
+              onClick={() => unswipeViz()}
+              className="loom-btn-ghost min-h-11 px-3 text-xs shrink-0 text-loom-accent"
+            >
+              Undo swipe
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => closeVizSwipe()}
-            className="loom-btn-ghost min-h-10 px-3 text-xs shrink-0"
+            className="loom-btn-ghost min-h-11 px-3 text-xs shrink-0"
             aria-label="Close deep scan"
           >
             {status === "done" ? "Close" : "Done"}

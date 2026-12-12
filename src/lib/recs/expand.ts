@@ -563,7 +563,7 @@ export function getRecommendationReason(rec: ChartRecommendation): string {
     case "pareto":
       return "Ranked bars + cumulative share → see the 80/20 cut";
     case "corrMatrix":
-      return "Pearson r across numeric columns → which measures move together";
+      return "Pearson r heatmap (not Spearman) — pairwise linear association across numeric columns";
     case "histogram":
       return "Single numeric column → distribution of values";
     case "area":

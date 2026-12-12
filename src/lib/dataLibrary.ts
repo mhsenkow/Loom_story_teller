@@ -36,6 +36,10 @@ export interface DataCombination {
   leftKey: string;
   rightKey: string;
   mode: "left" | "inner";
+  /** Optional canonical join role (state/country/year/month/date) from joinKeys.ts. */
+  canonicalRole?: JoinRole;
+  /** Optional aggregation when rightKey repeats (sum/mean/count numeric lookup columns). */
+  rightAgg?: "none" | "sum" | "mean" | "count";
   createdAt: number;
 }
 export interface DataLibrary {
@@ -159,6 +163,16 @@ export function parseDataLibrary(value: unknown): DataLibrary {
       )
         continue;
       if (result.combinations.some((c) => c.id === v.id)) continue;
+      const roles = ["state", "country", "year", "month", "date"] as const;
+      const canonicalRole =
+        typeof v.canonicalRole === "string" && (roles as readonly string[]).includes(v.canonicalRole)
+          ? (v.canonicalRole as JoinRole)
+          : undefined;
+      const rightAgg =
+        typeof v.rightAgg === "string" &&
+        ["none", "sum", "mean", "count"].includes(v.rightAgg)
+          ? (v.rightAgg as "none" | "sum" | "mean" | "count")
+          : undefined;
       result.combinations.push({
         id: v.id,
         name: v.name.slice(0, 120),
@@ -168,6 +182,8 @@ export function parseDataLibrary(value: unknown): DataLibrary {
         rightKey: v.rightKey,
         mode: v.mode as "left" | "inner",
         createdAt: typeof v.createdAt === "number" ? v.createdAt : 0,
+        ...(canonicalRole ? { canonicalRole } : {}),
+        ...(rightAgg && rightAgg !== "none" ? { rightAgg } : {}),
       });
     }
   if (Array.isArray(value.collections)) {
@@ -223,8 +239,24 @@ export interface CombinationResult {
   unmatchedExamples: string[];
   partial: boolean;
 }
-function matchKey(v: unknown): string | null {
+import { canonicalize } from "./joinKeys";
+import type { JoinRole } from "./sourceRegistry";
+
+export function combinationOutputColumns(leftCols: string[], rightCols: string[]): string[] {
+  const leftSet = new Set(leftCols);
+  const rightSet = new Set(rightCols);
+  return [
+    ...leftCols.map((c) => (rightSet.has(c) ? `left_${c}` : c)),
+    ...rightCols.map((c) => (leftSet.has(c) ? `right_${c}` : c)),
+  ];
+}
+
+function matchKey(v: unknown, role?: JoinRole): string | null {
   if (v == null || (typeof v === "string" && !v.trim())) return null;
+  if (role) {
+    const canon = canonicalize(role, v);
+    return canon == null ? null : String(canon);
+  }
   // Preserve case and leading zeros. Only equal textual representations match.
   return String(v).trim();
 }
@@ -234,7 +266,10 @@ export function combineData(
   leftKey: string,
   rightKey: string,
   mode: "left" | "inner",
+  options?: { canonicalRole?: JoinRole; rightAgg?: "none" | "sum" | "mean" | "count" },
 ): CombinationResult {
+  const role = options?.canonicalRole;
+  const rightAgg = options?.rightAgg ?? "none";
   const li = left.columns.indexOf(leftKey),
     ri = right.columns.indexOf(rightKey);
   if (li < 0 || ri < 0)
@@ -245,10 +280,7 @@ export function combineData(
     throw new Error(
       "Both sources need loaded rows before they can be combined.",
     );
-  const columns = [
-    ...left.columns.map((c) => `left_${c}`),
-    ...right.columns.map((c) => `right_${c}`),
-  ];
+  const columns = combinationOutputColumns(left.columns, right.columns);
   const maxRows = Math.floor(COMBINATION_MAX_CELLS / columns.length);
   const tooLarge = () =>
     new Error(
@@ -256,25 +288,69 @@ export function combineData(
     );
   if (mode === "left" && left.rows.length > maxRows) throw tooLarge();
   const index = new Map<string, QueryResult["rows"][number]>();
-  for (const row of right.rows) {
-    const key = matchKey(row[ri]);
-    if (key === null) continue;
-    if (index.has(key))
-      throw new Error(
-        `“${rightKey}” repeats in the second source (for example “${key.slice(0, 60)}”). Choose a unique lookup field to avoid multiplying rows.`,
-      );
-    index.set(key, row);
+  if (rightAgg === "none") {
+    for (const row of right.rows) {
+      const key = matchKey(row[ri], role);
+      if (key === null) continue;
+      if (index.has(key))
+        throw new Error(
+          `“${rightKey}” repeats in the second source (for example “${key.slice(0, 60)}”). Choose a unique lookup field or aggregate repeating rows (sum / mean / count).`,
+        );
+      index.set(key, row);
+    }
+  } else {
+    const grouped = new Map<string, QueryResult["rows"]>();
+    for (const row of right.rows) {
+      const key = matchKey(row[ri], role);
+      if (key === null) continue;
+      const bucket = grouped.get(key);
+      if (bucket) bucket.push(row);
+      else grouped.set(key, [row]);
+    }
+    const isNumType = (t: string | undefined) => /INT|FLOAT|DOUBLE|DECIMAL|REAL/i.test(t ?? "");
+    // Count only the first numeric non-key column (or a synthetic label column);
+    // labels/IDs keep the first row's value instead of being overwritten by bucket size.
+    const countMeasureIdx =
+      rightAgg === "count"
+        ? right.columns.findIndex((_, ci) => ci !== ri && isNumType(right.types[ci]))
+        : -1;
+    for (const [key, bucket] of grouped) {
+      const aggRow: QueryResult["rows"][number] = right.columns.map((_, ci) => {
+        if (ci === ri) return bucket[0]![ci] ?? null;
+        if (rightAgg === "count") {
+          if (ci === countMeasureIdx || (countMeasureIdx < 0 && ci === (ri === 0 ? 1 : 0))) {
+            return bucket.length;
+          }
+          return bucket[0]![ci] ?? null;
+        }
+        if (!isNumType(right.types[ci])) return bucket[0]![ci] ?? null;
+        const nums = bucket
+          .map((r) => {
+            const v = r[ci];
+            if (v === null || v === undefined || v === "") return NaN;
+            return Number(v);
+          })
+          .filter((n) => Number.isFinite(n));
+        if (!nums.length) return null;
+        const sum = nums.reduce((a, b) => a + b, 0);
+        return rightAgg === "mean" ? sum / nums.length : sum;
+      });
+      index.set(key, aggRow);
+    }
   }
   const rows: QueryResult["rows"] = [];
   let matched = 0,
     unmatched = 0,
     missingKeys = 0;
   const examples = new Set<string>();
+  const rightOnly = new Set<string>();
+  const leftMatchedKeys = new Set<string>();
   for (const row of left.rows) {
-    const key = matchKey(row[li]);
+    const key = matchKey(row[li], role);
     const other = key === null ? undefined : index.get(key);
     if (other) {
       matched++;
+      if (key !== null) leftMatchedKeys.add(key);
     } else {
       unmatched++;
       if (key === null) missingKeys++;
@@ -289,18 +365,24 @@ export function combineData(
       rows.push(combined);
     }
   }
+  for (const k of index.keys()) {
+    if (!leftMatchedKeys.has(k) && rightOnly.size < 5) rightOnly.add(k.slice(0, 80));
+  }
+  const partial = rows.length >= maxRows;
   return {
     sample: {
       columns,
       types: [...left.types, ...right.types],
       rows,
       total_rows: rows.length,
+      ...(partial ? { truncated: true } : {}),
     },
     matched,
     unmatched,
     missingKeys,
-    unmatchedExamples: [...examples],
+    unmatchedExamples: [...examples, ...[...rightOnly].map((k) => `right-only:${k}`)].slice(0, 8),
     partial:
+      partial ||
       left.total_rows > left.rows.length ||
       right.total_rows > right.rows.length,
   };

@@ -31,7 +31,7 @@ describe.each(["dialog", "sheet"] as const)("%s focus restore", (overlay) => {
     const opener = screen.getByRole("button", { name: "Opener" });
     opener.focus();
     rerender(<Harness overlay={overlay} show />);
-    act(() => screen.getByRole("button", { name: "Inside" }).focus());
+    act(() => screen.getByText("Inside").focus());
     rerender(<Harness overlay={overlay} show={false} />);
     expect(document.activeElement).toBe(opener);
   });

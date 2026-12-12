@@ -1,11 +1,11 @@
 // Reset scatter view on chart change; aim globe camera at data (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useEffect } from "react";
 import { globeCameraForData } from "@/lib/geoMaps";
+import type { ChartRecommendation } from "@/lib/recommendations";
 import { useLoomStore } from "@/lib/store";
 
 export function useChartScatterGlobeEffects(args: {
-  activeChart: { id: string; kind: string; xField?: string; yField?: string } | null;
+  activeChart: ChartRecommendation | null;
   sampleRows: unknown;
   setScatterView: (v: { scale: number; panX: number; panY: number }) => void;
   setSceneOrbit: (o: { yaw: number; pitch: number; zoom: number }) => void;
@@ -20,7 +20,7 @@ export function useChartScatterGlobeEffects(args: {
     if (activeChart?.kind !== "globe" && activeChart?.kind !== "globeTrail") return;
     const sr = useLoomStore.getState().sampleRows;
     if (!sr) return;
-    const cam = globeCameraForData(sr.rows, sr.columns, activeChart.xField, activeChart.yField);
+    const cam = globeCameraForData(sr.rows, sr.columns, activeChart.xField ?? "", activeChart.yField ?? "");
     if (cam) setSceneOrbit({ yaw: cam.yaw, pitch: cam.pitch, zoom: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- LOOM-617: reset camera only when the chart identity or backing sample changes
   }, [activeChart?.id, sampleRows, setSceneOrbit]);

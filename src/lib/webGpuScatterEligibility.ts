@@ -3,7 +3,6 @@ import { findChartDefinition } from "./chartDefinitions";
 // WebGPU scatter eligibility — one predicate for draw + PNG export
 // =================================================================
 
-import { hasCanvasArrangement } from "./canvasArrangement";
 import type { ChartRecommendation } from "./recommendations";
 import type { ChartVisualOverrides } from "./store";
 
@@ -41,7 +40,9 @@ export interface WebGpuScatterEligibilityInput {
 }
 
 export function canUseWebGpuScatter(input: WebGpuScatterEligibilityInput): boolean {
-  if (hasCanvasArrangement(input.overrides)) return false;
+  // Title and legend arrangement are drawn by axesOverlay over WebGPU; only a
+  // custom plot-box override shifts the GPU point viewport and requires Canvas 2D.
+  if (input.overrides.plotX != null) return false;
   const chart = input.chart;
   return (
     !!input.kind && findChartDefinition(input.kind)?.render.gpu === "scatter" &&

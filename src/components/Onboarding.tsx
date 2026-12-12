@@ -58,6 +58,8 @@ import {
 import { activateDataset } from "@/lib/datasetPipeline";
 import {
   isDiscoverCacheFresh,
+  discoverScanWasThin,
+  markDiscoverScanQuality,
   readDiscoverDailyCache,
   writeDiscoverDailyCache,
 } from "@/lib/discoverDailyCache";
@@ -75,7 +77,7 @@ import {
 } from "@/lib/sourcePreferences";
 import { isGeoFamilyKind } from "@/lib/geoMaps";
 import { DISCOVER_FAMILIES, discoverFamily } from "@/lib/discoverChartCatalog";
-import { discoverSpotlights, surfaceDiscoverPacks } from "@/lib/discoverRanking";
+import { demoteSparseOpening, discoverSpotlights, surfaceDiscoverPacks } from "@/lib/discoverRanking";
 import { discoverPacksForScan, isDiscoverPackKind } from "@/lib/discoverPacks";
 import {
   resolveStartupIntent,
@@ -191,6 +193,7 @@ export function Onboarding() {
   );
   const [shownCount, setShownCount] = useState(initialBrowse.shownCount);
   const [scanning, setScanning] = useState(true);
+  const [refreshSweep, setRefreshSweep] = useState<"full" | "partial" | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(initialBrowse.filtersOpen);
   const [layout, setLayout] = useState<GalleryLayout>(initialBrowse.layout);
   const [size, setSize] = useState<DiscoverSize>(initialBrowse.size);
@@ -213,6 +216,14 @@ export function Onboarding() {
   const [categoryFilter, setCategoryFilter] = useState(
     initialBrowse.categoryFilter,
   );
+  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [hideReady, setHideReady] = useState(() => {
+    try {
+      return typeof window !== "undefined" && !!window.localStorage.getItem(DISCOVER_SEEN_KEY);
+    } catch {
+      return false;
+    }
+  });
   const [chartFilter, setChartFilter] = useState(initialBrowse.chartFilter);
   const [sourceFilter, setSourceFilter] = useState(initialBrowse.sourceFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialBrowse.sortMode);
@@ -339,8 +350,9 @@ export function Onboarding() {
       const cached = getDiscoverStoryCache();
       if (cached?.length && mayReplace) applyStories(cached);
       if (scanAbortRef.current) return;
-      if (!opts.refresh && isDiscoverCacheFresh(getDiscoverCacheSavedAt())) {
+      if (!opts.refresh && isDiscoverCacheFresh(getDiscoverCacheSavedAt()) && !discoverScanWasThin()) {
         setScanning(false);
+        setHideReady(true);
         return;
       }
       if (!opts.refresh && lastAttempt && Date.now() - lastAttempt < 300_000)
@@ -350,23 +362,26 @@ export function Onboarding() {
       const abort = new AbortController();
       scanAbortRef.current = abort;
       setScanning(true);
+      setRefreshSweep(opts.refresh ? "partial" : "full");
       if (!cached?.length) setPhase("scan");
       try {
         const found = await scanDiscoverStories({
           limit: discoverStoryLimit(),
           includeWiki: true,
           signal: abort.signal,
-          commitCache: false,
+          commitCache: opts.refresh === true,
           onStory: (_story, soFar) => {
-            if (
-              cancelled ||
-              abort.signal.aborted ||
-              gen !== generation ||
-              cached?.length
-            )
+            if (cancelled || abort.signal.aborted || gen !== generation) return;
+            if (!cached?.length) {
+              setDiscoverStoryCache(soFar, null);
+              applyStories(soFar);
               return;
-            setDiscoverStoryCache(soFar, null);
-            applyStories(soFar);
+            }
+            const arrived = new Set(soFar.map((story) => story.kind));
+            applyStories([
+              ...soFar,
+              ...cached.filter((story) => !arrived.has(story.kind)),
+            ]);
           },
         });
         if (cancelled || abort.signal.aborted || gen !== generation) return;
@@ -404,10 +419,12 @@ export function Onboarding() {
             summary.timedOutKinds.length +
             summary.emptyKinds.length +
             (summary.wikiFailed || summary.wikiTimedOut ? 1 : 0);
-          if (unavailable && !(cached?.length && showRef.current))
+          if (unavailable && !(cached?.length && showRef.current)) {
+            const resting = Object.values(useLoomStore.getState().feedHealth).filter((h) => h.state === "resting").length;
             setScannedHint(
-              `${new Set(found.map((story) => story.kind)).size} sources · ${found.length} chart ideas · ${unavailable} unavailable`,
+              `${new Set(found.map((story) => story.kind)).size} sources · ${found.length} chart ideas · ${unavailable} unavailable${resting ? ` (${resting} resting)` : ""}`,
             );
+          }
         } else if (cached?.length) {
           setScannedHint("Couldn’t refresh · showing saved picks");
         } else setPhase("error");
@@ -418,9 +435,22 @@ export function Onboarding() {
           else setPhase("error");
         }
       } finally {
+        if (!cancelled && !abort.signal.aborted) {
+          const summary = getDiscoverScanSummary();
+          markDiscoverScanQuality(
+            summary.failedKinds.length +
+              summary.timedOutKinds.length +
+              summary.emptyKinds.length +
+              (summary.wikiFailed || summary.wikiTimedOut ? 1 : 0),
+          );
+          setHideReady(true);
+        }
         if (scanAbortRef.current === abort) {
           scanAbortRef.current = null;
-          if (!cancelled) setScanning(false);
+          if (!cancelled) {
+            setScanning(false);
+            setRefreshSweep(null);
+          }
         }
       }
     };
@@ -431,7 +461,7 @@ export function Onboarding() {
     const onDailyCheck = () => {
       if (
         document.visibilityState === "visible" &&
-        !isDiscoverCacheFresh(getDiscoverCacheSavedAt())
+        (!isDiscoverCacheFresh(getDiscoverCacheSavedAt()) || discoverScanWasThin())
       )
         void runScan({ background: true });
     };
@@ -497,6 +527,13 @@ export function Onboarding() {
       .sort((a, b) => a.fileName.localeCompare(b.fileName));
   }, [stories]);
 
+  const subjects = useMemo(() => {
+    const set = new Set<string>();
+    for (const story of stories) {
+      for (const topic of SOURCE_BY_KIND[story.kind as SourceKind]?.topics ?? []) set.add(topic);
+    }
+    return [...set].sort();
+  }, [stories]);
   const chartKinds = useMemo(() => {
     const set = new Set<string>();
     for (const s of stories) set.add(s.chartKind);
@@ -531,9 +568,14 @@ export function Onboarding() {
     if (categoryFilter !== "all") {
       list = list.filter((s) => s.category === categoryFilter);
     }
+    if (subjectFilter !== "all") {
+      list = list.filter((s) =>
+        (SOURCE_BY_KIND[s.kind as SourceKind]?.topics ?? []).some((topic) => topic === subjectFilter),
+      );
+    }
     if (sourceFilter !== "all") {
       list = list.filter((s) => s.kind === sourceFilter);
-    } else if (!showHiddenSources && hiddenSourceCount) {
+    } else if (!showHiddenSources && hiddenSourceCount && hideReady) {
       list = list.filter((s) => sourceAffinity[s.kind] !== HIDDEN_RANK_PENALTY);
     }
     if (chartFilter === "maps") {
@@ -585,6 +627,8 @@ export function Onboarding() {
     hiddenSourceCount,
     showHiddenSources,
     categoryFilter,
+    subjectFilter,
+    hideReady,
     sourceFilter,
     chartFilter,
     sortMode,
@@ -616,7 +660,7 @@ export function Onboarding() {
         : 0;
       return best + (affinity === HIDDEN_RANK_PENALTY ? 0 : affinity) + fresh + community;
     }).map((story) => byStory.get(story)!);
-    return surfaceDiscoverPacks(ranked);
+    return demoteSparseOpening(surfaceDiscoverPacks(ranked));
   }, [visible, sortMode, sourceAffinity, rankedAt, socialCounts]);
   const spotlights = useMemo(
     () => discoverSpotlights(groups.map((g) => g.stories[0]!)),
@@ -667,10 +711,11 @@ export function Onboarding() {
         // Keep the evidence people selected stable while its feed reconnects.
         const { stats, sample } = story;
         const pack = isDiscoverPackKind(story.kind);
+        const isMetricStory = story.streamPath.startsWith("metric://");
         const file = {
           path: story.streamPath,
           name: story.fileName,
-          extension: pack ? "csv" : "stream",
+          extension: pack || isMetricStory ? "csv" : "stream",
           row_count: sample.total_rows,
           size_bytes: 0,
           ...(story.capturedAt
@@ -692,9 +737,15 @@ export function Onboarding() {
                   sourceCredit: SOURCE_BY_KIND[story.kind as SourceKind]?.attribution,
                 }),
         };
-        const charts = stories
-          .filter((candidate) => candidate.kind === story.kind)
-          .map((candidate) => candidate.chart);
+        const charts = isMetricStory
+          ? [story.chart]
+          : stories
+              .filter(
+                (candidate) =>
+                  candidate.kind === story.kind &&
+                  !candidate.streamPath.startsWith("metric://"),
+              )
+              .map((candidate) => candidate.chart);
         const openChart = story.chart;
         activateDataset({
           file,
@@ -733,23 +784,25 @@ export function Onboarding() {
         }
         dismiss();
         // Cached charts open immediately. Reconnect without holding the tap hostage to a poll.
-        void (async () => {
-          try {
-            if (story.kind === "wiki") {
-              const s0 = await streamStatus();
-              if (!s0.running) await streamStart();
-              const s = await streamStatus();
-              useLoomStore.getState().setStreamStatus(s);
-            } else if (!isDiscoverPackKind(story.kind)) {
-              const s0 = await sourceStatus(story.kind);
-              if (!s0.running) await sourceStart(story.kind);
-              const s = await sourceStatus(story.kind);
-              setSourceStatus(story.kind, s);
+        if (!isMetricStory) {
+          void (async () => {
+            try {
+              if (story.kind === "wiki") {
+                const s0 = await streamStatus();
+                if (!s0.running) await streamStart();
+                const s = await streamStatus();
+                useLoomStore.getState().setStreamStatus(s);
+              } else if (!isDiscoverPackKind(story.kind)) {
+                const s0 = await sourceStatus(story.kind);
+                if (!s0.running) await sourceStart(story.kind);
+                const s = await sourceStatus(story.kind);
+                setSourceStatus(story.kind, s);
+              }
+            } catch {
+              /* status optional */
             }
-          } catch {
-            /* status optional */
-          }
-        })();
+          })();
+        }
       } catch (e) {
         console.warn("Open story failed:", e);
         setToast("Couldn’t open this story — try again, or pick another");
@@ -781,6 +834,7 @@ export function Onboarding() {
 
   const clearFilters = () => {
     setCategoryFilter("all");
+    setSubjectFilter("all");
     setChartFilter("all");
     setSourceFilter("all");
     setSortMode("score");
@@ -790,6 +844,7 @@ export function Onboarding() {
 
   const filtersActive =
     categoryFilter !== "all" ||
+    subjectFilter !== "all" ||
     chartFilter !== "all" ||
     sourceFilter !== "all" ||
     settingFilter !== "all" ||
@@ -897,6 +952,7 @@ export function Onboarding() {
 
   const filterKey = JSON.stringify([
     categoryFilter,
+    subjectFilter,
     chartFilter,
     sourceFilter,
     settingFilter,
@@ -1133,7 +1189,9 @@ export function Onboarding() {
                   aria-label={scanning ? "Refreshing stories" : "Refresh"}
                   title={[
                     scanning
-                      ? "Updating picks in background"
+                      ? refreshSweep === "partial"
+                        ? "Partial refresh (merging due feeds)"
+                        : "Full sweep in progress"
                       : "Refresh stories from all sources",
                     savedAt != null
                       ? `Daily scan ${new Date(savedAt).toLocaleString(undefined, {
@@ -1148,6 +1206,11 @@ export function Onboarding() {
                     .join("\n")}
                 >
                   <span aria-hidden>↻</span>
+                  {scanning && refreshSweep === "partial" && (
+                    <span className="absolute -top-1 -right-1 text-[9px] font-mono px-1 rounded bg-loom-accent/20 text-loom-accent border border-loom-accent/40">
+                      Partial
+                    </span>
+                  )}
                 </button>
               )}
               <button
@@ -1213,6 +1276,25 @@ export function Onboarding() {
                   ))}
                 </select>
               </label>
+              {subjects.length > 0 && (
+                <>
+                  <span aria-hidden>about</span>
+                  <label>
+                    <span className="sr-only">Subject</span>
+                    <select
+                      value={subjectFilter}
+                      onChange={(event) => setSubjectFilter(event.target.value)}
+                    >
+                      <option value="all">Any subject</option>
+                      {subjects.map((topic) => (
+                        <option key={topic} value={topic}>
+                          {topic.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
               <span aria-hidden>from</span>
               <label>
                 <span className="sr-only">Source</span>
@@ -1444,6 +1526,26 @@ export function Onboarding() {
               {statusLine}
               {statusExtra}
             </p>
+            {discoverScanWasThin() && !scanning && (() => {
+              const funnels = getDiscoverScanSummary().feedFunnels;
+              const feeds = Object.keys(funnels).sort();
+              if (!feeds.length) return null;
+              return (
+                <details className="discover-funnel-hint text-2xs text-loom-muted mt-1 max-w-lg">
+                  <summary className="cursor-pointer">Thin scan — chart funnel ({feeds.length} feeds)</summary>
+                  <ul className="mt-1 max-h-28 overflow-auto font-mono text-[10px] leading-snug">
+                    {feeds.slice(0, 16).map((k) => {
+                      const f = funnels[k]!;
+                      return (
+                        <li key={k}>
+                          {k}: gen {f.generated} · qual {f.qualified} · kept {f.kept}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              );
+            })()}
             {pendingStories && (
               <button
                 type="button"

@@ -68,6 +68,9 @@ describe("store", () => {
           yField: "b",
           slope: 1,
           intercept: 0,
+          r: 1,
+          r2: 1,
+          n: 2,
           points: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
         },
       }));

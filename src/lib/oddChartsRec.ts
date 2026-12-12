@@ -191,6 +191,11 @@ export function agg(vals: number[], how: YAggregateOption = "sum"): number {
   if (vals.length === 0) return 0;
   if (how === "count") return vals.length;
   if (how === "mean") return vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (how === "median") {
+    const sorted = [...vals].sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  }
   if (how === "min") return Math.min(...vals);
   if (how === "max") return Math.max(...vals);
   return vals.reduce((a, b) => a + b, 0);

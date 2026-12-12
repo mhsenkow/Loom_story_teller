@@ -176,7 +176,12 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
           <button
             key={mode.key}
             type="button"
-            onClick={() => { setViewMode(mode.key); if (dataSourcesExpanded) useLoomStore.getState().setDataSourcesExpanded(false); }}
+            onClick={() => {
+              setViewMode(mode.key);
+              const st = useLoomStore.getState();
+              if (dataSourcesExpanded) st.setDataSourcesExpanded(false);
+              if (st.dataRegionOpen) st.setDataRegionOpen(false);
+            }}
             aria-current={viewMode === mode.key ? "page" : undefined}
             className="loom-seg-item shrink-0 min-h-9 sm:min-h-0 px-1.5 xl:px-3"
           >

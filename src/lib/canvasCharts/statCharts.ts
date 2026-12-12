@@ -134,6 +134,25 @@ export function renderFullPareto(
   ctx.textBaseline = flip ? "top" : "bottom";
   ctx.fillText("80%", rect.right - 2, flip ? y80 + 2 : y80 - 2);
 
+  // Right-hand cumulative % axis ticks (0–100%) so the cumulative curve is honestly readable.
+  ctx.save();
+  ctx.strokeStyle = opts?.themeBorder ?? "rgba(128,128,128,0.45)";
+  ctx.fillStyle = cols[1] ?? opts?.themeMuted ?? "#8b8b98";
+  ctx.font = axisFont(opts, 10);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const pct of [0, 25, 50, 75, 100]) {
+    const yp = Ypct(pct);
+    ctx.beginPath();
+    ctx.moveTo(rect.right, yp);
+    ctx.lineTo(rect.right + 3, yp);
+    ctx.stroke();
+    if (rect.right + 28 <= w) {
+      ctx.fillText(`${pct}%`, rect.right + 5, yp);
+    }
+  }
+  ctx.restore();
+
   setLegend(opts, [
     { label: vTitle, color },
     { label: "Cumulative %", color: cols[1] ?? cols[0]! },
@@ -178,10 +197,12 @@ export function renderFullCorrMatrix(
     })
     .slice(0, 8);
   if (labels.length < 2) return;
+  const method = opts?.corrMethod === "spearman" ? "spearman" : "pearson";
   const matrix = buildCorrMatrix(
     rows,
     labels.map((l) => l.i),
     labels.map((l) => l.name),
+    method,
   );
   if (!matrix) return;
 
@@ -251,6 +272,24 @@ export function renderFullCorrMatrix(
     ctx.fillText(fitTextEllipsis(ctx, lab, 70), 0, 0);
     ctx.restore();
   });
+  const colNs = labels.map((l) => {
+    let n = 0;
+    for (const row of rows) {
+      const v = chartNumber(row[l.i]);
+      if (Number.isFinite(v)) n++;
+    }
+    return n;
+  });
+  const minN = colNs.length ? Math.min(...colNs) : 0;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = axisFont(opts, 9);
+  ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+  const caveat =
+    method === "spearman"
+      ? "Spearman ρ (rank) — monotonic, not linear"
+      : "Pearson r (linear) — sensitive to outliers";
+  ctx.fillText(`${caveat} · pairwise n≤${rows.length} · min finite n=${minN}`, rect.left, rect.bottom + pad * 0.45);
 }
 
 // --- Dumbbell (category × start → end) ---

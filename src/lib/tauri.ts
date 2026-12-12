@@ -336,7 +336,7 @@ export async function createGitHubIssue(
   return invoke<string>("create_github_issue", {
     title,
     body,
-    image_base64: imageBase64 ?? null,
+    imageBase64: imageBase64 ?? null,
   });
 }
 
@@ -348,10 +348,14 @@ export function getGitHubNewIssueUrl(title: string, body: string): string {
   return `https://github.com/${GITHUB_REPO}/issues/new?${params.toString()}`;
 }
 
-/** Open a URL in the default browser (Tauri only). In web, returns without doing anything; caller should use window.open. */
+/** Open a URL in the default browser (Tauri desktop/iOS, Capacitor Android, or web). */
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauri()) {
     await invoke<void>("open_external_url", { url });
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 }
 

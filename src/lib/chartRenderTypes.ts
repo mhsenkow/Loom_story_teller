@@ -118,6 +118,15 @@ export interface ChartRenderOpts {
   fieldNames?: string[];
   /** Reader-facing names parallel to fieldNames (axes, legends, tooltips). Never used for lookup. */
   fieldDisplayNames?: string[];
+  /** Optional unit metadata for X/Y ticks and data labels (e.g. "USD", "%", "°C", "year"). */
+  xUnit?: string | null;
+  yUnit?: string | null;
+  fieldFormats?: Partial<Record<string, import("./chartTooltip").TooltipDisplayFormat>>;
+  measureFieldIdx?: number;
+  dimensionFieldIdx?: number;
+  /** Optional focused series names (legend click-to-isolate); non-matching series dim to low alpha. */
+  /** Optional click-to-isolate series name (or list) — dims other series on multi-series charts. */
+  focusedSeries?: string | string[] | null;
   /** Numeric heat measure for heatmap / hexbin; absent means row count. */
   colorField?: string | null;
   legend?: { label: string; color: string; shape?: string; glyph?: string }[] | null;
@@ -128,4 +137,18 @@ export interface ChartRenderOpts {
   sharedValueDomain?: { min: number; max: number };
   /** Facet scatter/bubble: shared numeric bounds (LOOM-116). */
   sharedScatterBounds?: { xMin: number; xMax: number; yMin: number; yMax: number };
+  /** Normalized 0–1 window along the plotted X model (cartesian brush-zoom). */
+  cartesianXView?: { lo: number; hi: number } | null;
+  /** Index-100 base bucket key along X. */
+  normalizeBaseKey?: string | null;
+  /** Pearson vs Spearman for corrMatrix renders. */
+  corrMethod?: "pearson" | "spearman" | null;
+  /** Filled by cartesian renderers for crosshair / brush-zoom overlay. */
+  lastPlotMetrics?: {
+    yMin: number;
+    yMax: number;
+    xKind: "band" | "number" | "time";
+    xDomain: [number, number] | null;
+    yScale?: "linear" | "log" | "symlog" | null;
+  };
 }

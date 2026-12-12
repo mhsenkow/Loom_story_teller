@@ -22,6 +22,7 @@ import { isGeoMapKind } from "./geoMapsRec";
 import { isLatField, isLonField, isGeoRegionField } from "./geoFields";
 import { pickDataCubeEncoding } from "./dataCubeSchema";
 import { discoverRecipeKey } from "./discoverChartCatalog";
+import { fieldLooksMonthGrain } from "./chartTime";
 import type { ColumnInfo, QueryResult } from "./queryTypes";
 import { addDiscoverMarkerVariants } from "./discoverMarkers";
 import { SOURCE_BY_KIND, type SourceKind } from "./sourceRegistry";
@@ -420,6 +421,11 @@ export function galleryKindFit(
         return d >= 3 && d <= 24 && (chart.yField != null || (n / Math.max(1, d) >= 2 && countsVary(chart.xField)));
       }
       case "calendar": {
+        // Monthly and yearly series never fill 14 distinct days. Count periods instead.
+        if (fieldLooksMonthGrain(chart.xField) || /(^|_)(year|yr|month)($|_)/i.test(chart.xField)) {
+          const d = distinct(chart.xField);
+          return d >= 6 && d <= 366;
+        }
         const c = dayCover(chart.xField);
         return c.days >= 14 && c.fill >= 0.2;
       }

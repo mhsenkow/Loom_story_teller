@@ -1,10 +1,15 @@
 # PR and main-branch quality gate (frontend + Worker + MCP + Rust check).
 # Local mirror: `make ci` (LOOM-697).
+# Capacitor iOS (`ios/`) is not compiled here — native shells ship via `make tablet-weave` / release-tauri.
 name: CI
 
 on:
   push:
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -72,11 +77,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+          cache-dependency-path: mcp/package-lock.json
+      - name: Install MCP dependencies
+        run: cd mcp && npm ci
       - name: MCP TypeScript
-        run: npm run check:mcp
+        run: cd mcp && npx tsc --noEmit -p tsconfig.json
       - name: MCP dry-run package
-        run: cd mcp && npm ci && npx wrangler deploy --dry-run
+        run: cd mcp && npx wrangler deploy --dry-run
 
   rust:
     name: rust

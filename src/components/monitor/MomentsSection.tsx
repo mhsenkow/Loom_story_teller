@@ -4,7 +4,8 @@
 // and the history that led up to it — with one-tap share, NeoSpace, image,
 // and a jump back to the chart.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 import { useLoomStore } from "@/lib/store";
 import { MOMENT_THEME, momentSvg, momentText, type Moment } from "@/lib/monitoring/moments";
 import { downloadMomentPng, postMomentToNeoSpace, publishMoment } from "@/lib/monitoring/shareMoment";
@@ -76,21 +77,17 @@ function MomentCard({ mo }: { mo: Moment }) {
 function FocusedMoment({ mo }: { mo: Moment }) {
   const focusMoment = useLoomStore((s) => s.focusMoment);
   const svg = useMemo(() => momentSvg(mo, { palette: MOMENT_THEME }), [mo]);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center loom-overlay animate-fade-in p-4" onClick={() => focusMoment(null)} onKeyDown={(e) => { if (e.key === "Escape") focusMoment(null); }}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={mo.monitorName} className="loom-focus-panel w-full max-w-3xl max-h-[92vh] overflow-y-auto bg-loom-surface border border-loom-border rounded-lg p-4 space-y-3 outline-none" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-2xs uppercase tracking-wide text-loom-label">Moment · {new Date(mo.at).toLocaleString()}</p>
-          <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={() => focusMoment(null)}>Close</button>
-        </div>
-        <div className="rounded-md overflow-hidden [&>svg]:w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
-        {mo.decision && <p className="text-sm text-loom-text"><span className="text-loom-label">Plan:</span> {mo.decision}</p>}
-        {mo.storyUrl && <p className="text-2xs text-loom-muted break-all">Published at <a className="underline" href={mo.storyUrl} target="_blank" rel="noreferrer">{mo.storyUrl}</a></p>}
-        <MomentActions mo={mo} large />
+    <Dialog open onClose={() => focusMoment(null)} ariaLabel={mo.monitorName} zIndex={110} sheetOnMobile={false} panelClassName="max-w-3xl max-h-[92vh] overflow-y-auto p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-2xs uppercase tracking-wide text-loom-label">Moment · {new Date(mo.at).toLocaleString()}</p>
+        <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={() => focusMoment(null)}>Close</button>
       </div>
-    </div>
+      <div className="rounded-md overflow-hidden [&>svg]:w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
+      {mo.decision && <p className="text-sm text-loom-text"><span className="text-loom-label">Plan:</span> {mo.decision}</p>}
+      {mo.storyUrl && <p className="text-2xs text-loom-muted break-all">Published at <a className="underline" href={mo.storyUrl} target="_blank" rel="noreferrer">{mo.storyUrl}</a></p>}
+      <MomentActions mo={mo} large />
+    </Dialog>
   );
 }
 

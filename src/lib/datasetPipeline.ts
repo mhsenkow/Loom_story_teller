@@ -109,22 +109,84 @@ export function activateDataset(input: ActivateDatasetInput): ActivatedDataset {
   return { charts, active };
 }
 
-/** Column stats for a query result (no profiling pass — types only). */
+import { combinationOutputColumns } from "./dataLibrary";
+import { statsFromData } from "./mock-data";
+
+/** Column stats for a query result (profiled from loaded rows). */
 export function statsForQueryResult(result: QueryResult): ColumnInfo[] {
-  return result.columns.map((name, i) => ({
-    name,
-    data_type: result.types[i] ?? "VARCHAR",
-    null_count: 0,
-    distinct_count: 0,
-    min_value: null as string | null,
-    max_value: null as string | null,
-  }));
+  if (!result.rows.length) {
+    // Empty result: null_count stays 0 but distinct/min/max stay unknown (null),
+    // so Explorer does not imply “no nulls in a full table.”
+    return result.columns.map((name, i) => ({
+      name,
+      data_type: result.types[i] ?? "VARCHAR",
+      null_count: 0,
+      distinct_count: 0,
+      min_value: null as string | null,
+      max_value: null as string | null,
+    }));
+  }
+  return statsFromData({
+    columns: result.columns,
+    types: result.columns.map((_, i) => result.types[i] ?? "VARCHAR"),
+    rows: result.rows,
+  });
 }
 
-/** Chart a query result: swap sample/stats and re-recommend, keeping the open file's filters. */
+/** Preserve units / display hints from source inspect stats after left_/right_ renames. */
+export function mergeCombinationColumnStats(
+  leftStats: ColumnInfo[],
+  rightStats: ColumnInfo[],
+  leftColumns: string[],
+  rightColumns: string[],
+  result: QueryResult,
+): ColumnInfo[] {
+  const base = statsForQueryResult(result);
+  const leftMap = new Map(leftStats.map((s) => [s.name, s]));
+  const rightMap = new Map(rightStats.map((s) => [s.name, s]));
+  const expected = combinationOutputColumns(leftColumns, rightColumns);
+  return base.map((col, i) => {
+    const outName = expected[i] ?? col.name;
+    const orig =
+      i < leftColumns.length ? leftColumns[i]! : rightColumns[i - leftColumns.length]!;
+    const src = i < leftColumns.length ? leftMap.get(orig) : rightMap.get(orig);
+    if (!src) return { ...col, name: outName };
+    const merged: ColumnInfo = {
+      ...col,
+      name: outName,
+      data_type: src.data_type ?? col.data_type,
+    };
+    if (src.unit) merged.unit = src.unit;
+    if (src.displayFormat) merged.displayFormat = src.displayFormat;
+    return merged;
+  });
+}
+
+/** Chart a query result: swap sample/stats and re-recommend, keeping compatible filters. */
 export function applyQueryResult(result: QueryResult, fileName: string): ActivatedDataset {
   const st = useLoomStore.getState();
   const stats = statsForQueryResult(result);
+  const colSet = new Set(result.columns);
+  const prunedFilters: Record<string, string> = {};
+  let filtersChanged = false;
+  for (const [col, val] of Object.entries(st.tableColumnFilters)) {
+    if (colSet.has(col)) prunedFilters[col] = val;
+    else filtersChanged = true;
+  }
+  if (filtersChanged) {
+    st.setTableColumnFilters(prunedFilters);
+    st.setToast("Dropped filters that don’t apply to this query result");
+  }
+  if (st.tableSortColumn && !colSet.has(st.tableSortColumn)) {
+    st.setTableSort(null, null);
+  }
+  // Chart-this swaps the table — clear row brush and shared time cohort so they
+  // don’t point at the previous dataset.
+  if (st.tableFilterRowIndices?.length) st.setTableFilterRowIndices(null);
+  // Only clear the shared cohort when a real time window was active — "all" is the default.
+  if ((st.viewTimeWindow && st.viewTimeWindow !== "all") || st.viewTimeField) {
+    st.resetViewCohort();
+  }
   st.setSampleRows(result);
   st.setColumnStats(stats);
   let charts: ChartRecommendation[] = [];

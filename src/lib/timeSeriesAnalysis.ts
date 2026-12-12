@@ -29,6 +29,11 @@ export function analysisScope(chart: ChartRecommendation): string {
   return JSON.stringify([chart.id, chart.kind, chart.xField, chart.yField, chart.yAggregate, chart.colorField, chart.rowField]);
 }
 
+export function eventsAvailable(chart: ChartRecommendation | null): boolean {
+  if (!chart) return false;
+  return chart.kind === "line" || chart.kind === "area" || chart.kind === "bar";
+}
+
 export function analysisUnavailable(chart: ChartRecommendation | null): string | null {
   if (!chart || chart.kind !== "line") return "Choose a line chart with a date or numeric X axis to add analysis.";
   if (chart.colorField || chart.rowField || chart.shapeField || chart.emojiField || chart.y2Field || chart.comparePrevious)
@@ -44,6 +49,7 @@ export interface ForecastResult {
   step: number;
   observations: number;
   method: ForecastMethod;
+  holt?: { alpha: number; beta: number; phi: number };
 }
 
 function prepareForecast(input: AnalysisPoint[], horizon: number) {
@@ -101,31 +107,65 @@ export function forecastLine(input: AnalysisPoint[], horizon: number) {
   return finishForecast("line", prepared, forecast);
 }
 
-/** Holt level and slope. Newer points count more. Weights are fixed, not secretly fit. */
+/** Damped-trend Holt smoothing (zero-alloc grid search over alpha, beta, phi for min 1-step MSE). */
 export function forecastHolt(input: AnalysisPoint[], horizon: number) {
   const prepared = prepareForecast(input, horizon);
   if (!prepared) return null;
   const { points, step, last } = prepared;
-  const alpha = 0.4;
-  const beta = 0.2;
-  let level = points[0].y;
-  let trend = points[1].y - points[0].y;
-  const errors: number[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const oneStep = level + trend;
-    errors.push(points[i].y - oneStep);
-    const nextLevel = alpha * points[i].y + (1 - alpha) * oneStep;
-    trend = beta * (nextLevel - level) + (1 - beta) * trend;
-    level = nextLevel;
+  const n = points.length;
+  const alphas = [0.25, 0.5, 0.75];
+  const betas = [0.1, 0.25];
+  const phis = [0.85, 0.95, 1.0];
+
+  let bestSse = Infinity;
+  let bestLevel = points[0].y;
+  let bestTrend = points[1].y - points[0].y;
+  let bestPhi = 0.95;
+  let bestAlpha = alphas[0]!;
+  let bestBeta = betas[0]!;
+
+  for (const alpha of alphas) {
+    for (const beta of betas) {
+      for (const phi of phis) {
+        let level = points[0].y;
+        let trend = points[1].y - points[0].y;
+        let sse = 0;
+        for (let i = 1; i < n; i++) {
+          const oneStep = level + phi * trend;
+          const err = points[i].y - oneStep;
+          sse += err * err;
+          if (sse >= bestSse) break;
+          const nextLevel = alpha * points[i].y + (1 - alpha) * oneStep;
+          trend = beta * (nextLevel - level) + (1 - beta) * phi * trend;
+          level = nextLevel;
+        }
+        if (sse < bestSse) {
+          bestSse = sse;
+          bestLevel = level;
+          bestTrend = trend;
+          bestPhi = phi;
+          bestAlpha = alpha;
+          bestBeta = beta;
+        }
+      }
+    }
   }
-  const sigma = Math.sqrt(errors.reduce((a, e) => a + e * e, 0) / Math.max(1, errors.length - 1));
+
+  const sigma = Math.sqrt(bestSse / Math.max(1, n - 2));
   const forecast = Array.from({ length: horizon }, (_, i) => {
     const h = i + 1;
-    const y = level + h * trend;
+    // Sum of geometric damping: phi + phi^2 + ... + phi^h
+    const dampSum =
+      Math.abs(1 - bestPhi) < 1e-6
+        ? h
+        : (bestPhi * (1 - Math.pow(bestPhi, h))) / (1 - bestPhi);
+    const y = bestLevel + dampSum * bestTrend;
     const spread = 1.96 * sigma * Math.sqrt(h);
     return { x: last.x + step * h, y, lower: y - spread, upper: y + spread };
   });
-  return finishForecast("holt", prepared, forecast);
+  const result = finishForecast("holt", prepared, forecast);
+  if (result) result.holt = { alpha: bestAlpha, beta: bestBeta, phi: bestPhi };
+  return result;
 }
 
 /** Copy the last cycle forward. A wrong season length invents a rhythm. */

@@ -33,6 +33,18 @@ import type { SocialState } from "./socialSlice";
 
 export type { ChartAspectId, ChartDeviceId };
 export type { ChartVisualOverrides } from "../chartVisualTypes";
+
+export type VizSwipeUndoToken = {
+  at: number;
+  prevPrefs: VizPreferenceModel;
+  prevIndex: number;
+  prevKept: number;
+  prevSkipped: number;
+  prevScanStatus: "idle" | "scanning" | "ready" | "done";
+  direction: "left" | "right";
+  chartUndo?: import("../chartEditHistory").ChartEditSnapshot;
+  prevChartRecs?: ChartRecommendation[];
+};
 export type { ColumnInfo, QueryResult } from "../queryTypes";
 
 export interface SmartResults {
@@ -102,8 +114,18 @@ export interface QueryViewItem {
 
 export interface DashboardSlot {
   id: string;
-  viewType: "table" | "chart" | "query" | "snapshot";
+  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note";
   viewId: string;
+  /** Optional flexible grid span (1 = default, 2 = wide, 3 = full row). */
+  colSpan?: 1 | 2 | 3;
+  /** Optional editorial takeaway sentence shown below the card and in microsite exports. */
+  takeaway?: string;
+  /** Optional body text for "note" slots or KPI value override for "kpi" slots. */
+  noteBody?: string;
+  kpiValue?: string;
+  kpiLabel?: string;
+  /** Last time a living-board refresh updated this slot (query re-run or preview). */
+  refreshedAt?: number;
 }
 
 export type DashboardRefreshInterval = "manual" | "1m" | "5m" | "15m" | "1h" | "1d";
@@ -124,6 +146,9 @@ export interface DashboardItem {
   layoutTemplate?: DashboardLayoutTemplate;
   refreshInterval?: DashboardRefreshInterval;
   lastRefreshedAt?: number;
+  /** Optional shared cohort applied when opening slots from the living board. */
+  cohortTimeField?: string | null;
+  cohortTimeWindow?: import("../chartTime").ChartTimeRange | null;
 }
 
 export type PromptDialogConfig = {
@@ -189,6 +214,8 @@ export interface PinnedMark {
   rowIndex: number;
   row: (string | number | boolean | null)[];
   columns: string[];
+  /** Optional one-line editorial caption on the pinned callout. */
+  caption?: string;
 }
 
 export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
@@ -273,7 +300,10 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
    * temporarily absent (filtered out, not yet loaded).
    */
   pinnedTooltips: PinnedMark[];
-  customRefLines: Record<string, { id: string; axis: "x" | "y"; value: number; label: string }[]>;
+  customRefLines: Record<string, { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[]>;
+  /** Click-to-isolate series name (dim other series on multi-series charts). */
+  focusedSeries: string | null;
+  setFocusedSeries: (series: string | null) => void;
   chartInteractionMode: "pan" | "crosshair" | "lasso" | "select";
   crosshairPos: { dataX: number; dataY: number; screenX: number; screenY: number } | null;
   rulerPins: { x: number; y: number }[];
@@ -287,6 +317,8 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   chartLink: ChartLink | null;
   nlQueryInput: string;
   toastMessage: string | null;
+  /** When true, Toast uses aria-live assertive (errors / urgent copy). */
+  toastAssertive: boolean;
   toastShowUndo: boolean;
   dashboardUndoSnapshot: { dashboards: DashboardItem[]; activeDashboardId: string | null } | null;
   chartEditUndoStack: import("../chartEditHistory").ChartEditSnapshot[];
@@ -358,6 +390,8 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   vizSwipeKept: number;
   vizSwipeSkipped: number;
   vizSchemaSignature: string | null;
+  /** One-step undo after Keep/Skip in the swipe deck (preference + index rollback). */
+  vizSwipeUndo: VizSwipeUndoToken | null;
 
   // Actions
   setMountedFolder: (folder: string | null) => void;
@@ -450,8 +484,9 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   togglePinnedTooltip: (pin: Omit<PinnedMark, "id">) => void;
   setPinnedTooltips: (pins: PinnedMark[]) => void;
   removePinnedTooltip: (id: string) => void;
+  setPinnedCaption: (id: string, caption: string) => void;
   clearPinnedTooltips: () => void;
-  addCustomRefLine: (chartId: string, axis: "x" | "y", value: number, label: string) => void;
+  addCustomRefLine: (chartId: string, axis: "x" | "y", value: number, label: string, value2?: number) => void;
   removeCustomRefLine: (chartId: string, id: string) => void;
   setChartInteractionMode: (mode: "pan" | "crosshair" | "lasso" | "select") => void;
   setCrosshairPos: (pos: { dataX: number; dataY: number; screenX: number; screenY: number } | null) => void;
@@ -463,7 +498,7 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   addQuerySnapshot: (name: string, columns: string[], rows: (string | number | boolean | null)[][]) => void;
   removeQuerySnapshot: (id: string) => void;
   setNlQueryInput: (v: string) => void;
-  setToast: (msg: string | null, options?: { undo?: boolean }) => void;
+  setToast: (msg: string | null, options?: { undo?: boolean; assertive?: boolean }) => void;
   restoreDashboardUndo: () => void;
   clearDashboardUndo: () => void;
   pushChartEditUndo: () => void;
@@ -501,11 +536,13 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   setDashboards: (dashboards: DashboardItem[]) => void;
   addDashboard: (name: string) => void;
   removeDashboard: (id: string) => void;
+  patchDashboard: (dashboardId: string, patch: Partial<Omit<DashboardItem, "id" | "slots">>) => void;
   setDashboardRefresh: (dashboardId: string, interval: DashboardRefreshInterval | null, lastRefreshedAt?: number) => void;
   setDashboardSlots: (dashboardId: string, slots: DashboardSlot[]) => void;
   setDashboardLayout: (dashboardId: string, template: DashboardLayoutTemplate) => void;
   moveDashboardSlot: (dashboardId: string, slotId: string, direction: "up" | "down") => void;
-  addDashboardSlot: (dashboardId: string, viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => void;
+  addDashboardSlot: (dashboardId: string, viewType: DashboardSlot["viewType"], viewId: string, extra?: Partial<Omit<DashboardSlot, "id" | "viewType" | "viewId">>) => void;
+  updateDashboardSlot: (dashboardId: string, slotId: string, patch: Partial<Omit<DashboardSlot, "id">>) => void;
   removeDashboardSlot: (dashboardId: string, slotId: string) => void;
   setActiveDashboardId: (id: string | null) => void;
   setDashboardsExpanded: (v: boolean) => void;
@@ -555,6 +592,7 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   noteSourceOpened: (ref: SourceRef) => void;
   startDeepScan: () => void;
   swipeViz: (direction: "left" | "right") => void;
+  unswipeViz: () => void;
   closeVizSwipe: () => void;
   resetWorkspace: () => void;
   resetPreferencesInStore: () => void;

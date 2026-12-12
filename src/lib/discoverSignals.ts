@@ -31,6 +31,11 @@ export interface DiscoverAssessment {
   insight: DiscoverInsight;
 }
 
+/** Assessor plus the reason for its latest rejection (empty when the chart passed). */
+export type DiscoverAssessor = ((chart: ChartRecommendation) => DiscoverAssessment | null) & {
+  dropReason: () => string;
+};
+
 const numeric = (v: unknown): number | null => {
   if (v == null || v === "" || typeof v === "boolean") return null;
   const n = typeof v === "number" ? v : Number(v);
@@ -50,7 +55,7 @@ export function createDiscoverAssessor(
   stats: ColumnInfo[],
   sample: QueryResult,
   source?: string,
-) {
+): DiscoverAssessor {
   const indices = new Map(sample.columns.map((name, i) => [name, i]));
   const windows = new Map<string, QueryResult["rows"]>();
   const profiles = new Map<
@@ -116,7 +121,13 @@ export function createDiscoverAssessor(
     }
     return p;
   };
-  return (chart: ChartRecommendation): DiscoverAssessment | null => {
+  const reasons = new Map<string, string>();
+  let lastDrop = "";
+  const fail = (reason: string): null => {
+    lastDrop = reason;
+    return null;
+  };
+  const assessor = (chart: ChartRecommendation): DiscoverAssessment | null => {
     // Visual-only alternatives reuse the same evidence computation.
     const resultKey = JSON.stringify([
       chart.kind,
@@ -140,20 +151,24 @@ export function createDiscoverAssessor(
       chart.emojiMap,
       chart.shapeField,
     ]);
-    if (results.has(resultKey)) return results.get(resultKey)!;
+    if (results.has(resultKey)) {
+      lastDrop = reasons.get(resultKey) ?? "";
+      return results.get(resultKey)!;
+    }
+    lastDrop = "";
     const assess = (): DiscoverAssessment | null => {
       const { key, rows } = rowsFor(chart);
-      if (!rows.length) return null;
+      if (!rows.length) return fail("empty_window");
       const family = discoverFamily(chart.kind);
       const xi = indices.get(chart.xField) ?? -1;
       const yi = indices.get(chart.yField ?? "") ?? -1;
-      if (xi < 0) return null;
+      if (xi < 0) return fail("missing_x");
       if (
         chart.yField &&
         chart.yAggregate === "sum" &&
         isRateLikeField(chart.yField)
       )
-        return null;
+        return fail("rate_sum");
       const distinct = (field: string) =>
         new Set(
           rows
@@ -186,20 +201,20 @@ export function createDiscoverAssessor(
         if (f) numericFields.add(f);
       let quality = 70;
       if (chart.emojiField) {
-        if (rows.length > 1200 && !chart.rowField) return null;
+        if (rows.length > 1200 && !chart.rowField) return fail("emoji_too_many");
         if (chart.rowField) {
           const sizes = new Map<unknown, number>();
           for (const row of rows) {
             const group = row[indices.get(chart.rowField) ?? -1];
             sizes.set(group, (sizes.get(group) ?? 0) + 1);
           }
-          if (Math.max(0, ...sizes.values()) > 1200) return null;
+          if (Math.max(0, ...sizes.values()) > 1200) return fail("emoji_group_too_many");
         }
         const ei = indices.get(chart.emojiField) ?? -1;
         const useful = rows.filter((row) =>
           isEmojiGlyph(chartEmoji(row[ei], chart.emojiField, chart.emojiMap)),
         ).length;
-        if (useful / rows.length < 0.75) return null;
+        if (useful / rows.length < 0.75) return fail("emoji_sparse");
         quality += 2;
       }
       let locations = rows.length;
@@ -219,13 +234,13 @@ export function createDiscoverAssessor(
         locations = new Set(
           valid.map((row) => `${Number(row[xi])},${Number(row[yi])}`),
         ).size;
-        if (!mappedObservations) return null;
+        if (!mappedObservations) return fail("no_coordinates");
         quality -= Math.round(20 * (1 - mappedObservations / rows.length));
       }
       for (const field of numericFields) {
         const p = profile(field, key, rows);
         if (!p.values.length || (p.distinct < 2 && family !== "geography"))
-          return null;
+          return fail("flat_measure");
         quality -= Math.round(20 * (1 - p.values.length / rows.length));
       }
       // A few extreme values (one coin's market cap) squash every other mark into
@@ -269,23 +284,23 @@ export function createDiscoverAssessor(
         return n >= 8 ? hit / n : 0;
       };
       if (numericPlane) {
-        if (squashed(chart.xField) || (!logY && squashed(chart.yField))) return null;
-        if (!logY && cornered() >= 0.7) return null;
+        if (squashed(chart.xField) || (!logY && squashed(chart.yField))) return fail("squashed");
+        if (!logY && cornered() >= 0.7) return fail("cornered");
       } else if (family === "distribution") {
         // Whichever axis carries the values (strip / box put categories on either side).
         const valueField = isNum(chart.xField) ? chart.xField : chart.yField;
         const valueOnY = valueField === chart.yField;
-        if (!(valueOnY && logY) && squashed(valueField)) return null;
+        if (!(valueOnY && logY) && squashed(valueField)) return fail("squashed");
       } else if (["dumbbell", "slope"].includes(chart.kind)) {
-        if (!logY && (squashed(chart.yField) || squashed(chart.sizeField))) return null;
+        if (!logY && (squashed(chart.yField) || squashed(chart.sizeField))) return fail("squashed");
       }
       if (chart.yField && chart.yScale === "log") {
         const p = profile(chart.yField, key, rows);
-        if (p.min <= 0 || p.max / p.min < 10) return null;
+        if (p.min <= 0 || p.max / p.min < 10) return fail("log_unhelpful");
       }
       if (family === "trend") {
         const positions = distinct(chart.xField);
-        if (positions < 3) return null;
+        if (positions < 3) return fail("short_trend");
         const ci = indices.get(chart.colorField ?? chart.rowField ?? "") ?? -1;
         const perSeries = new Map<unknown, Set<unknown>>();
         for (const row of rows) {
@@ -305,18 +320,18 @@ export function createDiscoverAssessor(
           (chart.rollingWindow && longest < chart.rollingWindow) ||
           (chart.comparePrevious && longest < 6)
         )
-          return null;
+          return fail("short_trend");
         if (chart.kind === "bump" && (!chart.colorField || perSeries.size < 2))
-          return null;
+          return fail("bump_needs_series");
       }
       if (family === "distribution") {
-        if (rows.length < 8) return null;
+        if (rows.length < 8) return fail("short_distribution");
         if (["box", "violin", "ridgeline"].includes(chart.kind)) {
           const field = CATEGORY_Y_KINDS.has(chart.kind)
             ? chart.yField
             : chart.xField;
           if (!field || rows.length / Math.max(1, distinct(field)) < 4)
-            return null;
+            return fail("box_too_thin");
         }
       }
       if (
@@ -325,14 +340,14 @@ export function createDiscoverAssessor(
         chart.yAggregate !== "count"
       ) {
         const p = profile(chart.yField, key, rows);
-        if (p.min < 0 || p.max <= 0) return null;
+        if (p.min < 0 || p.max <= 0) return fail("negative_part");
       }
       if (
         chart.seriesNormalize === "index100" &&
         chart.yField &&
         profile(chart.yField, key, rows).min <= 0
       )
-        return null;
+        return fail("index_nonpositive");
       if (["globeTrail", "arcMap", "trailRibbon"].includes(chart.kind)) {
         // Connecting unrelated snapshot locations invents journeys.
         if (
@@ -343,7 +358,7 @@ export function createDiscoverAssessor(
             Math.max(1, chart.trailId ? distinct(chart.trailId) : 1) <
             3
         )
-          return null;
+          return fail("trail_unready");
         // A trail of a fixed station is a dot: most entities must actually move.
         const ti = chart.trailId ? (indices.get(chart.trailId) ?? -1) : -1;
         if (ti >= 0 && yi >= 0) {
@@ -357,21 +372,21 @@ export function createDiscoverAssessor(
           }
           let moving = 0;
           for (const set of spots.values()) if (set.size >= 3) moving++;
-          if (moving < Math.max(1, spots.size * 0.5)) return null;
+          if (moving < Math.max(1, spots.size * 0.5)) return fail("trail_static");
         }
       }
       if (
         chart.kind === "scatter3d" &&
         (!chart.zField || distinct(chart.zField) < 2)
       )
-        return null;
+        return fail("scatter3d_flat");
       const measure = chart.yField ? profile(chart.yField, key, rows) : null;
       if (
         chart.anomalyHighlight &&
         (!measure || measure.values.length < 8 || !measure.outliers)
       )
-        return null;
-      if (chart.residualOverlay && rows.length < 8) return null;
+        return fail("no_anomaly");
+      if (chart.residualOverlay && rows.length < 8) return fail("residual_short");
       quality += Math.min(12, Math.log2(rows.length + 1) * 2);
       let insight: DiscoverInsight = {
         label:
@@ -410,7 +425,7 @@ export function createDiscoverAssessor(
           yy += dy * (y - my);
           xy += dx * (y - my);
         }
-        if (n < 3 || !xx || !yy) return null;
+        if (n < 3 || !xx || !yy) return fail("weak_correlation");
         const r = Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy)));
         const pairs: [number, number][] = [];
         for (const row of rows) {
@@ -575,12 +590,12 @@ export function createDiscoverAssessor(
         const ordered = [...groups]
           .map(([label, values]) => ({ label, value: agg(values) }))
           .sort((a, b) => b.value - a.value);
-        if (ordered.length < 2) return null;
+        if (ordered.length < 2) return fail("composition_thin");
         // A "total" row beside its parts double-counts in any sum, share, or Pareto.
         const sums =
           !chart.yField || chart.yAggregate === "sum" || chart.yAggregate === "count";
         if (sums && ordered.some((g) => TOTAL_LIKE_LABEL.test(g.label.trim())))
-          return null;
+          return fail("total_row");
         const first = ordered[0]!;
         const total = ordered.reduce((s, g) => s + g.value, 0);
         const share =
@@ -641,7 +656,10 @@ export function createDiscoverAssessor(
       return { quality: Math.min(100, Math.max(0, quality)), insight: { ...insight, question } };
     };
     const result = assess();
+    if (!result && !lastDrop) lastDrop = "rejected";
     results.set(resultKey, result);
+    reasons.set(resultKey, result ? "" : lastDrop);
     return result;
   };
+  return Object.assign(assessor, { dropReason: () => lastDrop });
 }

@@ -52,6 +52,12 @@ export function createPointerViewsSlice(set: Setter) {
     setPinnedTooltips: (pins: PinnedMark[]) => set({ pinnedTooltips: pins }),
     removePinnedTooltip: (id: string) =>
       set((s) => ({ pinnedTooltips: s.pinnedTooltips.filter((t) => t.id !== id) })),
+    setPinnedCaption: (id: string, caption: string) =>
+      set((s) => ({
+        pinnedTooltips: s.pinnedTooltips.map((t) =>
+          t.id === id ? { ...t, caption: caption.trim().slice(0, 120) || undefined } : t,
+        ),
+      })),
     clearPinnedTooltips: () => set({ pinnedTooltips: [] }),
     setChartInteractionMode: (mode: LoomState["chartInteractionMode"]) =>
       set({ chartInteractionMode: mode }),

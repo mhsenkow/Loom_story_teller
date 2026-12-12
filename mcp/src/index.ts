@@ -293,57 +293,98 @@ const mcpHandler = createMcpHandler(createServer, {
   },
 });
 
+const MCP_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+};
+
+const MCP_HTML_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
+
+const MCP_MAX_BODY_BYTES = 2 * 1024 * 1024;
+const mcpRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function allowMcpRequest(ip: string, limit = 120, windowMs = 60_000): boolean {
+  const now = Date.now();
+  if (mcpRateBuckets.size > 1000) {
+    for (const [k, v] of mcpRateBuckets) {
+      if (now > v.resetAt) mcpRateBuckets.delete(k);
+    }
+  }
+  const b = mcpRateBuckets.get(ip);
+  if (!b || now > b.resetAt) {
+    mcpRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (b.count >= limit) return false;
+  b.count += 1;
+  return true;
+}
+
+function htmlResponse(html: string, csp = MCP_HTML_CSP): Response {
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": csp,
+      ...MCP_SECURITY_HEADERS,
+    },
+  });
+}
+
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(MCP_SECURITY_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
 
     if (url.pathname === "/demo") {
-      return new Response(demoHtml, {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
+      return htmlResponse(demoHtml);
     }
     if (url.pathname === "/demo/chat") {
-      return new Response(demoChatHtml, {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
+      return htmlResponse(demoChatHtml);
     }
     if (url.pathname === "/preview") {
       let seed: Record<string, unknown> | undefined;
       const raw = url.searchParams.get("seed");
-      if (raw) {
+      if (raw && raw.length <= 32_768) {
         try {
-          seed = JSON.parse(raw) as Record<string, unknown>;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            seed = parsed as Record<string, unknown>;
+          }
         } catch {
           seed = undefined;
         }
       }
-      return new Response(widgetDocument(seed), {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Content-Security-Policy": "default-src 'self' 'unsafe-inline'; connect-src *",
-        },
-      });
+      return htmlResponse(
+        widgetDocument(seed),
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; base-uri 'none'; object-src 'none'",
+      );
     }
     if (url.pathname === "/privacy") {
-      return new Response(privacyHtml, {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
+      return htmlResponse(privacyHtml);
     }
     if (url.pathname === "/terms") {
-      return new Response(termsHtml, {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
+      return htmlResponse(termsHtml);
     }
     if (url.pathname === "/.well-known/openai-apps-challenge") {
       const token = env.OPENAI_APPS_CHALLENGE;
       if (!token) {
         return new Response(
           "Domain verification token not configured. Set OPENAI_APPS_CHALLENGE in wrangler.",
-          { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+          { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", ...MCP_SECURITY_HEADERS } },
         );
       }
       return new Response(token, {
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        headers: { "Content-Type": "text/plain; charset=utf-8", ...MCP_SECURITY_HEADERS },
       });
     }
 
@@ -371,12 +412,34 @@ export default {
           headers: {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
+            ...MCP_SECURITY_HEADERS,
           },
         },
       );
     }
 
-    return mcpHandler(request, env, ctx);
+    if (request.method === "POST") {
+      const ip =
+        request.headers.get("CF-Connecting-IP") ||
+        request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+        "unknown";
+      if (!allowMcpRequest(ip)) {
+        return new Response(JSON.stringify({ error: "Too many MCP requests — try again shortly" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", ...MCP_SECURITY_HEADERS },
+        });
+      }
+      const cl = Number(request.headers.get("Content-Length") ?? 0);
+      if (Number.isFinite(cl) && cl > MCP_MAX_BODY_BYTES) {
+        return new Response(JSON.stringify({ error: "MCP request payload too large (2MB max)" }), {
+          status: 413,
+          headers: { "Content-Type": "application/json", ...MCP_SECURITY_HEADERS },
+        });
+      }
+    }
+
+    const res = await mcpHandler(request, env, ctx);
+    return withSecurityHeaders(res);
   },
 } satisfies ExportedHandler<Env>;
 

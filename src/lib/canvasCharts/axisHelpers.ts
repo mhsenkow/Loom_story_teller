@@ -84,7 +84,7 @@ export function drawZeroLine(ctx: CanvasRenderingContext2D, x0: number, y0: numb
 /** Dashed user reference lines with a value pill; "y" lines sit on the chart's value axis. */
 export function drawReferenceLines(
   ctx: CanvasRenderingContext2D,
-  lines: { id: string; axis: "x" | "y"; value: number; label: string }[],
+  lines: { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[],
   scales: NonNullable<ChartRenderOpts["scales"]>,
   opts?: ChartRenderOpts,
 ) {
@@ -97,6 +97,29 @@ export function drawReferenceLines(
     const axis = line.axis === "y" ? (scales.valueAxis ?? "y") : scales.valueAxis === "x" ? "y" : "x";
     const scale = axis === "x" ? scales.x : scales.y;
     if (!scale || !Number.isFinite(line.value)) continue;
+    if (line.value2 != null && Number.isFinite(line.value2)) {
+      const p0 = scale(Math.min(line.value, line.value2));
+      const p1 = scale(Math.max(line.value, line.value2));
+      if (axis === "x") {
+        const left = Math.max(rect.left, Math.min(p0, p1));
+        const right = Math.min(rect.right, Math.max(p0, p1));
+        if (right - left >= 1) {
+          ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+          ctx.globalAlpha = 0.1;
+          ctx.fillRect(left, rect.top, right - left, rect.bottom - rect.top);
+          ctx.globalAlpha = 1;
+        }
+      } else {
+        const top = Math.max(rect.top, Math.min(p0, p1));
+        const bottom = Math.min(rect.bottom, Math.max(p0, p1));
+        if (bottom - top >= 1) {
+          ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+          ctx.globalAlpha = 0.1;
+          ctx.fillRect(rect.left, top, rect.right - rect.left, bottom - top);
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
     const p = scale(line.value);
     const inside = axis === "x" ? p >= rect.left - 0.5 && p <= rect.right + 0.5 : p >= rect.top - 0.5 && p <= rect.bottom + 0.5;
     if (!inside) continue;

@@ -39,11 +39,13 @@ export type ChartSlice = Pick<
   | "updateChartAnnotation"
   | "addCustomRefLine"
   | "removeCustomRefLine"
+  | "setFocusedSeries"
   | "setBarStackMode"
   | "setConnectScatterTrail"
   | "setShowMarginals"
   | "startDeepScan"
   | "swipeViz"
+  | "unswipeViz"
   | "closeVizSwipe"
 >;
 
@@ -64,6 +66,7 @@ export function chartInitialState() {
     customChartLooks: [] as LoomState["customChartLooks"],
     chartAnnotations: {} as LoomState["chartAnnotations"],
     customRefLines: {} as LoomState["customRefLines"],
+    focusedSeries: null as string | null,
     barStackMode: "grouped" as LoomState["barStackMode"],
     connectScatterTrail: false,
     showMarginals: false,
@@ -114,6 +117,7 @@ export function createChartSliceFactory(
         activeChart: chart,
         vegaSpec: chart?.spec ?? null,
         aiSuggestionReason: opts?.fromAI ? (opts.aiReason ?? null) : null,
+        focusedSeries: null,
         ...prunedChartMaps(s, { activeChart: chart }),
         ...(chart?.kind === "bar"
           ? { barStackMode: chart.barStackMode ?? "grouped" }
@@ -268,12 +272,21 @@ export function createChartSliceFactory(
         else delete chartAnnotations[chartId];
         return { ...chartHistoryCheckpoint(s), chartAnnotations };
       }),
-    addCustomRefLine: (chartId, axis, value, label) =>
+    addCustomRefLine: (chartId, axis, value, label, value2?: number) =>
       set((s) => ({
         ...chartHistoryCheckpoint(s),
         customRefLines: {
           ...s.customRefLines,
-          [chartId]: [...(s.customRefLines[chartId] ?? []), { id: newLoomId("rl-"), axis, value, label }],
+          [chartId]: [
+            ...(s.customRefLines[chartId] ?? []),
+            {
+              id: newLoomId("rl-"),
+              axis,
+              value,
+              label,
+              ...(value2 != null && Number.isFinite(value2) ? { value2 } : {}),
+            },
+          ],
         },
       })),
     removeCustomRefLine: (chartId, id) =>
@@ -284,6 +297,8 @@ export function createChartSliceFactory(
         else delete customRefLines[chartId];
         return { ...chartHistoryCheckpoint(s), customRefLines };
       }),
+    setFocusedSeries: (series) =>
+      set((s) => ({ focusedSeries: s.focusedSeries === series ? null : series })),
     setBarStackMode: (mode) => set({ barStackMode: mode, chartEditRedoStack: [], chartEditGroup: null }),
     setConnectScatterTrail: (v) => set((s) => s.connectScatterTrail === v ? s : ({ ...chartHistoryCheckpoint(s), connectScatterTrail: v })),
     setShowMarginals: (v) => set((s) => s.showMarginals === v ? s : ({ ...chartHistoryCheckpoint(s), showMarginals: v })),
@@ -368,6 +383,18 @@ export function createChartSliceFactory(
       const rec = s.vizSwipeDeck[s.vizSwipeIndex];
       if (!rec || s.vizScanStatus !== "ready") return;
 
+      const undoToken: LoomState["vizSwipeUndo"] = {
+        at: Date.now(),
+        prevPrefs: s.vizPreferences,
+        prevIndex: s.vizSwipeIndex,
+        prevKept: s.vizSwipeKept,
+        prevSkipped: s.vizSwipeSkipped,
+        prevScanStatus: s.vizScanStatus,
+        direction,
+        chartUndo: direction === "right" ? chartEditSnapshot(s) : undefined,
+        prevChartRecs: direction === "right" ? s.chartRecs : undefined,
+      };
+
       const features = extractVizFeatures(rec, s.columnStats, s.vizSchemaSignature ?? undefined);
       const action = direction === "right" ? "like" : "dislike";
       const nextPrefs = recordVizSwipe(s.vizPreferences, action, features);
@@ -382,6 +409,7 @@ export function createChartSliceFactory(
         vizPreferences: nextPrefs,
         vizSwipeKept: s.vizSwipeKept + (direction === "right" ? 1 : 0),
         vizSwipeSkipped: s.vizSwipeSkipped + (direction === "left" ? 1 : 0),
+        vizSwipeUndo: undoToken,
       };
 
       if (direction === "right") {
@@ -400,6 +428,32 @@ export function createChartSliceFactory(
 
       set(patch);
     },
+    unswipeViz: () => {
+      const s = get();
+      const undo = s.vizSwipeUndo;
+      if (!undo || s.vizScanStatus === "scanning" || s.vizScanStatus === "idle") return;
+      if (Date.now() - undo.at > 8000) {
+        set({ vizSwipeUndo: null });
+        return;
+      }
+      const patch: Partial<LoomState> = {
+        vizPreferences: undo.prevPrefs,
+        vizSwipeIndex: undo.prevIndex,
+        vizSwipeKept: undo.prevKept,
+        vizSwipeSkipped: undo.prevSkipped,
+        vizScanStatus: undo.prevScanStatus,
+        vizSwipeUndo: null,
+      };
+      if (undo.prevChartRecs) patch.chartRecs = undo.prevChartRecs;
+      set(patch);
+      if (undo.chartUndo) restoreChartEdit(undo.chartUndo);
+      setCachedVizPreferences(undo.prevPrefs);
+      try {
+        setPersistedVizPreferences(undo.prevPrefs);
+      } catch {
+        /* quota */
+      }
+    },
     closeVizSwipe: () => {
       bumpGeneration();
       set({
@@ -408,6 +462,7 @@ export function createChartSliceFactory(
         vizScanMessage: null,
         vizSwipeDeck: [],
         vizSwipeIndex: 0,
+        vizSwipeUndo: null,
       });
     },
   });

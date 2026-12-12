@@ -21,7 +21,8 @@ import {
 import { discoverFamily, DISCOVER_FAMILIES, discoverQuestionKey } from "./discoverChartCatalog";
 import { orderDiscoverStories } from "./discoverRanking";
 
-export const DISCOVER_PAGE_SIZE = 24;
+/** Desktop opening page; phone uses the same constant but gallery height is tighter. */
+export const DISCOVER_PAGE_SIZE = 36;
 export interface DiscoverStoryGroup {
   id: string;
   stories: DiscoverStory[];

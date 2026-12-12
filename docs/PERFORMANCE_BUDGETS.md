@@ -10,6 +10,8 @@
 
 Proposed targets — measure with `npm run build` transfer sizes, Vitest perf helpers, and manual Lighthouse on `out/` + local Worker. Not current production SLAs.
 
+**Pass III note (2026-12-11):** First Load JS remains the Next production “First Load JS” line for `/` (≤ 600 kB). Phone TTI ≤ 4 s and Discover ≤ 8 s (desktop) / ≤ 3 s (120-card phone) are still **targets**, not measured SLAs on physical devices in this pass — re-measure after large Discover or chart-paint changes. IndexedDB eviction now uses memory-budget heuristics plus cursor-based index reads (no full `getAll` on hydrate). **Smart anomaly rings** repaint on every chart frame when enabled; on dense scatter (WebGPU → Canvas fallback) expect extra paint cost — cap flagged marks in the panel or hide detection if interaction feels sluggish (not an FPS SLA in CI).
+
 **Durable upload validation (2026-10-26):** Reopening now validates each stored cell in O(cells) time without copying row arrays, in addition to existing schema/width checks. Legacy protection expands at most two storage candidates per reference, only during eviction. No chart rendering work is added; device hydration timing remains unmeasured.
 
 | Journey step | Target (desktop) | Target (phone) | Owner module |

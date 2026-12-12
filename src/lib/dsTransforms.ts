@@ -9,6 +9,34 @@ import { chartNumber } from "./chartNumbers";
 export type YScaleKind = "linear" | "log" | "symlog";
 export type SeriesNormalize = "index100" | "zscore";
 
+/** Stack only at buckets marked present — missing indices do not add zero to the stack. */
+export function stackSignedSeriesMasked(values: number[][], present: boolean[][]) {
+  const n = values[0]?.length ?? 0;
+  const positive = new Array<number>(n).fill(0);
+  const negative = new Array<number>(n).fill(0);
+  const bases: number[][] = [];
+  const tops: number[][] = [];
+  values.forEach((series, si) => {
+    const base: number[] = [];
+    const top: number[] = [];
+    series.forEach((value, i) => {
+      if (!present[si]?.[i]) {
+        base.push(positive[i]!);
+        top.push(positive[i]!);
+        return;
+      }
+      const v = Number.isFinite(value) ? value : 0;
+      const total = v < 0 ? negative : positive;
+      base.push(total[i]!);
+      total[i]! += v;
+      top.push(total[i]!);
+    });
+    bases.push(base);
+    tops.push(top);
+  });
+  return { bases, tops, min: Math.min(0, ...negative), max: Math.max(0, ...positive) };
+}
+
 /** Stack positive and negative contributions independently around zero. */
 export function stackSignedSeries(values: number[][]) {
   const positive = new Array<number>(values[0]?.length ?? 0).fill(0);
@@ -64,10 +92,38 @@ export function rollingStd(values: number[], window: number): number[] {
   return out;
 }
 
+function rankValues(values: number[]): number[] {
+  const indexed = values.map((v, i) => ({ v, i })).filter((x) => Number.isFinite(x.v));
+  indexed.sort((a, b) => a.v - b.v || a.i - b.i);
+  const ranks = new Array<number>(values.length).fill(NaN);
+  let i = 0;
+  while (i < indexed.length) {
+    let j = i + 1;
+    while (j < indexed.length && indexed[j]!.v === indexed[i]!.v) j++;
+    const avg = (i + j - 1) / 2 + 1;
+    for (let k = i; k < j; k++) ranks[indexed[k]!.i] = avg;
+    i = j;
+  }
+  return ranks;
+}
+
+/** Spearman ρ via average ranks (pairwise complete). */
+export function spearmanR(xs: number[], ys: number[]): number {
+  const rx = rankValues(xs);
+  const ry = rankValues(ys);
+  return pearsonR(rx, ry);
+}
+
 /** Rebase a series to index=100 at first finite point, or to z-scores. */
-export function normalizeSeriesValues(values: number[], mode: SeriesNormalize): number[] {
+export function normalizeSeriesValues(values: number[], mode: SeriesNormalize, baseIndex = 0): number[] {
   if (mode === "index100") {
-    const base = values.find((v) => Number.isFinite(v) && v !== 0) ?? values.find((v) => Number.isFinite(v));
+    const start = Math.max(0, Math.min(baseIndex, Math.max(0, values.length - 1)));
+    let base: number | undefined = values[start];
+    if (base == null || !Number.isFinite(base) || base === 0) {
+      base =
+        values.find((v) => Number.isFinite(v) && v !== 0) ??
+        values.find((v) => Number.isFinite(v));
+    }
     if (base == null || base === 0) return values.map(() => 100);
     return values.map((v) => (Number.isFinite(v) ? (v / base) * 100 : NaN));
   }
@@ -118,6 +174,7 @@ export function buildCorrMatrix(
   rows: unknown[][],
   colIndices: number[],
   labels: string[],
+  method: "pearson" | "spearman" = "pearson",
 ): CorrMatrix | null {
   if (colIndices.length < 2 || labels.length !== colIndices.length) return null;
   const series = colIndices.map((ci) =>
@@ -126,8 +183,9 @@ export function buildCorrMatrix(
       return Number.isFinite(v) ? v : NaN;
     }),
   );
+  const corr = method === "spearman" ? spearmanR : pearsonR;
   const matrix = series.map((a, i) =>
-    series.map((b, j) => (i === j ? 1 : pearsonR(a, b))),
+    series.map((b, j) => (i === j ? 1 : corr(a, b))),
   );
   return { labels: [...labels], matrix };
 }

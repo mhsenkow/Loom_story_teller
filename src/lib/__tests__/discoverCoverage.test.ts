@@ -52,6 +52,7 @@ describe("discover coverage", () => {
     const assess = createDiscoverAssessor(stats, sample, "crypto" as never);
     const chart = { id: "s", kind: "scatter", title: "", subtitle: "", score: 70, spec: {}, xField: "price", yField: "cap", colorField: null } as ChartRecommendation;
     expect(assess(chart)).toBeNull();
+    expect(assess.dropReason()).toBe("squashed");
     expect(assess({ ...chart, yScale: "log" } as ChartRecommendation)).toBeNull();
     // Same squash on a one-axis distribution, and on GPU / dimensional planes.
     expect(assess({ ...chart, kind: "strip", xField: "cap", yField: "coin" } as ChartRecommendation)).toBeNull();
@@ -78,6 +79,14 @@ describe("discover coverage", () => {
     const base = { id: "t", title: "", subtitle: "", score: 70, spec: {} } as const;
     // Five hours of flights is not a calendar.
     expect(fit({ ...base, kind: "calendar", xField: "ts", yField: "count", colorField: null })).toBe(false);
+    const [yearSample, yearStats] = mk(
+      ["year", "v"],
+      ["INTEGER", "DOUBLE"],
+      Array.from({ length: 12 }, (_, i) => [2010 + i, i + 1]),
+    );
+    expect(galleryKindFit(yearStats, yearSample, "climate")({
+      ...base, kind: "calendar", xField: "year", yField: "v", colorField: null,
+    })).toBe(true);
     // An interval needs several rows per group; a word needs to be a label, not an id.
     expect(fit({ ...base, kind: "errorBars", xField: "airline", yField: "altitude", colorField: null })).toBe(true);
     expect(fit({ ...base, kind: "wordCloud", xField: "callsign", yField: "velocity", colorField: null })).toBe(false);

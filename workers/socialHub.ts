@@ -52,4 +52,8 @@ export class SocialHub extends DurableObject<Record<string, unknown>> {
   deleteOwn(commentId: string, voter: string) {
     return this.service.deleteOwn(commentId, voter);
   }
+
+  moderateComment(commentId: string, hidden: boolean) {
+    return this.service.moderateComment(commentId, hidden);
+  }
 }

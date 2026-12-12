@@ -90,6 +90,32 @@ export function niceZeroScale(min: number, max: number, count = 5): NiceScale {
   return niceTicks(Math.min(0, min), Math.max(0, max), count, true);
 }
 
+/** Format a value with optional unit awareness (USD, EUR, GBP, JPY, %, °C, year). */
+export function formatUnitValue(
+  v: number,
+  opts?: { unit?: string | null; step?: number; compact?: boolean; isYear?: boolean },
+): string {
+  if (!Number.isFinite(v)) return "";
+  const unit = opts?.unit?.trim() ?? "";
+  if (opts?.isYear || unit.toLowerCase() === "year") {
+    if (Number.isInteger(v) && v >= 1000 && v <= 2999) return String(v);
+  }
+  const base = opts?.compact ? formatDataValue(v) : formatAxisValue(v, opts?.step);
+  if (!unit) return base;
+  const u = unit.toLowerCase();
+  const neg = base.startsWith("-");
+  const unsigned = neg ? base.slice(1) : base;
+  if (u === "usd" || u === "$" || u === "us$") return `${neg ? "-" : ""}$${unsigned}`;
+  if (u === "eur" || u === "€") return `${neg ? "-" : ""}€${unsigned}`;
+  if (u === "gbp" || u === "£") return `${neg ? "-" : ""}£${unsigned}`;
+  if (u === "jpy" || u === "¥") return `${neg ? "-" : ""}¥${unsigned}`;
+  if (u === "%" || u === "pct" || u === "percent") return `${base}%`;
+  if (u === "°c" || u === "°f") return `${base}${unit}`;
+  if (u === "usd billions" || u === "$b") return `${neg ? "-" : ""}$${unsigned}B`;
+  if (u === "usd millions" || u === "$m") return `${neg ? "-" : ""}$${unsigned}M`;
+  return unit.length <= 6 ? `${base} ${unit}` : base;
+}
+
 /** Tick label with precision matched to the step (1.5k, 0.25, 12, 3M). */
 export function formatAxisValue(v: number, step?: number): string {
   if (!Number.isFinite(v)) return "";
@@ -360,6 +386,8 @@ export function aggregateAxisTitle(agg: string | null | undefined, field: string
   switch (agg) {
     case "mean":
       return `Average ${field}`;
+    case "median":
+      return `Median ${field}`;
     case "min":
       return `Min ${field}`;
     case "max":

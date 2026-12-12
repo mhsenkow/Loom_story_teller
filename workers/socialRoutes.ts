@@ -41,6 +41,7 @@ export interface SocialBackend {
   comment(key: string, voter: string, ip: string, name: string, body: string, meta: ItemMeta): Reply<SocialResult<unknown>>;
   report(id: string, voter: string, ip: string): Reply<SocialResult<unknown>>;
   deleteOwn(id: string, voter: string): Reply<SocialResult<unknown>>;
+  moderateComment?(id: string, hidden: boolean): Reply<SocialResult<unknown>>;
 }
 
 export interface SocialRouteDeps {
@@ -53,6 +54,27 @@ export interface SocialRouteDeps {
   columnsFor: (kind: string) => readonly string[] | null;
   cache?: Cache;
   waitUntil?: (p: Promise<unknown>) => void;
+  /** Optional Bearer admin token enabling /api/social/moderate comment restore/hide. */
+  adminToken?: string;
+  /** Optional Cloudflare Turnstile secret for write bot protection. */
+  turnstileSecret?: string;
+}
+
+async function verifyTurnstile(secret: string, token: unknown, ip: string): Promise<boolean> {
+  if (typeof token !== "string" || token.length < 10 || token.length > 2048) return false;
+  try {
+    const form = new URLSearchParams({ secret, response: token, remoteip: ip });
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return data.success === true;
+  } catch {
+    return false;
+  }
 }
 
 const SUMMARY_CACHE_KEY = "https://loom-social.internal/summary/v3";
@@ -120,6 +142,21 @@ export async function handleSocial(request: Request, url: URL, deps: SocialRoute
   }
 
   if (request.method !== "POST") return reply({ error: "Not found" }, 404);
+
+  // Admin moderation route uses Bearer auth (no browser Origin required).
+  if (path === "/api/social/moderate") {
+    const auth = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+    if (!deps.adminToken || !auth || auth !== deps.adminToken) {
+      return reply({ error: "Unauthorized" }, 401);
+    }
+    const modBody = await readJson(request);
+    if (!modBody || !validCommentId(modBody.id) || typeof modBody.hidden !== "boolean") {
+      return reply({ error: "Expected { id, hidden: boolean }" }, 400);
+    }
+    if (!backend.moderateComment) return reply({ error: "Moderation unavailable" }, 501);
+    return unwrap(await backend.moderateComment(modBody.id, modBody.hidden), reply);
+  }
+
   if (!deps.originOk) return reply({ error: "Forbidden origin" }, 403);
   const body = await readJson(request);
   if (!body) return reply({ error: "That request was too large or unreadable." }, 400);
@@ -145,6 +182,11 @@ export async function handleSocial(request: Request, url: URL, deps: SocialRoute
   }
 
   if (!voter) return reply({ error: "Missing device id — reload and try again." }, 400);
+
+  if (deps.turnstileSecret && (path === "/api/social/comment" || path === "/api/social/report")) {
+    const ok = await verifyTurnstile(deps.turnstileSecret, body.turnstileToken, deps.ip);
+    if (!ok) return reply({ error: "Verification check failed — please try again." }, 403);
+  }
 
   if (path === "/api/social/vote") {
     const t = target();

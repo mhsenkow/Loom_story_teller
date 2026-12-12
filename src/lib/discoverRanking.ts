@@ -76,9 +76,9 @@ export function orderDiscoverStories(
         item.score -
         20 * count(item.keys[0]!) -
         9 * count(item.keys[1]!) -
-        5 * count(item.keys[2]!) -
+        3 * count(item.keys[2]!) -
         5 * count(item.keys[3]!) -
-        28 * count(item.keys[4]!) -
+        14 * count(item.keys[4]!) -
         (item.settings ? 3 * count(item.keys[5]!) : 0) -
         2 * Math.sqrt(lifetime.get(item.story.kind) ?? 0);
       if (score > bestScore) {
@@ -273,6 +273,26 @@ export function surfaceDiscoverPacks<T extends { stories: { kind: string }[] }>(
   return [...woven, ...intro, ...live.slice(openingLive.length), ...laterPacks];
 }
 
+/** A one-cell matrix or a one-slice pie is a weak opener. Slide it past the first screen. */
+export function demoteSparseOpening<T extends { stories: { chartKind: string; chart: { topN?: number | null } }[] }>(
+  groups: T[],
+): T[] {
+  if (groups.length <= 12) return groups;
+  const sparse = (group: T) => {
+    const lead = group.stories[0];
+    if (!lead) return false;
+    if (lead.chartKind === "corrMatrix") return true;
+    if (lead.chartKind === "pie" && lead.chart.topN === 1) return true;
+    return false;
+  };
+  const head = groups.slice(0, 12);
+  const late = head.filter(sparse);
+  if (!late.length) return groups;
+  const keep = head.filter((group) => !sparse(group));
+  const tail = groups.slice(12);
+  return [...keep, ...tail.slice(0, late.length), ...late, ...tail.slice(late.length)];
+}
+
 /** Feature quality, with space between picks and no repeated source or question. */
 export function discoverSpotlights(stories: DiscoverStory[]): Set<string> {
   const selected = new Set<string>(),
@@ -283,10 +303,11 @@ export function discoverSpotlights(stories: DiscoverStory[]): Set<string> {
     const family = discoverFamily(story.chartKind);
     if (i > 0 && (i % 8 > 2 || selected.size >= Math.ceil((i + 1) / 8)))
       continue;
+    const sharp = (story.insight?.strength ?? 0) >= 0.7;
     if (
       sources.has(story.kind) ||
       families.has(family) ||
-      (story.quality != null && story.quality < 72)
+      (story.quality != null && story.quality < 72 && !sharp)
     )
       continue;
     selected.add(story.id);

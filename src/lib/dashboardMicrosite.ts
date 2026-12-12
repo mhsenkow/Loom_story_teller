@@ -9,6 +9,16 @@ export interface MicrositeSlotInfo {
   viewType: string;
   snapshotDataUrl: string | null;
   sourceLabel?: string; // e.g. file name or "Query: ..."
+  /** Optional editorial takeaway sentence shown beneath the card. */
+  takeaway?: string;
+  /** Optional body text for note/KPI slots. */
+  noteBody?: string;
+  /** Column span in the living board grid (1–3). */
+  colSpan?: number;
+  /** Optional #chart= reopen hash for chart slots. */
+  chartOpenUrl?: string;
+  /** Optional HTML table for table/query slots. */
+  tableHtml?: string;
 }
 
 export interface MicrositeInput {
@@ -20,9 +30,29 @@ export interface MicrositeInput {
   ogImageDataUrl?: string | null;
   /** Optional caption / description for meta tags. */
   caption?: string | null;
+  /** When true (local HTML download), omit server-only OG placeholder tokens. */
+  offline?: boolean;
 }
 
 /** Human-readable export time with local time zone (for microsite footers). */
+export function buildMicrositeTableHtml(
+  columns: string[],
+  rows: (string | number | boolean | null)[][],
+  maxRows = 30,
+): string {
+  if (!columns.length) return "";
+  const head = columns.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
+  const body = rows
+    .slice(0, maxRows)
+    .map(
+      (r) =>
+        `<tr>${columns.map((_, i) => `<td>${escapeHtml(r[i] == null ? "" : String(r[i]))}</td>`).join("")}</tr>`,
+    )
+    .join("");
+  const more = rows.length > maxRows ? `<p class="dm-slot-source">Showing ${maxRows} of ${rows.length} rows</p>` : "";
+  return `<table class="dm-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${more}`;
+}
+
 export function formatMicrositeTimestamp(ms: number): string {
   try {
     return new Date(ms).toLocaleString("en-US", {
@@ -99,15 +129,17 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
     layoutTemplate = "auto",
     ogImageDataUrl,
     caption,
+    offline = false,
   } = input;
   const title = escapeHtml(dashboardName);
   const desc = escapeHtml(
     (caption || `${dashboardName} — data story exported from Loom`).slice(0, 280),
   );
   const LOOM = snapshotThemeTokens();
+  const useOg = Boolean(ogImageDataUrl && !offline);
   const ogImage =
     ogImageDataUrl?.startsWith("data:") ? LOOM_OG_IMG_TOKEN : escapeHtml(ogImageDataUrl ?? "");
-  const ogMeta = ogImageDataUrl
+  const ogMeta = useOg
     ? `
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${title}" />
@@ -149,18 +181,32 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
   const slotCards = slots
     .map((slot, i) => {
       const rowSpan2 = is1p2 && i === 0 ? " dm-slot-span-2" : "";
+      const colSpan =
+        slot.colSpan && slot.colSpan > 1
+          ? ` dm-slot-col-${Math.min(3, Math.max(1, Math.floor(slot.colSpan)))}`
+          : "";
       const streamHero = isStream && i === 0 ? " dm-stream-hero" : "";
       const content = slot.snapshotDataUrl
         ? `<img src="${escapeHtml(slot.snapshotDataUrl)}" alt="${escapeHtml(slot.label)}" class="dm-slot-img" />`
-        : `<div class="dm-slot-placeholder">${escapeHtml(slot.label)}</div>`;
+        : slot.tableHtml
+          ? `<div class="dm-slot-table-wrap">${slot.tableHtml}</div>`
+          : slot.noteBody
+            ? `<div class="dm-slot-note">${escapeHtml(slot.noteBody)}</div>`
+            : `<div class="dm-slot-placeholder">${escapeHtml(slot.label)}</div>`;
+      const takeawayLine = slot.takeaway
+        ? `<p class="dm-slot-takeaway">${escapeHtml(slot.takeaway)}</p>`
+        : "";
       const sourceLine = slot.sourceLabel
         ? `<p class="dm-slot-source">${escapeHtml(slot.sourceLabel)}</p>`
         : "";
+      const openLine = slot.chartOpenUrl
+        ? `<p class="dm-slot-source"><a href="${escapeHtml(slot.chartOpenUrl)}">Open in Loom</a></p>`
+        : "";
       return `
-    <div class="dm-card${rowSpan2}${streamHero}">
+    <div class="dm-card${rowSpan2}${colSpan}${streamHero}">
       <span class="dm-card-type">${escapeHtml(slot.viewType)}</span>
       <div class="dm-card-content">${content}</div>
-      <p class="dm-card-title">${escapeHtml(slot.label)}</p>${sourceLine}
+      <p class="dm-card-title">${escapeHtml(slot.label)}</p>${takeawayLine}${sourceLine}${openLine}
     </div>`;
     })
     .join("\n");
@@ -230,6 +276,8 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
     @media (min-width: 1024px) { .dm-cols-auto { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     @media (min-width: 1280px) { .dm-cols-auto { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     .dm-slot-span-2 { grid-row: span 2; }
+    .dm-slot-col-2 { grid-column: span 2; }
+    .dm-slot-col-3 { grid-column: span 3; }
     .dm-card {
       display: flex;
       flex-direction: column;
@@ -270,6 +318,31 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
     .dm-slot-placeholder {
       font-size: 0.65rem;
       color: ${LOOM.muted};
+    }
+    .dm-slot-note {
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: ${LOOM.text};
+      padding: 0.75rem;
+      white-space: pre-wrap;
+      text-align: left;
+      width: 100%;
+    }
+    .dm-slot-takeaway {
+      font-size: 0.72rem;
+      line-height: 1.35;
+      color: ${LOOM.text};
+      opacity: 0.88;
+      margin: 0.25rem 0 0;
+    }
+    .dm-slot-table-wrap { width: 100%; overflow: auto; padding: 0.35rem; }
+    .dm-table { width: 100%; border-collapse: collapse; font-size: 0.62rem; }
+    .dm-table th, .dm-table td { border: 1px solid ${LOOM.border}; padding: 0.2rem 0.35rem; text-align: left; }
+    .dm-table th { color: ${LOOM.muted}; font-weight: 600; }
+    @media print {
+      body { background: #ffffff !important; color: #111114 !important; }
+      .dm-header, .dm-card, .dm-footer { background: #ffffff !important; color: #111114 !important; border-color: #d4d4d8 !important; break-inside: avoid; page-break-inside: avoid; }
+      .dm-card-content { background: #f8fafc !important; }
     }
     .dm-card-title {
       font-size: 0.75rem;

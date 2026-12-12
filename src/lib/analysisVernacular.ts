@@ -8,6 +8,8 @@
 
 import type { ChartKind } from "./recommendations";
 import type { VisualPresetId } from "./lookSystem";
+import type { ChartTimeRange } from "./chartTime";
+import { parseVernacularTableFilter, parseVernacularTimeWindow } from "./cohortBridge";
 
 /** Extra search words per chart kind (merged into chartKindSearch). */
 export const CHART_KIND_VERNACULAR: Partial<Record<string, string>> = {
@@ -63,7 +65,7 @@ export type VernacularChartExtras = {
   yScale?: "log" | "symlog" | null;
   barStackMode?: "grouped" | "stacked" | "percent" | null;
   anomalyHighlight?: boolean | null;
-  yAggregate?: "sum" | "mean" | "count" | "min" | "max" | null;
+  yAggregate?: "sum" | "mean" | "median" | "count" | "min" | "max" | null;
   topN?: number | null;
   rollingWindow?: 7 | 30 | null;
   residualOverlay?: boolean | null;
@@ -92,6 +94,10 @@ export type VernacularHit = {
   extras?: VernacularChartExtras;
   /** Column names mentioned in the query (best-effort). */
   fields?: string[];
+  /** Apply Explorer column filters (where / filter vernacular). */
+  tableFilterPatch?: Record<string, string>;
+  /** Narrow the shared time window (since / last N days). */
+  timeWindow?: ChartTimeRange;
 };
 
 function normalize(s: string): string {
@@ -467,11 +473,29 @@ export function resolveAnalysisVernacular(
   if (!q) return [];
 
   const fields = extractMentionedColumns(raw, opts?.columns ?? []);
+  const dynamicExtras: VernacularChartExtras = {};
+  const topMatch = q.match(/\btop\s+(\d{1,2})\b/);
+  if (topMatch) {
+    const n = Number(topMatch[1]);
+    if (n >= 2 && n <= 50) dynamicExtras.topN = n;
+  }
+  if (/\bmedian\b/.test(q)) dynamicExtras.yAggregate = "median";
+  else if (/\b(average|avg|mean)\b/.test(q)) dynamicExtras.yAggregate = "mean";
+  if (/\b(index\s*100|indexed|rebased|normalize|normalized)\b/.test(q)) dynamicExtras.seriesNormalize = "index100";
+  else if (/\b(z[\s-]?score|standardized|std\s*dev)\b/.test(q)) dynamicExtras.seriesNormalize = "zscore";
+  if (/\b(30[\s-]?day|monthly rolling)\b/.test(q)) dynamicExtras.rollingWindow = 30;
+  else if (/\b(7[\s-]?day|weekly rolling|moving average)\b/.test(q)) dynamicExtras.rollingWindow = 7;
+
+  const hasDynamic = Object.keys(dynamicExtras).length > 0;
   const out: VernacularHit[] = [];
 
   for (const rule of INTENT_RULES) {
     if (!rule.test(q)) continue;
-    out.push({ ...rule.hit, fields: fields.length ? fields : undefined });
+    out.push({
+      ...rule.hit,
+      ...(hasDynamic ? { extras: { ...rule.hit.extras, ...dynamicExtras } } : {}),
+      fields: fields.length ? fields : undefined,
+    });
   }
 
   // “X vs Y” with two column names → scatter preference
@@ -490,6 +514,27 @@ export function resolveAnalysisVernacular(
       top.label = `${top.label} · ${fields[0]}`;
       top.fields = fields;
     }
+  }
+
+  const filterPatch = parseVernacularTableFilter(stripped, opts?.columns ?? []);
+  if (filterPatch && !out.some((h) => h.tableFilterPatch)) {
+    const col = Object.keys(filterPatch)[0]!;
+    out.push({
+      label: `Filter · ${col}`,
+      hint: `Table shows only matching rows`,
+      score: 47,
+      tableFilterPatch: filterPatch,
+      fields: [col],
+    });
+  }
+  const tw = parseVernacularTimeWindow(stripped);
+  if (tw && !out.some((h) => h.timeWindow)) {
+    out.push({
+      label: `Time window · ${tw}`,
+      hint: "Shared cohort time preset",
+      score: 46,
+      timeWindow: tw,
+    });
   }
 
   return out.sort((a, b) => b.score - a.score);

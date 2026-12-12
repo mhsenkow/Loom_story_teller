@@ -58,7 +58,7 @@ import {
   emptyVizPreferenceModel,
 } from "@/lib/vizPreferences";
 import { stagedHydrateWebFileCache } from "@/lib/webHydration";
-import { hydrateChartViewThumbnails, putChartViewThumbnail } from "@/lib/chartViewThumbnails";
+import { hydrateChartViewThumbnails } from "@/lib/chartViewThumbnails";
 import { isDesktop } from "@/lib/tauri";
 import { WEB_VAULT_PATH, isWebVaultPath } from "@/lib/webDataFolder";
 
@@ -459,11 +459,8 @@ export function HydrateStore() {
       return;
     }
     skipFirstPersist.current.chartViews = false;
-    for (const c of chartViews) {
-      if (c.snapshotImageDataUrl?.startsWith("data:")) {
-        void putChartViewThumbnail(c.id, c.snapshotImageDataUrl).catch(() => {});
-      }
-    }
+    // Thumbnails are written directly by pointerViewsSlice when captured/added;
+    // avoid re-encoding/writing all thumbnails back to IndexedDB on every hydrate.
     if (
       !setPersistedChartViews(
         chartViews.map((c) => ({

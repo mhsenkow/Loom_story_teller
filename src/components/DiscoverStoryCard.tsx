@@ -7,6 +7,7 @@
 import { memo, useMemo } from "react";
 import { ChartCard } from "./ChartCard";
 import { discoverSourceBrief, type DiscoverStory } from "@/lib/discoverStories";
+import { SOURCE_BY_KIND, type SourceKind } from "@/lib/sourceRegistry";
 import {
   discoverChartLabel,
   discoverChartSettings,
@@ -83,6 +84,12 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
     .filter(Boolean)
     .join("\n");
   const hasVariants = !!(variants && variants.length > 1 && groupId);
+  const measureUnit = story.chart.yField
+    ? SOURCE_BY_KIND[story.kind as SourceKind]?.units?.[story.chart.yField]
+    : undefined;
+  const otherWays = hasVariants && (featured || tier === "lead")
+    ? variants!.filter((variant) => variant.id !== story.id).slice(0, 2)
+    : [];
   const key = useMemo(() => socialKey(story.kind, story.chart), [story.kind, story.chart]);
   const socialMeta = useMemo(
     () => ({ title: story.hook, link: socialLinkFor(story.streamPath, story.fileName, story.chart) }),
@@ -117,6 +124,13 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
             {discoverChartLabel(story.chartKind)}
           </span>
           {featured && <span className="discover-story-spotlight">Worth a closer look</span>}
+          {story.chart.analysisPreset && (
+            <span className="discover-story-analysis-chip">
+              {story.chart.analysisPreset.forecast ? "Forecast" : ""}
+              {story.chart.analysisPreset.forecast && story.chart.analysisPreset.anomaly ? " · " : ""}
+              {story.chart.analysisPreset.anomaly ? "Anomaly" : ""}
+            </span>
+          )}
           {recentlyUpdated && (
             <span className="discover-story-updated" title="Updated data">
               <span className="sr-only">Updated data</span>
@@ -138,6 +152,11 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
           </p>
           <h3>{story.hook}</h3>
           <p className="discover-story-blurb">{story.blurb}</p>
+          {measureUnit && story.chart.yField && (
+            <p className="discover-story-unit">
+              {discoverFieldLabel(story.chart.yField)} · {measureUnit}
+            </p>
+          )}
           {story.insight && (
             <div className="discover-story-insight">
               <strong>{story.insight.label}</strong>
@@ -158,6 +177,30 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
           )}
         </div>
       </button>
+      {otherWays.length > 0 && (
+        <div className="discover-variant-strip" role="group" aria-label="Other ways to see this">
+          {otherWays.map((variant) => (
+            <button
+              key={variant.id}
+              type="button"
+              className="discover-variant-thumb"
+              disabled={disabled}
+              title={discoverChartLabel(variant.chartKind)}
+              aria-label={`Show ${discoverChartLabel(variant.chartKind)}`}
+              onClick={() => onChooseVariant?.(groupId!, variant.id)}
+            >
+              <ChartCard
+                rec={variant.chart}
+                data={variant.sample}
+                isActive={false}
+                onClick={() => onChooseVariant?.(groupId!, variant.id)}
+                previewOnly
+                micro
+              />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="discover-story-social">
         <VoteControl socialKey={key} meta={socialMeta} />
         {latest && (
@@ -208,8 +251,8 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
                 </option>
               ))}
             </select>
-            <span aria-hidden className="discover-story-views-count">
-              {variants!.length}↗
+            <span aria-hidden className="discover-story-views-count" title={`${variants!.length} ways to see this`}>
+              {variants!.length} ways↗
             </span>
           </label>
         )}

@@ -14,6 +14,13 @@ import { parseSourcePreferences } from "./sourcePreferences";
 import type { ColumnInfo, QueryResult } from "./store";
 import { webFileStorageAliases } from "./webFileIdentity";
 import { parseWebFilePersist } from "./webFileValidation";
+import {
+  estimateSampleBytes,
+  estimateSampleCells,
+  shouldEvictWebSample,
+  WEB_MEMORY_MAX_BYTES,
+  WEB_MEMORY_MAX_CELLS,
+} from "./webMemoryBudget";
 
 const DB_NAME = "loom-web-files";
 const DB_VERSION = 2;
@@ -124,7 +131,6 @@ function readStoredMetadata(key: string): unknown {
 
 async function evictOldestEntries(store: IDBObjectStore, keepPath: string): Promise<void> {
   const count = await idbReq(store.count());
-  if (count <= MAX_ENTRIES) return;
   const pinned = pinnedLibraryPaths(
     parseDataLibrary(readStoredMetadata(DATA_LIBRARY_KEY)),
     parseSourcePreferences(readStoredMetadata("loom-source-preferences")),
@@ -132,26 +138,55 @@ async function evictOldestEntries(store: IDBObjectStore, keepPath: string): Prom
   const aliases = new Set<string>();
   for (const path of pinned) for (const alias of webFileStorageAliases(path)) aliases.add(alias);
   for (const alias of aliases) pinned.add(alias);
-  const toDrop = count - MAX_ENTRIES;
+
+  // Entry-count LRU (legacy) plus memory-budget eviction for oversized inactive samples.
+  const overCount = count > MAX_ENTRIES ? count - MAX_ENTRIES : 0;
   const idx = store.index(INDEX_UPDATED);
   let dropped = 0;
+  let cells = 0;
+  let bytes = 0;
+  const oversized: { key: IDBValidKey; path: string; cells: number; bytes: number }[] = [];
   await new Promise<void>((resolve, reject) => {
     const cursorReq = idx.openCursor();
     cursorReq.onerror = () => reject(cursorReq.error ?? new Error("cursor failed"));
     cursorReq.onsuccess = () => {
       const cursor = cursorReq.result;
-      if (!cursor || dropped >= toDrop) {
+      if (!cursor) {
         resolve();
         return;
       }
       const row = cursor.value as WebFilePersist;
-      if (row.path !== keepPath && !pinned.has(row.path)) {
+      const sample = row.sample;
+      if (sample?.rows) {
+        const c = estimateSampleCells(sample);
+        const b = estimateSampleBytes(sample);
+        cells += c;
+        bytes += b;
+        if (
+          row.path !== keepPath &&
+          !pinned.has(row.path) &&
+          shouldEvictWebSample({ cells: c, bytes: b, activePath: keepPath, path: row.path })
+        ) {
+          oversized.push({ key: cursor.primaryKey, path: row.path, cells: c, bytes: b });
+        }
+      }
+      if (overCount > 0 && dropped < overCount && row.path !== keepPath && !pinned.has(row.path)) {
         cursor.delete();
         dropped += 1;
       }
       cursor.continue();
     };
   });
+  // Drop the largest inactive samples when the resident budget is exceeded.
+  if (cells > WEB_MEMORY_MAX_CELLS || bytes > WEB_MEMORY_MAX_BYTES) {
+    oversized.sort((a, b) => b.bytes - a.bytes || b.cells - a.cells);
+    for (const item of oversized) {
+      if (cells <= WEB_MEMORY_MAX_CELLS && bytes <= WEB_MEMORY_MAX_BYTES) break;
+      store.delete(item.key);
+      cells -= item.cells;
+      bytes -= item.bytes;
+    }
+  }
 }
 
 export async function putWebFileInspect(entry: WebFilePersist): Promise<void> {
@@ -205,22 +240,48 @@ export async function getWebFileInspect(path: string): Promise<WebFilePersist | 
   }
 }
 
-export async function loadAllWebFileInspects(): Promise<WebFilePersist[]> {
+async function forEachWebFilePersist(fn: (row: WebFilePersist) => void): Promise<void> {
   let db: IDBDatabase | null = null;
   try {
     db = await openDb();
     const tx = db.transaction(STORE, "readonly");
-    const all = (await idbReq(tx.objectStore(STORE).getAll())) as unknown[];
+    const store = tx.objectStore(STORE);
+    await new Promise<void>((resolve, reject) => {
+      const req = store.openCursor();
+      req.onerror = () => reject(req.error ?? new Error("cursor failed"));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+        const row = parseWebFilePersist(cursor.value);
+        if (row) fn(row);
+        cursor.continue();
+      };
+    });
     await waitTx(tx);
-    return (all ?? []).map(parseWebFilePersist).filter((r): r is WebFilePersist => r != null);
-  } catch {
-    return [];
   } finally {
     db?.close();
   }
 }
 
+export async function loadAllWebFileInspects(): Promise<WebFilePersist[]> {
+  const rows: WebFilePersist[] = [];
+  try {
+    await forEachWebFilePersist((row) => {
+      rows.push(row);
+    });
+  } catch {
+    return [];
+  }
+  return rows;
+}
+
+const stagedHydrationPayloads = new Map<string, { stats: ColumnInfo[]; sample: QueryResult }>();
+
 export async function clearAllWebFileInspects(): Promise<void> {
+  stagedHydrationPayloads.clear();
   let db: IDBDatabase | null = null;
   try {
     db = await openDb();
@@ -242,7 +303,10 @@ export async function deleteWebFileInspect(path: string): Promise<void> {
     const revision = nextRevision(Date.now());
     const paths = webFileStorageAliases(path);
     const tombstone = { deletedAt: Date.now(), revision };
-    for (const key of paths) deletedTombstones.set(key, tombstone);
+    for (const key of paths) {
+      deletedTombstones.set(key, tombstone);
+      stagedHydrationPayloads.delete(key);
+    }
     db = await openDb();
     const tx = db.transaction(STORE, "readwrite");
     const store = tx.objectStore(STORE);
@@ -262,6 +326,7 @@ export async function deleteWebFileInspect(path: string): Promise<void> {
 /** Test helper — reset in-memory tombstones/revision clock. */
 export function resetWebFileRaceStateForTests(): void {
   deletedTombstones.clear();
+  stagedHydrationPayloads.clear();
   revisionClock = 0;
 }
 
@@ -274,24 +339,35 @@ export type WebFileIndexEntry = {
   updatedAt: number;
 };
 
-/** Metadata only — no sample rows loaded into the returned structure. */
+/** Metadata only — populates a one-shot in-memory payload cache so follow-up
+ *  `loadWebFileInspectPayload` calls avoid opening 24 redundant IDB connections. */
 export async function loadWebFileIndex(): Promise<WebFileIndexEntry[]> {
-  const rows = await loadAllWebFileInspects();
-  return rows
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((r) => ({
-      path: r.path,
-      name: r.name,
-      extension: r.extension,
-      row_count: r.sample.total_rows ?? r.sample.rows.length,
-      size_bytes: r.sizeBytes,
-      updatedAt: r.updatedAt,
-    }));
+  const entries: WebFileIndexEntry[] = [];
+  try {
+    await forEachWebFilePersist((r) => {
+      entries.push({
+        path: r.path,
+        name: r.name,
+        extension: r.extension,
+        row_count: r.sample.total_rows ?? r.sample.rows.length,
+        size_bytes: r.sizeBytes,
+        updatedAt: r.updatedAt,
+      });
+    });
+  } catch {
+    return [];
+  }
+  return entries.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function loadWebFileInspectPayload(
   path: string,
 ): Promise<{ stats: ColumnInfo[]; sample: QueryResult } | null> {
+  const cached = stagedHydrationPayloads.get(path);
+  if (cached) {
+    stagedHydrationPayloads.delete(path);
+    return cached;
+  }
   const row = await getWebFileInspect(path);
   if (!row) return null;
   return { stats: row.stats, sample: row.sample };
@@ -302,19 +378,25 @@ export async function hydrateWebFileCache(): Promise<{
   cache: Record<string, { stats: ColumnInfo[]; sample: QueryResult }>;
   entries: Omit<WebFileIndexEntry, "updatedAt">[];
 }> {
-  const rows = await loadAllWebFileInspects();
   const cache: Record<string, { stats: ColumnInfo[]; sample: QueryResult }> = {};
-  const entries = rows
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((r) => {
+  const indexEntries: WebFileIndexEntry[] = [];
+  try {
+    await forEachWebFilePersist((r) => {
       cache[r.path] = { stats: r.stats, sample: r.sample };
-      return {
+      indexEntries.push({
         path: r.path,
         name: r.name,
         extension: r.extension,
         row_count: r.sample.total_rows ?? r.sample.rows.length,
         size_bytes: r.sizeBytes,
-      };
+        updatedAt: r.updatedAt,
+      });
     });
+  } catch {
+    return { cache: {}, entries: [] };
+  }
+  const entries = indexEntries
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map(({ updatedAt: _u, ...rest }) => rest);
   return { cache, entries };
 }

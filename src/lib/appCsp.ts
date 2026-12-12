@@ -9,8 +9,8 @@
 export const APP_CSP_REPORT_ONLY =
   "default-src 'self'; " +
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://static.cloudflareinsights.com; " +
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-  "font-src 'self' https://fonts.gstatic.com data:; " +
+  "style-src 'self' 'unsafe-inline'; " +
+  "font-src 'self' data:; " +
   "img-src 'self' data: blob: https:; " +
   "connect-src 'self' https://loom.ibm.io https://*.workers.dev wss://stream.wikimedia.org https://static.cloudflareinsights.com https://cloudflareinsights.com; " +
   "frame-ancestors 'self'; " +

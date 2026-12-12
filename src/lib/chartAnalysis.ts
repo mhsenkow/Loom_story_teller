@@ -72,6 +72,33 @@ export function outlierScores(values: number[], method: Exclude<ChartAnomalyMeth
   });
 }
 
+export function bivariateResidualScores(
+  xs: number[],
+  ys: number[],
+  method: Exclude<ChartAnomalyMethod, "trailing">,
+): number[] {
+  const n = xs.length;
+  if (n < 6 || ys.length !== n) return xs.map(() => 0);
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxx = 0, sxy = 0, syy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i]! - mx;
+    const dy = ys[i]! - my;
+    sxx += dx * dx;
+    sxy += dx * dy;
+    syy += dy * dy;
+  }
+  if (sxx <= 1e-12 || syy <= 1e-12) return xs.map(() => 0);
+  const r2 = (sxy * sxy) / (sxx * syy);
+  // Only apply bivariate residual scoring when X and Y are meaningfully correlated.
+  if (r2 < 0.25) return xs.map(() => 0);
+  const slope = sxy / sxx;
+  const intercept = my - slope * mx;
+  const residuals = ys.map((y, i) => y - (intercept + slope * xs[i]!));
+  return outlierScores(residuals, method);
+}
+
 export function chartAnalysisData(chart: ChartRecommendation, source: unknown[][], columns: string[], field?: string): ChartAnalysisData {
   const policy = chartDefinition(chart.kind).analysis;
   const base: ChartAnalysisData = { observations: [], fields: [], description: "", overlay: policy.overlay, reason: null };
@@ -177,10 +204,19 @@ export function analyzeChart(chart: ChartRecommendation, rows: unknown[][], colu
     } else {
       if (points.length < 4) continue;
       eligible++;
-      const scores = data.fields.map((_, d) => outlierScores(points.map(p => p.values[d]), config.method as Exclude<ChartAnomalyMethod, "trailing">));
+      const method = config.method as Exclude<ChartAnomalyMethod, "trailing">;
+      const scores = data.fields.map((_, d) => outlierScores(points.map(p => p.values[d]), method));
+      const bivariate =
+        data.fields.length === 2
+          ? bivariateResidualScores(points.map(p => p.values[0]), points.map(p => p.values[1]), method)
+          : null;
       points.forEach((p, i) => {
         let score = 0, dimension = data.fields[0];
         scores.forEach((values, d) => { if (values[i] > score) { score = values[i]; dimension = data.fields[d]; } });
+        if (bivariate && bivariate[i]! > score) {
+          score = bivariate[i]!;
+          dimension = `${data.fields[0]} vs ${data.fields[1]}`;
+        }
         if (score > config.threshold) report.flagged.push({ ...p, score, dimension });
       });
     }
@@ -208,7 +244,10 @@ export function chartForecast(rows: unknown[][], columns: string[], xField: stri
     const gaps = points.slice(1).map((p, i) => p.x - points[i].x), step = median(gaps);
     // Calendar months / quarters / years are regular even though their lengths in days differ.
     const calendar = time && calendarStepMonths(points) != null;
-    if (!calendar && gaps.some(g => Math.abs(g - step) > Math.max(step * 1e-6, 1e-9))) reason = "Intervals are irregular or missing. Aggregate to regular intervals before forecasting.";
+    // Allow minor jitter (e.g. DST 23h/25h days or ±5% timestamp drift) while
+    // still rejecting genuinely irregular intervals or missing periods.
+    const jitterTolerance = time ? Math.max(step * 0.05, 1e-9) : Math.max(step * 1e-6, 1e-9);
+    if (!calendar && gaps.some(g => Math.abs(g - step) > jitterTolerance)) reason = "Intervals are irregular or missing. Aggregate to regular intervals before forecasting.";
     else if (method === "seasonal" && points.length < season * 2) reason = "Repeat the cycle needs at least two complete cycles.";
   }
   const forecast = reason ? null : forecastCalendar(points, horizon, method, season);

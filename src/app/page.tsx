@@ -28,7 +28,9 @@ import { MonitorRunner } from "@/components/MonitorRunner";
 import { QuickWatchHost } from "@/components/monitor/QuickWatch";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toast } from "@/components/Toast";
-import { requestWhatsNew } from "@/lib/changelog";
+import { requestWhatsNew } from "@/lib/appEvents";
+import { sourceKindFromPath } from "@/lib/sourceRegistry";
+import { sourceStart } from "@/lib/tauri";
 import { SuiteMenu } from "@/components/SuiteMenu";
 import { Dialog } from "@/components/ui/Dialog";
 import { useMobileLiveEdit, useShellMode, MOBILE_LIVE_EDIT_SHEET } from "@/lib/useMediaQuery";
@@ -51,6 +53,9 @@ import {
 import { endShareReadyAspect } from "@/lib/shareReadySession";
 import { exitChartFocus, onFullscreenChange, toggleChartFocus } from "@/lib/chartFocus";
 import { SegThumb } from "@/components/SegThumb";
+import { useFocusTrap } from "@/lib/useFocusTrap";
+import { useShellInertWhileModals } from "@/lib/shellInert";
+import EmptyState from "@/components/EmptyState";
 
 const viewSkeleton = (
   <div className="loom-panel loom-shimmer flex-1 min-h-[12rem]" aria-hidden />
@@ -132,6 +137,9 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
     setViewMode,
     setPanelTab,
     setDashboardRefresh,
+    patchDashboard,
+    updateDashboardSlot,
+    setPromptDialog,
     previewCapture,
     setToast
   } = useLoomStore(
@@ -149,32 +157,42 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
       setViewMode: s.setViewMode,
       setPanelTab: s.setPanelTab,
       setDashboardRefresh: s.setDashboardRefresh,
+      patchDashboard: s.patchDashboard,
+      updateDashboardSlot: s.updateDashboardSlot,
+      setPromptDialog: s.setPromptDialog,
       previewCapture: s.previewCapture,
       setToast: s.setToast,
     })),
   );
   const active = dashboards.find((d) => d.id === activeDashboardId);
   const [focusedSlot, setFocusedSlot] = useState<DashboardSlot | null>(null);
+  const focusedSlotRef = useRef<HTMLDivElement>(null);
+  const focusedBackRef = useRef<HTMLButtonElement>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  useFocusTrap(focusedSlotRef, !!focusedSlot);
   const shellMode = useShellMode();
   const capturingThis =
     !!previewCapture && !!active && previewCapture.dashboardId === active.id;
 
-  const getSlotLabel = (viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => {
+  const getSlotLabel = (viewType: DashboardSlot["viewType"], viewId: string) => {
+    if (viewType === "kpi") return "KPI";
+    if (viewType === "note") return "Note";
     if (viewType === "table") return tableViews.find((x) => x.id === viewId)?.name ?? viewId;
     if (viewType === "chart") return chartViews.find((x) => x.id === viewId)?.name ?? viewId;
     if (viewType === "snapshot") return querySnapshots.find((x) => x.id === viewId)?.name ?? viewId;
     return queryViews.find((x) => x.id === viewId)?.name ?? viewId;
   };
 
-  const getSlotSource = (viewType: "table" | "chart" | "query" | "snapshot", viewId: string): string | null => {
+  const getSlotSource = (viewType: DashboardSlot["viewType"], viewId: string): string | null => {
+    if (viewType === "kpi" || viewType === "note") return null;
     if (viewType === "chart") return chartViews.find((x) => x.id === viewId)?.fileName ?? null;
     if (viewType === "table") return tableViews.find((x) => x.id === viewId)?.name ?? null;
     if (viewType === "query") return queryViews.find((x) => x.id === viewId)?.name ?? null;
     return querySnapshots.find((x) => x.id === viewId)?.name ?? null;
   };
 
-  const handleApply = (viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => {
+  const handleApply = (viewType: DashboardSlot["viewType"], viewId: string) => {
+    if (viewType === "kpi" || viewType === "note") return;
     if (viewType === "table") applyTableView(viewId);
     else if (viewType === "chart") applyChartView(viewId);
     else if (viewType === "query") applyQueryView(viewId);
@@ -185,7 +203,73 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
     onCollapse();
   };
 
+  const runLiveDashboardRefresh = useCallback(async () => {
+    if (!active) return;
+    const { refreshDashboardQuerySlots } = await import("@/lib/dashboardRefresh");
+    const queryRan = await refreshDashboardQuerySlots(active, queryViews);
+    const kinds = new Set<ReturnType<typeof sourceKindFromPath>>();
+    const activePath = useLoomStore.getState().selectedFile?.path;
+    const activeKind = sourceKindFromPath(activePath);
+    if (activeKind) kinds.add(activeKind);
+    for (const slot of active.slots) {
+      if (slot.viewType !== "chart") continue;
+      const cv = chartViews.find((x) => x.id === slot.viewId);
+      const k = sourceKindFromPath(cv?.filePath);
+      if (k) kinds.add(k);
+    }
+    const liveKinds = [...kinds].filter((k): k is NonNullable<typeof k> => k != null);
+    if (liveKinds.length > 0) {
+      await Promise.allSettled(liveKinds.map((k) => sourceStart(k)));
+    }
+    const now = Date.now();
+    setDashboardRefresh(active.id, null, now);
+    if (liveKinds.length > 0 && !useLoomStore.getState().previewCapture) {
+      await captureStoryDashboardPreviews(active.id);
+      for (const slot of active.slots) {
+        if (slot.viewType === "chart") useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { refreshedAt: now });
+      }
+    }
+    if (queryRan > 0) useLoomStore.getState().setToast(`Re-ran ${queryRan} query slot${queryRan === 1 ? "" : "s"}`);
+  }, [active, chartViews, queryViews, setDashboardRefresh]);
+
+  useEffect(() => {
+    if (!active?.refreshInterval || active.refreshInterval === "manual") return;
+    const msMap: Record<string, number> = {
+      "1m": 60_000,
+      "5m": 300_000,
+      "15m": 900_000,
+      "1h": 3_600_000,
+      "1d": 86_400_000,
+    };
+    const ms = msMap[active.refreshInterval];
+    if (!ms) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void runLiveDashboardRefresh();
+    }, ms);
+    return () => window.clearInterval(id);
+  }, [active?.id, active?.refreshInterval, runLiveDashboardRefresh]);
+
+  const editSlotField = (
+    slot: DashboardSlot,
+    field: "takeaway" | "noteBody" | "kpiValue" | "kpiLabel",
+    title: string,
+    current: string,
+  ) => {
+    if (!active) return;
+    setPromptDialog({
+      title,
+      defaultValue: current,
+      onConfirm: (value) => {
+        updateDashboardSlot(active.id, slot.id, { [field]: (value ?? "").trim() });
+        setToast("Updated");
+      },
+    });
+  };
+
   const openLiveView = (slot: DashboardSlot) => {
+    if (active?.cohortTimeWindow && active.cohortTimeWindow !== "all" && active.cohortTimeField) {
+      useLoomStore.getState().setViewTimeWindow(active.cohortTimeField, active.cohortTimeWindow);
+    }
     handleApply(slot.viewType, slot.viewId);
     setFocusedSlot(null);
     setToast(
@@ -201,14 +285,19 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
 
   useEffect(() => {
     if (!focusedSlot) return;
+    const t = window.requestAnimationFrame(() => focusedBackRef.current?.focus());
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         handleBackFromFocus();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.cancelAnimationFrame(t);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [focusedSlot, handleBackFromFocus]);
 
   if (!active) {
@@ -255,9 +344,12 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
           </select>
           <button
             type="button"
-            onClick={() => setDashboardRefresh(active.id, null, Date.now())}
+            onClick={() => {
+              setToast("Refreshing live dashboard feeds…");
+              void runLiveDashboardRefresh().then(() => setToast("Dashboard refreshed"));
+            }}
             className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
-            title="Mark as refreshed now"
+            title="Re-poll live feeds and refresh dashboard timestamp"
           >
             Refresh
           </button>
@@ -279,24 +371,40 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onCollapse}
-          className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
-          title="Hide board and return to editing slots"
-          aria-pressed={false}
-        >
-          Hide board
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!active) return;
+              const st = useLoomStore.getState();
+              patchDashboard(active.id, {
+                cohortTimeField: st.viewTimeField,
+                cohortTimeWindow: st.viewTimeWindow,
+              });
+              setToast("Board cohort saved from current view");
+            }}
+            className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
+            title="Remember the current time window for every slot"
+          >
+            Save cohort
+          </button>
+          <button
+            type="button"
+            onClick={onCollapse}
+            className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
+            title="Hide board and return to editing slots"
+            aria-pressed={false}
+          >
+            Hide board
+          </button>
       </div>
       <div className="flex-1 overflow-y-auto p-4">
         {active.slots.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <p className="text-sm text-loom-muted">No views in this dashboard</p>
-            <p className="text-2xs text-loom-muted mt-1">Add table, chart, query, or snapshot views from the Dashboards tab.</p>
-          </div>
+          <EmptyState title="No views in this dashboard">
+            Add a table, chart, query, snapshot, KPI, or note from the Dashboards tab. KPI and Note slots show on the living board and in carousel exports.
+          </EmptyState>
         ) : (
           <div
+            inert={focusedSlot ? true : undefined}
             className={layout === "1+2" ? "grid gap-3" : `grid ${gridClass} gap-3`}
             style={gridStyle}
           >
@@ -312,30 +420,107 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
               return (
                 <div
                   key={slot.id}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", slot.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const fromId = e.dataTransfer.getData("text/plain");
+                    if (!fromId || fromId === slot.id) return;
+                    const slots = [...active.slots];
+                    const from = slots.findIndex((s) => s.id === fromId);
+                    const to = idx;
+                    if (from < 0 || from === to) return;
+                    const [moved] = slots.splice(from, 1);
+                    slots.splice(to, 0, moved!);
+                    useLoomStore.getState().setDashboardSlots(active.id, slots);
+                  }}
                   className={`loom-card p-3 text-left border border-loom-border rounded-lg flex flex-col min-h-[140px] aspect-[4/3] hover:border-loom-accent/50 transition-colors`}
-                  style={is1p2First ? { gridRow: "span 2" } : isStreamHero ? { gridColumn: "span 2", gridRow: "span 1" } : undefined}
+                  style={
+                    slot.colSpan && slot.colSpan > 1 && allowHeroSpans
+                      ? { gridColumn: `span ${slot.colSpan}` }
+                      : is1p2First
+                        ? { gridRow: "span 2" }
+                        : isStreamHero
+                          ? { gridColumn: "span 2", gridRow: "span 1" }
+                          : undefined
+                  }
                 >
-                  <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider shrink-0">{slot.viewType}</span>
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider flex items-center gap-1.5">
+                      {slot.viewType}
+                      {slot.refreshedAt != null && (
+                        <span className="normal-case font-mono text-[10px] text-loom-accent" title={new Date(slot.refreshedAt).toLocaleString()}>
+                          fresh {new Date(slot.refreshedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      )}
+                    </span>
+                    {allowHeroSpans && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextSpan = ((slot.colSpan ?? 1) % 3 + 1) as 1 | 2 | 3;
+                          useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { colSpan: nextSpan });
+                        }}
+                        className="text-[10px] font-mono text-loom-muted hover:text-loom-text px-1 rounded border border-transparent hover:border-loom-border"
+                        title="Cycle card width (1× / 2× / 3×)"
+                      >
+                        {slot.colSpan ?? 1}×
+                      </button>
+                    )}
+                  </div>
+                  {slot.viewType === "note" ? (
+                    <button
+                      type="button"
+                      className="mt-1 flex-1 min-h-0 overflow-auto text-xs text-loom-text/90 whitespace-pre-wrap p-2 rounded bg-loom-bg/40 text-left hover:ring-1 hover:ring-loom-accent/35 w-full"
+                      onClick={() => editSlotField(slot, "noteBody", "Edit note", slot.noteBody ?? "")}
+                      title="Click to edit"
+                    >
+                      {slot.noteBody || "Empty note — click to edit"}
+                    </button>
+                  ) : slot.viewType === "kpi" ? (
+                    <button
+                      type="button"
+                      className="mt-1 flex-1 min-h-0 flex flex-col items-center justify-center rounded bg-loom-bg/40 p-2 text-center hover:ring-1 hover:ring-loom-accent/35 w-full"
+                      onClick={() => editSlotField(slot, "kpiValue", "Edit KPI value", slot.kpiValue ?? "")}
+                      title="Click to edit value (label in Dashboards tab)"
+                    >
+                      <span className="text-2xl font-mono font-semibold text-loom-text tabular-nums">{slot.kpiValue ?? "—"}</span>
+                      {slot.kpiLabel && <span className="text-2xs text-loom-muted mt-1">{slot.kpiLabel}</span>}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openLiveView(slot)}
+                      title="Open live view"
+                      className="mt-1 flex-1 min-h-0 w-full rounded overflow-hidden bg-loom-bg/50 flex items-center justify-center hover:ring-1 hover:ring-loom-accent/40 transition-shadow"
+                    >
+                      {snapshotUrl ? (
+                        <img src={snapshotUrl} alt={getSlotLabel(slot.viewType, slot.viewId)} className="w-full h-full object-contain pointer-events-none" />
+                      ) : busy ? (
+                        <div className="flex flex-col items-center gap-2 px-3">
+                          <span className="inline-block w-5 h-5 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin" aria-hidden />
+                          <span className="text-2xs text-loom-muted">Loading preview…</span>
+                        </div>
+                      ) : (
+                        <span className="text-2xs text-loom-muted px-2 text-center">Open to view</span>
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => openLiveView(slot)}
-                    title="Open live view"
-                    className="mt-1 flex-1 min-h-0 w-full rounded overflow-hidden bg-loom-bg/50 flex items-center justify-center hover:ring-1 hover:ring-loom-accent/40 transition-shadow"
+                    className="text-xs font-medium text-loom-text truncate shrink-0 mt-1.5 text-left hover:text-loom-accent w-full"
+                    title={slot.takeaway ? slot.takeaway : "Add takeaway"}
+                    onClick={() => editSlotField(slot, "takeaway", "Edit takeaway", slot.takeaway ?? label)}
                   >
-                    {snapshotUrl ? (
-                      <img src={snapshotUrl} alt={getSlotLabel(slot.viewType, slot.viewId)} className="w-full h-full object-contain pointer-events-none" />
-                    ) : busy ? (
-                      <div className="flex flex-col items-center gap-2 px-3">
-                        <span className="inline-block w-5 h-5 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin" aria-hidden />
-                        <span className="text-2xs text-loom-muted">Loading preview…</span>
-                      </div>
-                    ) : (
-                      <span className="text-2xs text-loom-muted px-2 text-center">Open to view</span>
-                    )}
+                    {slot.takeaway?.trim() ? slot.takeaway : label}
                   </button>
-                  <p className="text-xs font-medium text-loom-text truncate shrink-0 mt-1.5" title={label}>
-                    {label}
-                  </p>
+                  {slot.takeaway && (
+                    <p className="text-2xs text-loom-muted line-clamp-2 shrink-0 mt-0.5">{slot.takeaway}</p>
+                  )}
                   <div className="flex items-center justify-between gap-1.5 mt-1 shrink-0 flex-wrap">
                     <button
                       type="button"
@@ -385,16 +570,19 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
         {/* Focused slot modal: chart/content without editing UI, with Back to dashboard */}
         {focusedSlot && (
           <div
+            ref={focusedSlotRef}
             className="fixed inset-0 z-50 flex flex-col bg-loom-bg"
             role="dialog"
             aria-modal="true"
             aria-label="Focused view"
+            tabIndex={-1}
           >
             <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-[calc(0.5rem+var(--safe-top))] border-b border-loom-border bg-loom-surface/80 shrink-0">
               <button
+                ref={focusedBackRef}
                 type="button"
                 onClick={handleBackFromFocus}
-                className="text-xs px-3 py-1.5 max-md:min-h-9 rounded border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
+                className="text-xs px-3 py-1.5 max-md:min-h-11 rounded border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
               >
                 ← Back to dashboard
               </button>
@@ -404,7 +592,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
               <button
                 type="button"
                 onClick={() => openLiveView(focusedSlot)}
-                className="text-xs px-3 py-1.5 max-md:min-h-9 rounded border border-loom-accent bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 font-medium shrink-0"
+                className="text-xs px-3 py-1.5 max-md:min-h-11 rounded border border-loom-accent bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 font-medium shrink-0"
               >
                 Open live
               </button>
@@ -595,6 +783,7 @@ function HomeContent({
   const feedbackFileRef = useRef<HTMLInputElement>(null);
   const setPanelTab = useLoomStore((s) => s.setPanelTab);
   const setToast = useLoomStore((s) => s.setToast);
+  useShellInertWhileModals();
 
   // Phone / tablet / desktop chrome — restore docks after Split View / Stage Manager
   const shellMode = useShellMode();
@@ -813,6 +1002,14 @@ function HomeContent({
       >
         Skip to main content
       </a>
+      {dataSourcesExpanded && (
+        <a
+          href="#data-library"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-[300] focus:left-4 focus:top-[calc(var(--safe-top)+3rem)] focus:px-3 focus:py-2 focus:rounded-md focus:bg-loom-surface focus:border focus:border-loom-border focus:text-sm focus:text-loom-text"
+        >
+          Skip to data library
+        </a>
+      )}
       <h1 className="sr-only">Loom — data storytelling</h1>
       <Dialog
         open={shortcutsOpen}
@@ -945,7 +1142,7 @@ function HomeContent({
             )}
       </Dialog>
       {/* Top Bar spans full width. The track collapses in chart focus so the chart can grow. */}
-      <div className="loom-shell-top">
+      <div className="loom-shell-top" data-loom-shell-inertible>
         <div className="loom-shell-top-inner">
           {!socialExportReady && <TopBar onOpenShortcuts={() => setShortcutsOpen(true)} />}
         </div>
@@ -955,7 +1152,10 @@ function HomeContent({
       <div className="flex flex-1 min-h-0 flex-col">
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {/* Expanded sources: the wrapper must grow too, or the flex-1 sidebar inside collapses to 0. */}
-          <div className={`loom-shell-side ${dataSourcesExpanded && !socialExportReady ? "flex-1" : ""}`}>
+          <div
+            className={`loom-shell-side ${dataSourcesExpanded && !socialExportReady ? "flex-1" : ""}`}
+            data-loom-shell-inertible
+          >
             <div className="loom-shell-side-inner">
               {!socialExportReady && <Sidebar />}
             </div>
@@ -1023,7 +1223,7 @@ function HomeContent({
           </main>
 
           {/* Monitor has its own panels; the dataset detail panel would only cover it (phones). */}
-          <div className="loom-shell-panel">
+          <div className="loom-shell-panel" data-loom-shell-inertible>
             <div className="loom-shell-panel-inner">
               {!socialExportReady && !dataSourcesExpanded && viewMode !== "monitor" && <DetailPanel />}
             </div>
@@ -1032,7 +1232,7 @@ function HomeContent({
 
         {/* Preview as footer — suite waffle docks just above it (rides expand/collapse) */}
         {!socialExportReady && (
-          <div className="loom-shell-foot relative shrink-0">
+          <div className="loom-shell-foot relative shrink-0" data-loom-shell-inertible>
             <div className="loom-shell-foot-inner relative">
               <SuiteMenu />
               {!dataSourcesExpanded && <PreviewFooter />}

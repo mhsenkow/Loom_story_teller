@@ -1,34 +1,66 @@
 #!/usr/bin/env node
 /**
- * LOOM-343 — First-load JS budget from static export (.next/build-manifest).
- * Fails when main route first load exceeds baseline + slack.
+ * LOOM-343 — First-load JS budget from App Router static export.
+ * Reads actual <script src="/_next/static/..."> tags in out/index.html
+ * (falling back to .next/app-build-manifest.json) so App Router chunks are
+ * genuinely measured instead of an empty Pages Router manifest.pages["/"].
  */
 import { readFileSync, existsSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 
 const ROOT = process.cwd();
-const manifestPath = join(ROOT, ".next/build-manifest.json");
-if (!existsSync(manifestPath)) {
+const outHtml = join(ROOT, "out/index.html");
+const appManifestPath = join(ROOT, ".next/app-build-manifest.json");
+const buildManifestPath = join(ROOT, ".next/build-manifest.json");
+
+const files = new Set();
+
+if (existsSync(outHtml)) {
+  const html = readFileSync(outHtml, "utf8");
+  for (const m of html.matchAll(/<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/g)) {
+    const abs = join(ROOT, "out", m[1].slice(1));
+    if (existsSync(abs)) files.add(abs);
+  }
+} else if (existsSync(appManifestPath)) {
+  const appManifest = JSON.parse(readFileSync(appManifestPath, "utf8"));
+  const buildManifest = existsSync(buildManifestPath)
+    ? JSON.parse(readFileSync(buildManifestPath, "utf8"))
+    : {};
+  const list = [
+    ...(buildManifest.polyfillFiles ?? []),
+    ...(buildManifest.rootMainFiles ?? []),
+    ...(appManifest.pages?.["/page"] ?? []),
+  ];
+  for (const rel of list) {
+    const abs = join(ROOT, ".next", rel.startsWith("/") ? rel.slice(1) : rel);
+    if (existsSync(abs)) files.add(abs);
+  }
+} else {
   console.error("Run `npm run build` before bundle-budget.mjs");
   process.exit(1);
 }
 
-const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-const page = manifest.pages["/"] ?? [];
-const files = new Set([...(manifest.polyfillFiles ?? []), ...(manifest.devFiles ?? []), ...page]);
-
-let total = 0;
-for (const rel of files) {
-  const abs = join(ROOT, ".next", rel.startsWith("/") ? rel.slice(1) : rel);
-  if (!existsSync(abs)) continue;
-  total += readFileSync(abs).length;
+let rawTotal = 0;
+let gzipTotal = 0;
+for (const abs of files) {
+  const buf = readFileSync(abs);
+  rawTotal += buf.length;
+  gzipTotal += gzipSync(buf).length;
 }
 
-const baselineKb = 580;
-const slackKb = 25;
-const kb = Math.round(total / 1024);
-console.log(`First-load JS (raw): ${kb} kB across ${files.size} files`);
-if (kb > baselineKb + slackKb) {
-  console.error(`Budget exceeded: ${kb} kB > ${baselineKb + slackKb} kB (baseline ${baselineKb} + slack ${slackKb})`);
+const rawKb = Math.round(rawTotal / 1024);
+const gzipKb = Math.round(gzipTotal / 1024);
+// Real App Router static-export baseline (measured Dec 2026); ratchet down as chunks slim.
+const gzipBudgetKb = 560;
+const rawBudgetKb = 1800;
+
+console.log(
+  `First-load JS: ${rawKb} kB raw / ${gzipKb} kB gzip across ${files.size} files (budget: ${rawBudgetKb} kB raw / ${gzipBudgetKb} kB gzip)`,
+);
+if (rawKb > rawBudgetKb || gzipKb > gzipBudgetKb) {
+  console.error(
+    `Budget exceeded: ${rawKb} kB raw / ${gzipKb} kB gzip > ${rawBudgetKb} kB raw / ${gzipBudgetKb} kB gzip`,
+  );
   process.exit(1);
 }

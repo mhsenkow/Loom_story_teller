@@ -34,6 +34,16 @@ export function buildCategoricalLegendEntries(
   return [...seen.entries()].map(([label, i]) => ({ label, color: colors[i % colors.length]! }));
 }
 
+export type ChartLegendSwatch = { label: string; x: number; y: number; w: number; h: number };
+
+export function pickLegendSwatch(x: number, y: number, swatches: ChartLegendSwatch[] | undefined): string | null {
+  if (!swatches?.length) return null;
+  for (const s of swatches) {
+    if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return s.label;
+  }
+  return null;
+}
+
 export function drawLegend(
   ctx: CanvasRenderingContext2D,
   entries: ChartLegendEntry[],
@@ -52,7 +62,7 @@ export function drawLegend(
   /** Normalized 0–1 placement when `position` is `custom` (share / drag). */
   offsets?: { x?: number; y?: number; width?: number; height?: number } | null,
   axisFontSize?: number,
-): ChartChromeLayout["legend"] {
+): (ChartChromeLayout["legend"] & { swatches: ChartLegendSwatch[] }) | null {
   if (position === "none" || entries.length === 0) return null;
   const type = chartTypeRamp(axisFontSize);
   const lineH = type.legend + 8;
@@ -145,7 +155,9 @@ export function drawLegend(
     ey += lineH;
   }
   ctx.font = font;
+  const swatches: ChartLegendSwatch[] = [];
   for (const e of shown) {
+    swatches.push({ label: e.label, x: lx + 8, y: ey - lineH / 2 + 1, w: legendW - 16, h: lineH - 2 });
     if (e.glyph) {
       ctx.font = `${Math.max(11, type.legend + 2)}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
       ctx.textAlign = "center";
@@ -177,7 +189,7 @@ export function drawLegend(
     ctx.fillStyle = themeText;
     ctx.fillText(`+${extra} more`, lx + 10 + sw + 6, ey);
   }
-  const rect = { x: lx, y: ly, w: legendW, h: legendH };
+  const rect = { x: lx, y: ly, w: legendW, h: legendH, swatches };
   ctx.restore();
   return rect;
 }

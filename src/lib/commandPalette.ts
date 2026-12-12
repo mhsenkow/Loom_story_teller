@@ -16,6 +16,7 @@ import {
   type VernacularChartExtras,
 } from "./analysisVernacular";
 import type { VisualPresetId } from "./lookSystem";
+import type { ChartTimeRange } from "./chartTime";
 
 export type CommandPaletteActionId =
   | "view:explorer"
@@ -39,6 +40,8 @@ export type CommandPaletteActionId =
   | "action:reset-view"
   | "action:explain-column"
   | "action:lock-color"
+  | "action:apply-filter"
+  | "action:apply-time"
   | "panel:stats"
   | "panel:export"
   | "panel:chart"
@@ -81,6 +84,8 @@ export type CommandPaletteMatch = CommandPaletteItem & {
   fields?: string[];
   /** Look preset id when id is look:…. */
   lookId?: VisualPresetId;
+  tableFilterPatch?: Record<string, string>;
+  timeWindow?: ChartTimeRange;
 };
 
 const STATIC_ITEMS: CommandPaletteItem[] = [
@@ -376,6 +381,25 @@ function phraseMatches(raw: string, columns?: string[]): CommandPaletteMatch[] {
         hint: v.hint,
         keywords: [],
         score: v.score,
+      });
+    } else if (v.tableFilterPatch) {
+      out.push({
+        id: "action:apply-filter",
+        label: v.label,
+        hint: v.hint,
+        keywords: [],
+        score: v.score,
+        fields: v.fields,
+        tableFilterPatch: v.tableFilterPatch,
+      });
+    } else if (v.timeWindow) {
+      out.push({
+        id: "action:apply-time",
+        label: v.label,
+        hint: v.hint,
+        keywords: [],
+        score: v.score,
+        timeWindow: v.timeWindow,
       });
     }
   }

@@ -1,27 +1,17 @@
 // Data cube build, pivot table, axis swaps, and depth keyboard (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useCallback, useEffect, useMemo } from "react";
 import type { CubeAxisSlot } from "@/components/DataCubePivot";
 import { buildDataCube, buildPivotTable, cubeCellCenter, cubeCellKey, type DataCube } from "@/lib/dataCube";
-import { createChartRec } from "@/lib/recommendations";
+import { createChartRec, type ChartRecommendation } from "@/lib/recommendations";
+import type { ColumnInfo } from "@/lib/store";
 
 export type UseDataCubeStageArgs = {
-  activeChart: {
-    kind: string;
-    xField?: string;
-    yField?: string;
-    zField?: string;
-    sizeField?: string | null;
-    yAggregate?: string | null;
-    channelInvert?: { size?: boolean };
-    tooltipFields?: string[];
-    tooltipKeyField?: string | null;
-  } | null;
+  activeChart: ChartRecommendation | null;
   chartSampleRows: { rows: unknown[][]; columns: string[] } | null | undefined;
   sampleRows: { columns: string[] } | null | undefined;
-  columnStats: { name: string }[];
+  columnStats: ColumnInfo[];
   selectedFile: { name?: string } | null;
-  setActiveChart: (rec: unknown) => void;
+  setActiveChart: (rec: ChartRecommendation | null) => void;
   cubeSlice: number | null;
   setCubeSlice: React.Dispatch<React.SetStateAction<number | null>>;
   cubeTableOpen: boolean;
@@ -51,11 +41,11 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
   const dataCube = useMemo(() => {
     if (activeChart?.kind !== "dataCube" || !chartSampleRows?.rows?.length) return null;
     return buildDataCube(chartSampleRows.rows, chartSampleRows.columns, {
-      xField: activeChart.xField,
-      yField: activeChart.yField,
+      xField: activeChart.xField ?? "",
+      yField: activeChart.yField ?? null,
       zField: activeChart.zField,
       valueField: activeChart.sizeField,
-      aggregate: activeChart.yAggregate,
+      aggregate: activeChart.yAggregate ?? null,
       invertSize: !!activeChart.channelInvert?.size,
     });
   }, [
@@ -75,11 +65,11 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
       chartSampleRows.rows,
       chartSampleRows.columns,
       {
-        xField: activeChart.xField,
-        yField: activeChart.yField,
+        xField: activeChart.xField ?? "",
+        yField: activeChart.yField ?? null,
         zField: activeChart.zField,
         valueField: activeChart.sizeField,
-        aggregate: activeChart.yAggregate,
+        aggregate: activeChart.yAggregate ?? null,
       },
       cubeSlice,
     );

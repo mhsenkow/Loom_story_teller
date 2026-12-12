@@ -212,6 +212,17 @@ const renderers: [string, Draw][] = [
 ];
 
 describe("extracted canvas renderers", () => {
+  it("draws ink for a mini line that carries a forecast", () => {
+    const { ctx, calls } = fakeCtx();
+    renderFullLine(ctx, rows, 4, 1, -1, 208, 140, 12, {
+      ...opts(),
+      mini: true,
+      analysis: { scope: "thumb", forecast: { enabled: true, horizon: 3, method: "line" } },
+    });
+    expect(calls.paint).toBeGreaterThan(0);
+    expect(calls.strokes.length).toBeGreaterThan(0);
+  });
+
   it.each(renderers)("%s supports a single custom color", (_name, render) => {
     const { ctx, calls } = fakeCtx();
     const o = { ...opts(), colors: ["#123456"], continuousStops: ["#123456"] };

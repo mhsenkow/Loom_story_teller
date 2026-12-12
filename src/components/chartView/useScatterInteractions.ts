@@ -29,11 +29,9 @@ export type UseScatterInteractionsArgs = {
   setScatterTooltip: React.Dispatch<React.SetStateAction<ScatterTooltipState>>;
   setHoveredRowIndex: (idx: number | null) => void;
   setHoverMark: React.Dispatch<React.SetStateAction<HitTarget | null>>;
-  setCrosshairPos: React.Dispatch<
-    React.SetStateAction<{ dataX: number; dataY: number; screenX: number; screenY: number } | null>
-  >;
-  setRulerPins: React.Dispatch<React.SetStateAction<{ x: number; y: number }[]>>;
-  setLassoPoints: React.Dispatch<React.SetStateAction<{ x: number; y: number }[]>>;
+  setCrosshairPos: (pos: { dataX: number; dataY: number; screenX: number; screenY: number } | null) => void;
+  setRulerPins: (pins: { x: number; y: number }[]) => void;
+  setLassoPoints: (points: { x: number; y: number }[]) => void;
   setBrushRect: React.Dispatch<React.SetStateAction<{ x1: number; y1: number; x2: number; y2: number } | null>>;
   setScatterView: React.Dispatch<React.SetStateAction<{ scale: number; panX: number; panY: number }>>;
   setToast: (msg: string) => void;

@@ -222,7 +222,20 @@ export function renderFullRadar(
     const ly = cy + Math.sin(angle) * labelR;
     ctx.textAlign = Math.abs(Math.cos(angle)) < 0.1 ? "center" : Math.cos(angle) > 0 ? "left" : "right";
     ctx.textBaseline = Math.abs(Math.sin(angle)) < 0.1 ? "middle" : Math.sin(angle) > 0 ? "top" : "bottom";
+    ctx.fillStyle = opts?.themeText ?? opts?.axisLabelColor ?? "#8b8b98";
+    ctx.font = labelFont;
     ctx.fillText(fitTextEllipsis(ctx, axes[i]!.name, labelRoom), lx, ly);
+    // Honest scale cue: compact [min–max] range under each radar axis label.
+    if (!opts?.mini && radius >= 56) {
+      const [mn, mx] = compare
+        ? [Math.min(...groupAvgs.map((g) => g[i]!)), Math.max(...groupAvgs.map((g) => g[i]!))]
+        : ranges[i]!;
+      const rangeText = `${formatDataValue(mn)}–${formatDataValue(mx)}`;
+      ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+      ctx.font = axisFont(opts, Math.max(9, (opts?.axisFontSize ?? 10) - 1));
+      const yOff = Math.sin(angle) >= 0 ? 11 : -11;
+      ctx.fillText(fitTextEllipsis(ctx, rangeText, labelRoom), lx, ly + yOff);
+    }
   }
   ctx.restore();
 

@@ -62,6 +62,11 @@ function agg(vals: number[], how: YAggregateOption): number {
   switch (how) {
     case "mean":
       return vals.reduce((a, b) => a + b, 0) / vals.length;
+    case "median": {
+      const sorted = [...vals].sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+    }
     case "min":
       return Math.min(...vals);
     case "max":
@@ -73,7 +78,7 @@ function agg(vals: number[], how: YAggregateOption): number {
   }
 }
 
-const AGG_WORD: Record<YAggregateOption, string> = { sum: "Sum", mean: "Avg", count: "Count", min: "Min", max: "Max" };
+const AGG_WORD: Record<YAggregateOption, string> = { sum: "Sum", mean: "Avg", median: "Median", count: "Count", min: "Min", max: "Max" };
 
 /** Theme-derived basemap colors that separate from the background in light and dark themes. */
 type MapInk = ChartInk & { land: string; landEdge: string; graticule: string; ocean: string; halo: string };
@@ -359,6 +364,7 @@ export function renderGeoChoropleth(
           columns: [regionField, valueField && vi >= 0 ? valueField : "value"],
           row: [label, formatTooltipNumber(v)],
         },
+        reading: valueField && vi >= 0 ? { label, value: v, measure: valueField } : { label, value: v, measure: "Rows" },
       });
     }
   }

@@ -1,9 +1,9 @@
 // Scatter point packing for WebGPU upload and axes overlay (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useCallback } from "react";
 import { groupChartChannels } from "@/lib/channelGroups";
 import { chartNumber } from "@/lib/chartNumbers";
 import { gpuCategoryIndex } from "@/lib/gpuPalette";
+import { type ChartRecommendation } from "@/lib/recommendations";
 import type { GPUScatterPoint } from "@/lib/webgpu";
 
 export type ScatterDataBounds = {
@@ -13,6 +13,8 @@ export type ScatterDataBounds = {
   xMax: number;
   yMin: number;
   yMax: number;
+  /** Rows dropped because log Y requires positive values. */
+  droppedLogCount?: number;
 };
 
 export function getEffectiveScatterBounds(
@@ -38,15 +40,7 @@ type ChartSampleRows = {
   rowSourceIndices?: number[];
 } | null | undefined;
 
-type ActiveChartForScatter = {
-  spec?: unknown;
-  xField?: string;
-  yField?: string;
-  colorField?: string | null;
-  sizeField?: string | null;
-  yScale?: string;
-  channelInvert?: { size?: boolean };
-} | null;
+type ActiveChartForScatter = ChartRecommendation | null;
 
 export function extractScatterDataFromRows(
   chartSampleRows: ChartSampleRows,
@@ -97,12 +91,17 @@ export function extractScatterDataFromRows(
     xMax = -Infinity,
     yMin = Infinity,
     yMax = -Infinity;
+  let droppedLogCount = 0;
 
   const rowSource = chartSampleRows.rowSourceIndices;
   grouped.rows.forEach((row, rowIndex) => {
     const x = chartNumber(row[xIdx]),
       y = chartNumber(row[yIdx]);
-    if (isNaN(x) || isNaN(y) || (activeChart.yScale === "log" && y <= 0)) return;
+    if (isNaN(x) || isNaN(y)) return;
+    if (activeChart.yScale === "log" && y <= 0) {
+      droppedLogCount++;
+      return;
+    }
     let cat = 0;
     if (cIdx >= 0) {
       const k = String(row[cIdx]);
@@ -136,7 +135,15 @@ export function extractScatterDataFromRows(
   }
   const xPad = (xMax - xMin) * 0.05 || 1;
   const yPad = (yMax - yMin) * 0.05 || 1;
-  return { points, rowIndices, xMin: xMin - xPad, xMax: xMax + xPad, yMin: yMin - yPad, yMax: yMax + yPad };
+  return {
+    points,
+    rowIndices,
+    xMin: xMin - xPad,
+    xMax: xMax + xPad,
+    yMin: yMin - yPad,
+    yMax: yMax + yPad,
+    droppedLogCount: droppedLogCount > 0 ? droppedLogCount : undefined,
+  };
 }
 
 export function useExtractScatterData(chartSampleRows: ChartSampleRows, activeChart: ActiveChartForScatter) {

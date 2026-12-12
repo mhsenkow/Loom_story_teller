@@ -9,6 +9,7 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import EmptyState from "./EmptyState";
 import { useVisualViewport } from "@/lib/useVisualViewport";
+import { lockDocumentScroll } from "@/lib/documentScrollLock";
 import { FOCUSABLE_SELECTOR } from "@/lib/focusTrap";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useIsMobile, useMobileLiveEdit, MOBILE_LIVE_EDIT_SHEET } from "@/lib/useMediaQuery";
@@ -81,6 +82,11 @@ export function DetailPanel() {
 
   useEffect(() => {
     if (!panelOpen || !isMobile) return;
+    return lockDocumentScroll();
+  }, [panelOpen, isMobile]);
+
+  useEffect(() => {
+    if (!panelOpen || !isMobile) return;
     const onKey = (e: KeyboardEvent) => {
       const dialog = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null;
       if (dialog && dialog !== panelRef.current) return;
@@ -119,10 +125,27 @@ export function DetailPanel() {
           md:max-h-none md:rounded-none md:shadow-none md:inset-auto
           ${liveEdit ? "" : "loom-detail-sheet-modal h-[min(88dvh,44rem)]"}
         `}
-        style={{ paddingBottom: "var(--safe-bottom)", ...(isMobile && viewport.bottomInset > 0 ? { bottom: viewport.bottomInset, maxHeight: Math.max(160, viewport.height - 8) } : {}), ...(liveEdit ? { height: MOBILE_LIVE_EDIT_SHEET } : {}) }}
+        style={{
+          paddingBottom: "var(--safe-bottom)",
+          ...(isMobile && liveEdit && viewport.height > 0
+            ? {
+                height: `min(${MOBILE_LIVE_EDIT_SHEET}, ${Math.max(180, Math.min(viewport.height * 0.46, viewport.height - 200))}px)`,
+                maxHeight: Math.max(160, viewport.height - 8),
+                bottom: viewport.bottomInset,
+              }
+            : isMobile && viewport.bottomInset > 0
+              ? { bottom: viewport.bottomInset, maxHeight: Math.max(160, viewport.height - 8) }
+              : {}),
+          ...(isMobile && liveEdit && viewport.height <= 0 ? { height: MOBILE_LIVE_EDIT_SHEET } : {}),
+        }}
       >
         <div className={`md:hidden relative flex items-center justify-between px-4 shrink-0 ${liveEdit ? "h-4" : "pt-3.5 pb-1.5"}`}>
-          <div className="pointer-events-none absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-loom-border/80" />
+          <button
+            type="button"
+            className="absolute left-1/2 top-1.5 z-[1] min-h-11 min-w-14 -translate-x-1/2 rounded-full border-0 bg-transparent p-0 before:block before:mx-auto before:h-1 before:w-10 before:rounded-full before:bg-loom-border/80"
+            aria-label="Drag down to close"
+            onClick={togglePanel}
+          />
           {!liveEdit && <span className="text-sm font-semibold text-loom-text tracking-tight">
             {TABS.find((t) => t.key === panelTab)?.label ?? "Details"}
           </span>}

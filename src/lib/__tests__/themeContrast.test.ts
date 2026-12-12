@@ -29,5 +29,17 @@ describe("theme token contrast (LOOM-481)", () => {
       const ring = resolveThemeToken(theme, "--focus-ring")!.split(/\s+/).pop()!;
       expect(contrastRatio(ring, resolveThemeToken(theme, "--color-bg")!)).toBeGreaterThanOrEqual(3);
     });
+
+    it(`${theme}: CSS text, label, and muted tokens meet WCAG AA on surface and chrome bg`, () => {
+      const bg = resolveThemeToken(theme, "--color-bg")!;
+      const surface = resolveThemeToken(theme, "--color-surface")!;
+      const text = resolveThemeToken(theme, "--color-text")!;
+      const label = resolveThemeToken(theme, "--color-label")!;
+      const muted = resolveThemeToken(theme, "--color-muted")!;
+      expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(label, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(muted, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(muted, bg)).toBeGreaterThanOrEqual(4.5);
+    });
   }
 });

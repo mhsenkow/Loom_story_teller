@@ -33,6 +33,7 @@ dist/
 coverage/
 .nyc_output/
 *.tsbuildinfo
+discover-audit.json
 
 # Local signing / Play upload secrets (never commit)
 .secrets/

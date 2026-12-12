@@ -54,6 +54,10 @@ export function createDashboardSlice(set: Setter) {
         toastMessage: "Dashboard removed",
         toastShowUndo: true,
       })),
+    patchDashboard: (dashboardId: string, patch: Partial<Omit<DashboardItem, "id" | "slots">>) =>
+      set((s) => ({
+        dashboards: s.dashboards.map((d) => (d.id === dashboardId ? { ...d, ...patch } : d)),
+      })),
     setDashboardRefresh: (dashboardId: string, interval: DashboardRefreshInterval | null, lastRefreshedAt?: number) =>
       set((s) => ({ dashboards: s.dashboards.map((d) => d.id === dashboardId ? { ...d, refreshInterval: interval ?? d.refreshInterval, lastRefreshedAt: lastRefreshedAt ?? d.lastRefreshedAt } : d) })),
     setDashboardSlots: (dashboardId: string, slots: DashboardSlot[]) =>
@@ -71,8 +75,34 @@ export function createDashboardSlice(set: Setter) {
         [next[i], next[j]] = [next[j], next[i]];
         return { ...d, slots: next };
       }) })),
-    addDashboardSlot: (dashboardId: string, viewType: "table" | "chart" | "query" | "snapshot", viewId: string) =>
-      set((s) => ({ dashboards: s.dashboards.map((d) => d.id !== dashboardId ? d : { ...d, slots: [...d.slots, { id: `ds-${Date.now()}`, viewType, viewId }] }) })),
+    addDashboardSlot: (
+      dashboardId: string,
+      viewType: DashboardSlot["viewType"],
+      viewId: string,
+      extra?: Partial<Omit<DashboardSlot, "id" | "viewType" | "viewId">>,
+    ) =>
+      set((s) => ({
+        dashboards: s.dashboards.map((d) =>
+          d.id !== dashboardId
+            ? d
+            : { ...d, slots: [...d.slots, { id: newLoomId("ds-"), viewType, viewId, ...extra }] },
+        ),
+      })),
+    updateDashboardSlot: (
+      dashboardId: string,
+      slotId: string,
+      patch: Partial<Omit<DashboardSlot, "id">>,
+    ) =>
+      set((s) => ({
+        dashboards: s.dashboards.map((d) =>
+          d.id !== dashboardId
+            ? d
+            : {
+                ...d,
+                slots: d.slots.map((sl) => (sl.id === slotId ? { ...sl, ...patch } : sl)),
+              },
+        ),
+      })),
     removeDashboardSlot: (dashboardId: string, slotId: string) =>
       set((s) => ({
         dashboardUndoSnapshot: { dashboards: JSON.parse(JSON.stringify(s.dashboards)), activeDashboardId: s.activeDashboardId },

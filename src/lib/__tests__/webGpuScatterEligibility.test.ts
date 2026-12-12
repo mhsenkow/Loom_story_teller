@@ -28,4 +28,9 @@ describe("canUseWebGpuScatter", () => {
     expect(canUseWebGpuScatter({ ...base, chart: { ...base.chart, shapeField: "group" } })).toBe(false);
     expect(canUseWebGpuScatter({ ...base, chart: { ...base.chart, emojiField: "mood" } })).toBe(false);
   });
+
+  it("keeps WebGPU enabled for overlay-only title/legend arrangement, falls back on plotX", () => {
+    expect(canUseWebGpuScatter({ ...base, overrides: { titleX: 0.2, legendOffsetX: 12 } })).toBe(true);
+    expect(canUseWebGpuScatter({ ...base, overrides: { plotX: 0.1 } })).toBe(false);
+  });
 });

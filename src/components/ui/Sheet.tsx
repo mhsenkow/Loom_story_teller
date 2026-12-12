@@ -5,6 +5,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { lockDocumentScroll } from "@/lib/documentScrollLock";
 import { trapTabKey, FOCUSABLE_SELECTOR } from "@/lib/focusTrap";
 import { useKeyboardBottomInset } from "@/lib/useVisualViewport";
 
@@ -75,6 +76,11 @@ export function Sheet({
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    return lockDocumentScroll();
+  }, [open]);
 
   if (!open) return null;
 

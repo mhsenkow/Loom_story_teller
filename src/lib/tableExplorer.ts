@@ -2,6 +2,14 @@
 // Explorer table helpers — formatting, filters, column order
 // =================================================================
 
+import { formatUnitValue } from "./chartAxes";
+import { chartNumber } from "./chartNumbers";
+import type { ColumnInfo } from "./queryTypes";
+import { isDateColumn, formatDateCell } from "./dateFormat";
+
+/** Unified empty/null cell glyph in Explorer. */
+export const EXPLORER_EMPTY_GLYPH = "—";
+
 type Cell = string | number | boolean | null;
 
 export function applyVisibleColumnOrder(
@@ -38,7 +46,25 @@ export function explorerNumberUsesGrouping(columnName: string, v: number, isInte
   return true;
 }
 
-export function formatExplorerColumnNumber(columnName: string, v: number, isIntegerColumn: boolean): string {
+export function formatExplorerColumnNumber(
+  columnName: string,
+  v: number,
+  isIntegerColumn: boolean,
+  stat?: Pick<ColumnInfo, "unit" | "displayFormat">,
+): string {
+  if (stat?.displayFormat === "year" || stat?.unit?.toLowerCase() === "year") {
+    if (Number.isInteger(v) && v >= 1000 && v <= 2999) return String(v);
+  }
+  if (stat?.displayFormat === "percent" || stat?.unit === "%") {
+    return formatUnitValue(v, { unit: "%" });
+  }
+  if (stat?.displayFormat === "currency" || stat?.unit === "USD" || stat?.unit === "EUR" || stat?.unit === "GBP") {
+    return formatUnitValue(v, { unit: stat.unit ?? "USD" });
+  }
+  if (stat?.displayFormat === "integer") {
+    return Number.isInteger(v) ? String(v) : formatExplorerNumber(v);
+  }
+  if (stat?.unit) return formatUnitValue(v, { unit: stat.unit });
   if (!explorerNumberUsesGrouping(columnName, v, isIntegerColumn)) {
     if (Number.isInteger(v)) return String(v);
     return formatExplorerNumber(v);
@@ -46,14 +72,40 @@ export function formatExplorerColumnNumber(columnName: string, v: number, isInte
   return formatExplorerNumber(v);
 }
 
+export function formatExplorerCellValue(
+  columnName: string,
+  cell: string | number | boolean | null,
+  stat: ColumnInfo | undefined,
+  isIntegerColumn: boolean,
+): string {
+  if (cell == null || cell === "") return EXPLORER_EMPTY_GLYPH;
+  if (stat && isDateColumn(stat.data_type)) return formatDateCell(cell, stat.data_type);
+  const num = typeof cell === "number" ? cell : Number(cell);
+  if (typeof cell === "number" || (cell !== "" && !Number.isNaN(num))) {
+    return formatExplorerColumnNumber(columnName, num, isIntegerColumn, stat);
+  }
+  return String(cell);
+}
+
 export type ExplorerNumericFilter =
   | { kind: "eq"; value: number }
+  | { kind: "neq"; value: number }
+  | { kind: "cmp"; op: ">" | ">=" | "<" | "<="; value: number }
   | { kind: "range"; min: number | null; max: number | null };
 
-/** Parse numeric column filter text; null → substring match fallback. */
+/** Parse numeric column filter text (=, !=, >, >=, <, <=, a..b, a-b); null → substring fallback. */
 export function parseExplorerNumericFilter(filterVal: string): ExplorerNumericFilter | null {
   const f = filterVal.trim();
   if (!f) return null;
+
+  const cmp = f.match(/^(>=|<=|>|<|!=|=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (cmp) {
+    const op = cmp[1]!;
+    const value = Number(cmp[2]);
+    if (op === "=") return { kind: "eq", value };
+    if (op === "!=") return { kind: "neq", value };
+    return { kind: "cmp", op: op as ">" | ">=" | "<" | "<=", value };
+  }
 
   const rangeSep = f.match(/^(-?\d+(?:\.\d+)?)\s*(?:\.\.|–|—|to)\s*(-?\d+(?:\.\d+)?)$/i);
   if (rangeSep) {
@@ -73,9 +125,16 @@ export function parseExplorerNumericFilter(filterVal: string): ExplorerNumericFi
 }
 
 export function cellMatchesExplorerNumericFilter(cell: Cell, parsed: ExplorerNumericFilter): boolean {
-  const v = typeof cell === "number" ? cell : Number(cell);
+  const v = chartNumber(cell);
   if (Number.isNaN(v)) return false;
   if (parsed.kind === "eq") return v === parsed.value;
+  if (parsed.kind === "neq") return v !== parsed.value;
+  if (parsed.kind === "cmp") {
+    if (parsed.op === ">") return v > parsed.value;
+    if (parsed.op === ">=") return v >= parsed.value;
+    if (parsed.op === "<") return v < parsed.value;
+    return v <= parsed.value;
+  }
   if (parsed.min != null && !Number.isNaN(parsed.min) && v < parsed.min) return false;
   if (parsed.max != null && !Number.isNaN(parsed.max) && v > parsed.max) return false;
   return true;
@@ -90,7 +149,7 @@ export function numericMinMaxForColumn(
   if (rawIdx < 0) return null;
   const values: number[] = [];
   for (const row of rows) {
-    const n = Number(row[rawIdx]);
+    const n = chartNumber(row[rawIdx]);
     if (!Number.isNaN(n)) values.push(n);
   }
   if (values.length === 0) return null;

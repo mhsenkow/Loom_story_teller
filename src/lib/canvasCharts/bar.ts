@@ -1,3 +1,5 @@
+import { filterKeysByXView } from "../cartesianXView";
+import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { chartNumber } from "../chartNumbers";
 import { fillMaterialPath } from "./material";
 // =================================================================
@@ -71,6 +73,9 @@ export function renderFullBar(
 ) {
   const cols = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.85;
+  const focusList = opts?.focusedSeries
+    ? Array.isArray(opts.focusedSeries) ? opts.focusedSeries : [opts.focusedSeries]
+    : null;
   const cornerR = opts?.barCornerRadius ?? 3;
   const showDataLabels = opts?.showDataLabels ?? false;
   const axisLabelColor = opts?.axisLabelColor ?? "#6b6b78";
@@ -139,8 +144,9 @@ export function renderFullBar(
         const y = horizontal ? cross + 0.5 : Math.min(p0, p1);
         const bw = horizontal ? length : Math.max(1, breadth - 1);
         const bh = horizontal ? Math.max(1, breadth - 1) : length;
+        const dimmed = Boolean(focusList?.length && !focusList.includes(subLabels[si]!));
         ctx.fillStyle = colorOf(si);
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = dimmed ? alpha * 0.15 : alpha;
         ctx.beginPath();
         if (stackMode === "grouped") barPath(ctx, x, y, bw, bh, cornerR, horizontal ? hBarDir(val) : vBarDir(val));
         else if ((si === lastPos && val > 0) || (si === lastNeg && val < 0)) {
@@ -185,7 +191,11 @@ export function renderFullBar(
   }
 
   const bm = model ?? computeBarModel(rows, xi, yi, yi < 0 ? "count" : (opts?.yAggregate ?? "sum"));
-  const entries = bm.entries;
+  let entries = bm.entries;
+  if (opts?.cartesianXView && entries.length > 1) {
+    const keep = new Set(filterKeysByXView(entries.map((e) => e[0]), opts.cartesianXView));
+    entries = entries.filter((e) => keep.has(e[0]));
+  }
   if (entries.length === 0) return;
   const n = entries.length;
   const vals = entries.map((e) => e[1]);
@@ -233,12 +243,14 @@ export function renderFullBar(
     const needLeft = reverse ? vMax > 0 : vMin < 0;
     const x0 = rect.left + labelW + (needLeft ? valueRoom : 0);
     const plotW = Math.max(8, rect.right - x0 - valueRoom);
-    // All-negative data has vMax 0: keep zero at the end rather than padding out to 1.
-    const hiV = vMax > vMin ? vMax : vMin + 1;
+    const hScale = niceZeroScale(vMin, vMax, opts?.tickCount ?? 5);
+    const hiV = hScale.max > hScale.min ? hScale.max : hScale.min + 1;
     const X = reverse
-      ? linear(vMin, hiV, x0 + plotW, x0)
-      : linear(vMin, hiV, x0, x0 + plotW);
-    if (opts) opts.scales = { x: X, valueAxis: "x", rect: { left: x0, top: rect.top, right: x0 + plotW, bottom: rect.bottom } };
+      ? linear(hScale.min, hiV, x0 + plotW, x0)
+      : linear(hScale.min, hiV, x0, x0 + plotW);
+    const hRect = { left: x0, top: rect.top, right: x0 + plotW, bottom: rect.bottom };
+    if (opts) opts.scales = { x: X, valueAxis: "x", rect: hRect };
+    drawChartGrid(ctx, w, h, hRect, opts, { x: [hScale.min, hiV], y: null });
     const barT = Math.max(2, Math.min(band * 0.72, 30));
     const labelEvery = Math.max(1, Math.ceil((chartTypeRamp(opts?.axisFontSize).tick + 4) / Math.max(1, band)));
     const centers: number[] = [];
@@ -262,8 +274,9 @@ export function renderFullBar(
       const xb = X(val);
       const left = Math.min(xa, xb);
       const len = Math.max(val === 0 ? 0 : 1, Math.abs(xb - xa));
+      const dimmedH = Boolean(focusList?.length && colorByCategory && !focusList.includes(label));
       ctx.fillStyle = colorOf(i);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = dimmedH ? alpha * 0.15 : alpha;
       ctx.beginPath();
       if (val !== 0) barPath(ctx, left, yMid - barT / 2, len, barT, cornerR, hBarDir(val));
       else ctx.rect(left, yMid - barT / 2, len, barT);
@@ -284,8 +297,9 @@ export function renderFullBar(
       });
     });
     ctx.textBaseline = "alphabetic";
-    // Baseline at zero replaces the L-frame (category labels sit left of it)
+    // Baseline at zero + clean bottom value ticks
     drawZeroLine(ctx, X(0), rect.top, X(0), rect.bottom, opts);
+    drawChartTicks(ctx, hScale.min, hiV, 0, 1, w, h, hRect, { ...opts, scales: { x: X, valueAxis: "x" } }, { y: false });
     drawBandAxisY(ctx, entries.map((e) => e[0]), centers, band, rect.left + labelW - 8, labelW - 10, opts);
     ctx.globalAlpha = 1;
     return;
@@ -319,8 +333,9 @@ export function renderFullBar(
     const y1 = Y(val);
     const top = Math.min(y0, y1);
     const bh = Math.max(val === 0 ? 0 : 1, Math.abs(y1 - y0));
+    const dimmedV = Boolean(focusList?.length && colorByCategory && !focusList.includes(label));
     ctx.fillStyle = colorOf(i);
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = dimmedV ? alpha * 0.15 : alpha;
     ctx.beginPath();
     barPath(ctx, cx - barW / 2, top, barW, bh, cornerR, vBarDir(val));
     fillMaterialPath(ctx, top, top + bh, opts);
@@ -347,6 +362,32 @@ export function renderFullBar(
   ctx.globalAlpha = 1;
   ctx.textBaseline = "alphabetic";
   if (scale.min < 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
+  const evCfg = opts?.analysis;
+  const keyCls = classifyKeys(entries.map((e) => e[0]));
+  if (evCfg?.events?.some((e) => e.visible) && keyCls.kind !== "band" && keyCls.values.length >= 2) {
+    const xmin = keyCls.values[0]!;
+    const xmax = keyCls.values[keyCls.values.length - 1]!;
+    const Xev = (x: number) => rect.left + ((x - xmin) / (xmax - xmin || 1)) * chartW;
+    drawAnalysisLayers(
+      ctx,
+      computeAnalysis([], evCfg),
+      evCfg,
+      keyCls.kind,
+      Xev,
+      (v: number) => Y(v),
+      rect,
+      opts!,
+    );
+  }
+  if (opts) {
+    opts.lastPlotMetrics = {
+      yMin: scale.min,
+      yMax: scale.max,
+      xKind: keyCls.kind,
+      xDomain: keyCls.kind !== "band" && keyCls.values.length >= 2 ? [keyCls.values[0]!, keyCls.values[keyCls.values.length - 1]!] : null,
+      yScale: "linear",
+    };
+  }
   drawChartTicks(ctx, 0, 1, scale.min, scale.max, w, h, rect, opts, { x: false });
   drawBandAxisX(ctx, entries.map((e) => e[0]), centers, band, w, h, rect, opts, bm.ordered ? "ordered" : "nominal");
 }

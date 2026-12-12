@@ -499,8 +499,8 @@ export function recommendSourceStory(
   const finish = (title: string, charts: ChartRecommendation[]): StorySequence => {
     const guarded = charts.map((c) => guardCuratedChart(c, columns));
     if (opts?.discoverProbe) return { title, charts: ensureCompareKindsInWindow(enumerateDiscoverCharts(columns, guarded, kind, data), opts.chartLimit ?? 10_000) };
-    const limit = opts?.discoverProbe ? opts.chartLimit ?? 8 : 96;
-    const auto = opts?.discoverProbe ? [] : recommend(columns, data, kind);
+    const limit = 96;
+    const auto = recommend(columns, data, kind);
     return {
       title,
       charts: mergeStoryCharts(guarded, auto, columns, kind, limit),
@@ -519,6 +519,10 @@ export function recommendSourceStory(
         mk("scatter3d", "Orbit depth cloud", "Lat · lon · depth — drag to orbit", 94, "longitude", "latitude", "mag_type", null, "magnitude", { zField: "depth" }),
         mk("quakeTerrain", "Magnitude terrain", "Heightfield where energy piles up", 92, "longitude", "latitude", "mag_type", null, "magnitude", { zField: "magnitude" }),
         mk("firefly", "Firefly aftershocks", "Soft glow by magnitude", 88, "longitude", "latitude", "mag_type", null, "magnitude", { timeField: "ts" }),
+        mk("line", "Magnitude over time", "How strong quakes arrived through the day", 90, "ts", "magnitude", "mag_type", "max"),
+        mk("bar", "By magnitude type", "Which magnitude scales were used", 84, "mag_type", null, null, "count"),
+        mk("scatter", "Depth vs magnitude", "Deep vs strong", 86, "depth", "magnitude", "mag_type"),
+        mk("bar", "Tsunami flags", "Events marked for tsunami concern", 80, "tsunami", null, null, "count"),
       ]);
   }
 
@@ -661,6 +665,9 @@ export function recommendSourceStory(
         mk("scatter", "PM2.5 vs ozone · residuals", "Cities off the linear fit", 82, "pm2_5", "ozone", "city", null, null, { residualOverlay: true }),
         mk("corrMatrix", "Pollutant correlations", "PM2.5 · ozone · NO₂ · AQI", 80, "pm2_5", "ozone", null),
         mk("bar", "NO₂ by city", "Traffic and combustion signal", 78, "city", "nitrogen_dioxide", null, "max", null, { topN: 12 }),
+        mk("line", "PM2.5 over time", "Fine particulate by city through the day", 93, "ts", "pm2_5", "city", "max"),
+        mk("line", "European AQI over time", "How the index moved by city", 91, "ts", "european_aqi", "city", "max"),
+        mk("scatter", "Ozone vs NO₂", "Photo-chemistry partners by city", 85, "ozone", "nitrogen_dioxide", "city"),
       ]);
   }
 
@@ -687,6 +694,7 @@ export function recommendSourceStory(
         mk("bucketField", "Type paddocks", "Declarations as dots in incident buckets", 86, "incident_type", null, "declaration_type"),
         mk("bar", "Declaration type", "Major disaster vs emergency", 82, "declaration_type", null, null, "count"),
         mk("histogram", "Fiscal year declared", "When were they declared?", 78, "fy_declared", null, null),
+        mk("line", "Declarations over time", "When disasters were declared", 76, "declaration_date", null, "incident_type", "count"),
       ]);
   }
 
@@ -735,6 +743,8 @@ export function recommendSourceStory(
         mk("pie", "Success rate", "Share of missions that reached orbit", 88, "success", null, null, "count"),
         mk("bucketField", "Outcome paddocks", "Launches as dots in success buckets", 84, "success", null, "rocket"),
         mk("strip", "Launch timeline", "Every launch as a tick, by rocket", 82, "date_utc", "rocket", "success"),
+        mk("line", "Flights over time", "SpaceX launch cadence", 80, "date_utc", null, null, "count"),
+        mk("area", "Outcomes over time", "Successes and failures stacked by date", 78, "date_utc", null, "success", "count"),
       ]);
   }
 
@@ -789,6 +799,8 @@ export function recommendSourceStory(
         mk("bar", "By location", "Which pads are busiest?", 90, "location", null, null, "count"),
         mk("bar", "By rocket", "Vehicles on the schedule", 85, "rocket", null, null, "count"),
         mk("bar", "Status mix", "Go / Hold / TBD", 80, "status", null, null, "count"),
+        mk("line", "Launches over time", "When rockets lift off", 88, "net", null, null, "count"),
+        mk("bar", "Orbital vs suborbital", "Mission type split", 82, "orbital", null, null, "count"),
       ]);
   }
 
@@ -838,6 +850,8 @@ export function recommendSourceStory(
         mk("bar", "Most-read articles", "Latest published Wikimedia day (often yesterday UTC)", 98, "article", "views", null, "max", null, { topN: 20 }),
         mk("treemap", "Attention map", "Each article sized by views", 92, "article", "views", null, "max", null, { topN: 20 }),
         mk("lollipop", "Top reads", "Views per article", 86, "article", "views", null, "max", null, { topN: 15 }),
+        mk("line", "Views over days", "How attention moved across the published day", 90, "day", "views", null, "sum"),
+        mk("bump", "Rank movement", "Top articles as ranks over the day", 84, "day", "rank", "article", "min", null, { topN: 10 }),
       ]);
   }
 
@@ -848,6 +862,9 @@ export function recommendSourceStory(
         mk("spiral", "Climate spiral", "Each turn is a year — watch it widen", 93, "ts", "anomaly_c", null),
         mk("line", "Every month since 1880", "Monthly anomaly (°C)", 88, "ts", "anomaly_c", null, "mean"),
         mk("box", "Spread by month", "Which months run warmest?", 82, "month", "anomaly_c", null),
+        mk("stripes", "Warming stripes", "One stripe per year — red means hotter", 90, "year", "anomaly_c", null),
+        mk("horizon", "Temperature horizon", "Monthly anomaly folded into bands", 86, "ts", "anomaly_c", null),
+        mk("heatmap", "Year × month", "Every month since 1880 in a grid", 84, "year", "month", "anomaly_c", "mean"),
       ]);
   }
 
@@ -866,6 +883,11 @@ export function recommendSourceStory(
         mk("scatter", "Wind vs waves", "Do stronger winds mean bigger seas?", 92, "wind_speed_ms", "wave_height_m", null),
         mk("geoBubbles", "Sea temperature", "Buoys sized by water temperature", 88, "longitude", "latitude", null, null, "water_temp_c"),
         mk("histogram", "Water temperatures", "Distribution across stations (°C)", 82, "water_temp_c", null, null),
+        mk("line", "Waves over time", "Significant wave height by station", 94, "ts", "wave_height_m", "station", "max"),
+        mk("line", "Wind over time", "Wind speed by station", 90, "ts", "wind_speed_ms", "station", "max"),
+        mk("scatter", "Air vs water temperature", "How the sea and air diverge", 86, "air_temp_c", "water_temp_c", "station"),
+        mk("geoBubbles", "Pressure lows", "Stations sized by barometric pressure", 84, "longitude", "latitude", null, null, "pressure_hpa"),
+        mk("histogram", "Wind direction", "Where the wind is coming from", 78, "wind_dir", null, null),
       ]);
   }
 
@@ -892,6 +914,7 @@ export function recommendSourceStory(
         mk("bar", "Biggest visitors", "Estimated diameter (m)", 92, "name", "diameter_m", null, "max"),
         mk("histogram", "How close?", "Miss distance in lunar distances", 86, "distance_ld", null, null),
         mk("scatter", "Size vs distance", "Big ones pass farther out", 80, "diameter_m", "distance_ld", null),
+        mk("line", "Approaches over time", "When asteroids fly by Earth", 78, "approach_ts", null, null, "count"),
       ]);
   }
 
@@ -901,6 +924,8 @@ export function recommendSourceStory(
         mk("bubble", "Price vs reviews", "Sized by current CCU", 92, "price_usd", "positive_pct", null, null, "peak_players"),
         mk("histogram", "Review scores", "Share of positive reviews (%)", 86, "positive_pct", null, null),
         mk("bar", "Top developers", "Games in the top 100", 80, "developer", null, null, "count", null, { topN: 12 }),
+        mk("dumbbell", "Positive vs negative reviews", "Review split per game · Δ labeled", 94, "name", "positive", null, "max", "negative", { topN: 20, deltaDisplay: "diff" }),
+        mk("scatter", "Discount vs review score", "Do cheaper games get better reviews?", 88, "discount_pct", "positive_pct", null, null, "peak_players"),
       ]);
   }
 
@@ -998,6 +1023,7 @@ export function recommendSourceStory(
         mk("bar", "Worst drops", "Deepest single-signal outage per country", 92, "country", "drop_pct", null, "max", null, { topN: 15 }),
         mk("bar", "Signal mix", "BGP, active probing, Google traffic", 86, "datasource", null, "level", "count", null, { barStackMode: "stacked" }),
         mk("line", "Alerts per day", "Global outage pressure", 82, "ts", null, null, "count", null),
+        mk("choropleth", "Outages by country", "Countries with the most connectivity disruptions", 90, "country_code", "drop_pct", null, "max"),
       ]);
   }
 
@@ -1006,6 +1032,8 @@ export function recommendSourceStory(
         mk("bar", "Longest delays", "Max delay by airport", 97, "airport", "max_delay_min", "status_type", "max", null, { topN: 20 }),
         mk("bar", "Problem types", "Ground stops, delays, closures", 92, "status_type", null, null, "count"),
         mk("bar", "Airports affected", "Status entries per airport", 86, "airport", null, "status_type", "count", null, { topN: 20, barStackMode: "stacked" }),
+        mk("scatter", "Average vs maximum delay", "Per-airport delay range colored by trend", 90, "avg_delay_min", "max_delay_min", "trend"),
+        mk("bar", "Delay reasons", "What is causing the slowdowns", 84, "reason", null, "trend", "count", null, { topN: 15, barStackMode: "stacked" }),
       ]);
   }
 
@@ -1016,6 +1044,7 @@ export function recommendSourceStory(
         mk("choropleth", "Clients by state", "Where lobbying clients are based", 90, "client_state", null, null, "count"),
         mk("bar", "Issues touched", "How many issue areas per filing", 84, "n_issues", null, null, "count"),
         mk("histogram", "Filing size", "Most filings are modest", 80, "amount_usd", null, null),
+        mk("line", "Filings over time", "When lobbying disclosures arrive", 78, "posted", null, null, "count"),
       ]);
   }
 
@@ -1026,6 +1055,7 @@ export function recommendSourceStory(
         mk("bar", "Top recalling firms", "Most recalls in the latest batch", 90, "firm", null, "product_type", "count", null, { topN: 15 }),
         mk("bar", "Recalls by week", "Reported recalls over time", 86, "report_date", null, "product_type", "count", null, { barStackMode: "stacked" }),
         mk("bar", "Status", "Ongoing vs completed", 80, "status", null, null, "count"),
+        mk("line", "Recall pace", "Reports filed over time", 78, "report_date", null, null, "count"),
       ]);
   }
 
@@ -1035,6 +1065,7 @@ export function recommendSourceStory(
         mk("bar", "By component", "What keeps failing", 93, "component", null, null, "count", null, { topN: 15 }),
         mk("bar", "Recalls per week", "Filed with NHTSA", 88, "report_date", null, "recall_type", "count", null, { barStackMode: "stacked" }),
         mk("histogram", "Recall size", "Units per recall", 82, "potentially_affected", null, null),
+        mk("line", "Recalls over time", "New recalls filed with NHTSA", 78, "report_date", null, null, "count"),
       ]);
   }
 
@@ -1044,6 +1075,7 @@ export function recommendSourceStory(
         mk("box", "Team size by field", "Authors per paper", 92, "field", "n_authors", null),
         mk("bar", "Papers per hour", "When submissions land", 88, "published", null, "field", "count", null, { barStackMode: "stacked" }),
         mk("scatter", "Authors vs cross-lists", "Big teams span more categories?", 84, "n_authors", "n_categories", "field"),
+        mk("line", "Submissions over time", "When new papers arrive", 80, "published", null, null, "count"),
       ]);
   }
 
@@ -1062,6 +1094,7 @@ export function recommendSourceStory(
         mk("bar", "Gutenberg downloads", "Most-downloaded public-domain books", 93, "title", "downloads", null, "max", null, { topN: 20 }),
         mk("histogram", "First published", "Classics vs new releases", 88, "first_year", null, null),
         mk("bar", "Authors on the lists", "Who shows up most", 82, "author", null, "site", "count", null, { topN: 15 }),
+        mk("line", "Books over time", "Publication years of trending titles", 78, "first_year", null, null, "count"),
       ]);
   }
 
@@ -1145,6 +1178,9 @@ export function recommendSourceStory(
         mk("line", "Laureates over time", "Awards each year since 1901", 92, "award_year", null, null, "count"),
         mk("bar", "Birth countries", "Where laureates were born", 88, "birth_country", null, null, "count", null, { topN: 15 }),
         mk("bar", "By gender", "Prize shares by gender", 82, "gender", null, null, "count"),
+        mk("choropleth", "Laureates by birth country", "Countries filled by number of Nobel winners", 90, "birth_country", null, null, "count"),
+        mk("scatter", "Born vs awarded", "Birth year against award year by field", 84, "birth_year", "award_year", "category"),
+        mk("treemap", "Category × country", "Nobel prizes nested by field and birth country", 78, "category", null, "birth_country", "count"),
       ]);
   }
 
@@ -1164,6 +1200,9 @@ export function recommendSourceStory(
         mk("histogram", "Total base stats", "How strong is each Pokémon overall", 90, "total", null, null),
         mk("scatter", "Height vs weight", "Size of the original 151", 84, "height_m", "weight_kg", "type1"),
         mk("bar", "Fastest", "Top Speed stats", 80, "name", "speed", null, "max", null, { topN: 15 }),
+        mk("radar", "Stat profiles by type", "Average stats across primary types", 88, "hp", "attack", "type1"),
+        mk("parallel", "Every Pokémon's stats", "One line per Pokémon, colored by primary type", 86, "hp", "attack", "type1"),
+        mk("treemap", "Type breakdown", "Primary types sized by total base stats", 78, "type1", "total", "type2", "sum"),
       ]);
   }
 
@@ -1173,6 +1212,7 @@ export function recommendSourceStory(
         mk("bar", "Public domain share", "Open images vs rights-restricted", 92, "is_public_domain", null, null, "count"),
         mk("bar", "Cultures", "Object cultures in the highlight set", 88, "culture", null, null, "count", null, { topN: 15 }),
         mk("histogram", "Object begin years", "When works were made", 82, "object_begin_year", null, null),
+        mk("line", "Works by era", "Object creation rate across centuries", 78, "object_begin_year", null, null, "count"),
       ]);
   }
 
@@ -1193,6 +1233,7 @@ export function recommendSourceStory(
         mk("scatter", "Votes vs clicks", "Popularity signals", 88, "votes", "click_count", "codec"),
         mk("histogram", "Bitrate", "Stream quality in kbps", 84, "bitrate", null, null),
         mk("bar", "Top stations", "Most voted stations", 80, "name", "votes", null, "max", null, { topN: 15 }),
+        mk("choropleth", "Stations by country", "Where most radio stations broadcast from", 94, "country_code", null, null, "count"),
       ]);
   }
 
@@ -1400,6 +1441,10 @@ export function usafactsStory(
       mk("beeswarm", "Every month's interest bill", "One dot per month, by fiscal year", 73, "fy", "net_interest_b", null),
       mk("slope", "Receipts → outlays, each fiscal year", "Mean monthly money in → money out", 72, "fy", "receipts_b", null, "mean", "outlays_b"),
       mk("sparkGrid", "Deficits, year by year", "One small panel per fiscal year", 71, "month", "deficit_b", "fy", "sum", null, { topN: 14 }),
+      mk("line", "Individual vs corporate income tax", "The two income-tax sources compared month by month", 70, "month", "individual_income_tax_b", null, "sum", null, { y2Field: "corporate_income_tax_b" }),
+      mk("line", "Payroll vs customs revenue", "Social insurance receipts against tariff revenue", 69, "month", "payroll_tax_b", null, "sum", null, { y2Field: "customs_duties_b" }),
+      mk("area", "Income tax revenue over time", "Individual income tax receipts each month ($ billions)", 68, "month", "individual_income_tax_b", null, "sum"),
+      mk("bar", "Tax sources by fiscal year", "Average monthly individual income, corporate, and payroll tax", 67, "fy", "individual_income_tax_b", null, "mean", null, { y2Field: "payroll_tax_b" }),
     ]];
   }
 

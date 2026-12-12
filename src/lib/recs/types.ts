@@ -41,12 +41,13 @@ export type ChartKind =
   | GpuSceneKind
   | GeoMapKind;
 
-/** Aggregation for Y (or theta) encoding — sum, average, count, min, max. */
-export type YAggregateOption = "sum" | "mean" | "count" | "min" | "max";
+/** Aggregation for Y (or theta) encoding — sum, average, median, count, min, max. */
+export type YAggregateOption = "sum" | "mean" | "median" | "count" | "min" | "max";
 
 export const Y_AGGREGATE_OPTIONS: { value: YAggregateOption; label: string }[] = [
   { value: "sum", label: "Sum" },
   { value: "mean", label: "Average" },
+  { value: "median", label: "Median" },
   { value: "count", label: "Count" },
   { value: "min", label: "Min" },
   { value: "max", label: "Max" },
@@ -108,6 +109,10 @@ export interface ChartRecommendation {
   yScale?: "linear" | "log" | "symlog" | null;
   /** Rebase multi-series line/area for fair compare. */
   seriesNormalize?: "index100" | "zscore" | null;
+  /** Index-100 base bucket key along X (defaults to first finite point). */
+  normalizeBaseKey?: string | null;
+  /** Correlation matrix: Pearson (linear) or Spearman (rank). */
+  corrMethod?: "pearson" | "spearman" | null;
   /** Scatter: draw residual stems vs linear fit. */
   residualOverlay?: boolean | null;
   /** Scatter/line: ring z-score outlier rows on the measure. */

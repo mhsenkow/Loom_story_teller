@@ -3,7 +3,8 @@
 // Create / edit a monitor. The decision field is required: monitoring that
 // isn't tied to an action is just a dashboard that beeps.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FOCUSABLE_SELECTOR, trapTabKey } from "@/lib/focusTrap";
 import { useLoomStore } from "@/lib/store";
 import { viewModeName } from "@/lib/viewModes";
 import { SOURCE_DEFS, SOURCE_BY_KIND, type SourceKind } from "@/lib/sourceRegistry";
@@ -139,7 +140,7 @@ export function MonitorEditor() {
     let t = Date.now();
     for (let i = 0; i < 3; i++) { t = nextRunAfter(d.schedule, t, d.tz); out.push(t); }
     return out;
-  }, [d.schedule, schedErr]);
+  }, [d.schedule, d.tz, schedErr]);
 
   const problems: string[] = [];
   if (!d.name.trim()) problems.push("Give it a name");
@@ -178,6 +179,35 @@ export function MonitorEditor() {
     setNewWin((x) => ({ ...x, label: "" }));
   };
 
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!editingId) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = window.requestAnimationFrame(() => {
+      (panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? panelRef.current)?.focus();
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        openMonitorEditor(null);
+        return;
+      }
+      if (panelRef.current) trapTabKey(panelRef.current, e);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    const root = document.documentElement;
+    const prevOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown, true);
+      root.style.overflow = prevOverflow;
+      if (previous && document.contains(previous)) previous.focus();
+    };
+  }, [editingId, openMonitorEditor]);
+
   if (!editingId) return null;
   const r = d.rule;
   const hook = loadWebhook();
@@ -185,15 +215,21 @@ export function MonitorEditor() {
   return (
     <div
       className="fixed inset-0 z-[110] flex justify-end loom-overlay animate-fade-in"
+      role="presentation"
       onClick={() => openMonitorEditor(null)}
-      onKeyDown={(e) => { if (e.key === "Escape") openMonitorEditor(null); }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") openMonitorEditor(null);
+      }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={existing ? `Edit ${existing.name}` : "New monitor"}
-        className="loom-focus-panel h-full w-full max-w-xl overflow-y-auto bg-loom-surface border-l border-loom-border p-4 pt-[max(1rem,var(--safe-top))] sm:p-6 space-y-5"
+        className="loom-focus-panel outline-none h-full w-full max-w-xl overflow-y-auto bg-loom-surface border-l border-loom-border p-4 pt-[max(1rem,var(--safe-top))] sm:p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-loom-text">{existing ? "Edit monitor" : "New monitor"}</h2>
@@ -276,7 +312,7 @@ export function MonitorEditor() {
                 <select className="loom-input w-20" aria-label="Operator" value={f.op} onChange={(e) => setMetric({ filters: d.metric.filters!.map((x, j) => (j === i ? { ...x, op: e.target.value as MetricFilter["op"] } : x)) })}>
                   {["=", "!=", ">", ">=", "<", "<=", "contains"].map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>
-                <input className="loom-input flex-1 min-w-0" aria-label="Value" value={f.value} onChange={(e) => setMetric({ filters: d.metric.filters!.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
+                <input className="loom-input flex-1 min-w-0" aria-label="Filter value" value={f.value} onChange={(e) => setMetric({ filters: d.metric.filters!.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
                 <button type="button" className="loom-btn-ghost px-2 rounded-md text-xs" aria-label="Remove filter" onClick={() => setMetric({ filters: d.metric.filters!.filter((_, j) => j !== i) })}>✕</button>
               </div>
             ))}

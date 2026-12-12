@@ -14,6 +14,9 @@ import { chartNumber } from "@/lib/chartNumbers";
 import { FORECAST_METHOD_LABEL, type ForecastMethod } from "@/lib/timeSeriesAnalysis";
 import { FORECAST_SOURCES } from "@/lib/timeSeriesAnalysisSource";
 import type { YAggregateOption } from "@/lib/recommendations";
+import { createChartMonitorDraft } from "@/lib/monitoring/chartBridge";
+import { markRefForRow } from "@/lib/markFocus";
+import { sourceKindFromPath } from "@/lib/sourceRegistry";
 
 const number = (n: number) => Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 3 }) : "Departure from flat baseline";
 
@@ -62,6 +65,7 @@ export default function ChartAnalysisCard() {
     <section className="loom-card p-3 space-y-3" aria-label="Chart anomaly detection">
       <h3 className="text-sm font-semibold">Anomaly detection</h3>
       <p className="text-xs text-loom-muted">{report.description}</p>
+      <p className="text-2xs text-loom-muted">Many flagged points can slow scatter redraws — hide detection if the chart feels heavy.</p>
       <label className="block text-xs">Analyze<select aria-label="Analysis observations" className="loom-input w-full mt-1" value={field} onChange={e => { setField(e.target.value); if (e.target.value && method === "trailing") { setMethod("mad"); setThreshold(3.5); } }}>
         <option value="">{policy.basis === "rows" ? "Default numeric measure" : "Chart values"}</option>
         {numeric.map(name => <option key={name} value={name}>Source rows · {name}</option>)}
@@ -79,10 +83,58 @@ export default function ChartAnalysisCard() {
       {config?.enabled && !report.reason && report.flagged.length === 0 && <EmptyState compact variant="quiet" title="Nothing unusual at this threshold">The current sample stays within your chosen threshold. Lower it to explore smaller departures.</EmptyState>}
       {report.reason && <EmptyState compact variant="data" title="A little more context needed">Try another measure or include more observations before comparing values.</EmptyState>}
       {config?.enabled && report.flagged.length > 0 && <>
-        <button className="loom-btn-ghost text-xs" disabled={!report.rowIndices.length} onClick={() => filterRows(report.rowIndices.map(i => view.sourceIndices[i]))}>Filter table to contributing rows</button>
-        <p className="text-2xs text-loom-muted">Filtering changes the cohort and recalculates detection.</p>
-        <AnalysisResultsTable caption={`Unusual observations${report.flagged.length > 20 ? " · first 20" : ""}`} columns={["Observation", "Values", "Flagged measure", "Score"]}
-          rows={report.flagged.slice(0, 20).map(p => [p.label, p.values.map(number).join(" · "), p.dimension, number(p.score)])} />
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            className="loom-btn-ghost text-xs border border-loom-border"
+            disabled={!report.rowIndices.length}
+            onClick={() => {
+              const indices = report.rowIndices.map((i) => view.sourceIndices[i]!);
+              const st = useLoomStore.getState();
+              filterRows(indices);
+              if (field || chart.yField) st.setStatsFocusColumn(field || chart.yField || null);
+              st.setViewMode("explorer");
+              st.setToast(`Inspecting ${indices.length} outlier row${indices.length === 1 ? "" : "s"} in Explorer`);
+            }}
+          >
+            Inspect {report.rowIndices.length} outlier{report.rowIndices.length === 1 ? "" : "s"} in Explorer
+          </button>
+          {sourceKindFromPath(useLoomStore.getState().selectedFile?.path) && (
+            <button
+              type="button"
+              className="loom-btn-ghost text-xs border border-loom-accent/40 text-loom-accent"
+              onClick={() => createChartMonitorDraft({ anomaly: { sensitivity: threshold, window } })}
+            >
+              Monitor anomalies
+            </button>
+          )}
+        </div>
+        <p className="text-2xs text-loom-muted">Inspecting filters the cohort to these rows and opens Explorer.</p>
+        <AnalysisResultsTable
+          caption={`Unusual observations${report.flagged.length > 20 ? " · first 20" : ""} · click row to pin`}
+          columns={["Observation", "Values", "Flagged measure", "Score"]}
+          rows={report.flagged.slice(0, 20).map((p) => [p.label, p.values.map(number).join(" · "), p.dimension, number(p.score)])}
+          onRowClick={(ri) => {
+            const obs = report.flagged[ri];
+            const rowIdx = obs?.rows[0];
+            if (rowIdx == null || !chart) return;
+            const row = view.rows[rowIdx]!;
+            const identity = [chart.xField, chart.yField, chart.colorField, chart.sizeField].filter(
+              (f): f is string => typeof f === "string" && f.length > 0,
+            );
+            const ref = markRefForRow(rowIdx, view.columns, view.rows, identity);
+            if (!ref) return;
+            useLoomStore.getState().togglePinnedTooltip({
+              chartId: chart.id,
+              ref,
+              rowIndex: view.sourceIndices[rowIdx] ?? rowIdx,
+              row,
+              columns: view.columns,
+            });
+            useLoomStore.getState().setViewMode("chart");
+            useLoomStore.getState().setToast("Pinned observation on chart");
+          }}
+        />
       </>}
       {input.filterRowIndices?.length ? <button className="loom-btn-ghost text-xs" onClick={() => filterRows(null)}>Clear row selection filter</button> : null}
       <details className="text-xs text-loom-muted"><summary className="cursor-pointer">How to interpret these flags</summary><p className="mt-2">MAD uses distance from the median divided by 1.4826 × median absolute deviation. IQR measures distance beyond Q1 or Q3 in interquartile ranges. Z-score uses sample standard deviation. Four observations per comparison group are required; flat baselines flag departures above numerical tolerance. Trailing detection compares only preceding points. These are potential outliers, not probabilities or proof of error. Axis-wise detection can miss unusual combinations of otherwise ordinary coordinates.</p><a className="underline" href="https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm" target="_blank" rel="noreferrer">Method reference · NIST</a></details>

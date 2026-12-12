@@ -1,32 +1,47 @@
 // LOOM-141
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
-import { useEffect } from "react";
+import { useEffect, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import type { ChartRecommendation } from "@/lib/recommendations";
 
-export function useChartShortcuts(ctx: {
-  tooltipLink?: unknown;
-  setTooltipLink?: unknown;
-  activeChart?: unknown;
-  chartSampleRows?: unknown;
-  scatterTooltipRef?: unknown;
-  chartTooltipRef?: unknown;
-  getEffectiveScatterBounds?: unknown;
-  setChartInteractionMode?: unknown;
-  setToast?: unknown;
-  applyBrushSelection?: unknown;
-  setLassoPoints?: unknown;
-  setBrushRect?: unknown;
-  setRulerPins?: unknown;
-  setCrosshairPos?: unknown;
-  setScatterView?: unknown;
-  scatterDataRef?: unknown;
-  stageHostRef?: unknown;
-}): void {
+export type UseChartShortcutsArgs = {
+  tooltipLink: { field: string; value: string } | null;
+  setTooltipLink: (link: { field: string; value: string } | null) => void;
+  activeChart: ChartRecommendation | null;
+  chartSampleRows: { rows: (string | number | boolean | null)[][]; columns: string[] } | null | undefined;
+  scatterTooltipRef: MutableRefObject<{ rowIndex: number } | null>;
+  chartTooltipRef: MutableRefObject<{ rowIndex: number } | null>;
+  getEffectiveScatterBounds: (
+    sd: { xMin: number; xMax: number; yMin: number; yMax: number },
+    view: { scale: number; panX: number; panY: number },
+  ) => { xMin: number; xMax: number; yMin: number; yMax: number };
+  setChartInteractionMode: (mode: "pan" | "crosshair" | "lasso") => void;
+  setToast: (msg: string) => void;
+  applyBrushSelection: (indices: number[]) => void;
+  setLassoPoints: (pts: { x: number; y: number }[]) => void;
+  setBrushRect: Dispatch<SetStateAction<{ x1: number; y1: number; x2: number; y2: number } | null>>;
+  setRulerPins: (pins: { x: number; y: number }[]) => void;
+  setCrosshairPos: (pos: { dataX: number; dataY: number; screenX: number; screenY: number } | null) => void;
+  setScatterView: Dispatch<SetStateAction<{ scale: number; panX: number; panY: number }>>;
+  scatterDataRef: MutableRefObject<{
+    points: { x: number; y: number }[];
+    rowIndices: number[];
+    xMin: number;
+    xMax: number;
+    yMin: number;
+    yMax: number;
+    pad: number;
+    w: number;
+    h: number;
+  } | null>;
+  stageHostRef: RefObject<HTMLDivElement | null>;
+};
+
+export function useChartShortcuts(ctx: UseChartShortcutsArgs): void {
   const {
     tooltipLink, setTooltipLink, activeChart, chartSampleRows, scatterTooltipRef, chartTooltipRef,
     getEffectiveScatterBounds, setChartInteractionMode, setToast, applyBrushSelection, setLassoPoints,
     setBrushRect, setRulerPins, setCrosshairPos, setScatterView, scatterDataRef, stageHostRef,
-  } = ctx as Record<string, never>;
+  } = ctx;
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
         if (e.repeat) return;

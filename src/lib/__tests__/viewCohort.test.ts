@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeViewCohort, resetViewCohortPatch } from "../viewCohort";
+import { buildViewCohortSql } from "../viewCohortSql";
 
 describe("describeViewCohort", () => {
   it("summarizes an empty cohort", () => {
@@ -34,6 +35,27 @@ describe("describeViewCohort", () => {
     expect(d.summary).toMatch(/sort/);
     expect(d.summary).toMatch(/7d/);
     expect(d.summary).toMatch(/color locked/);
+  });
+});
+
+describe("buildViewCohortSql", () => {
+  it("maps filters and sort to a SELECT", () => {
+    const sql = buildViewCohortSql({
+      table: "loom_active",
+      columnStats: [
+        { name: "state", data_type: "VARCHAR", null_count: 0, distinct_count: 1, min_value: null, max_value: null },
+        { name: "score", data_type: "DOUBLE", null_count: 0, distinct_count: 1, min_value: "0", max_value: "10" },
+      ],
+      tableColumnFilters: { state: "CA", score: "> 5" },
+      tableSortColumn: "score",
+      tableSortDir: "desc",
+      limit: 100,
+    });
+    expect(sql).toContain("FROM loom_active");
+    expect(sql).toContain("state");
+    expect(sql).toContain("> 5");
+    expect(sql).toContain("ORDER BY");
+    expect(sql).toContain("LIMIT 100");
   });
 });
 

@@ -134,6 +134,8 @@ export interface CatalogFilter {
   freshness?: CatalogFreshness[];
   /** Keep entries that can be matched on this role (Collections). */
   joinRole?: JoinRole;
+  /** When set with joinRole, both the open dataset and the feed must expose that key. */
+  openJoinKeys?: Partial<Record<JoinRole, string>>;
 }
 
 /**
@@ -150,6 +152,7 @@ export function filterCatalog(entries: CatalogEntry[], f: CatalogFilter): Catalo
     if (f.geo?.length && !f.geo.includes(e.geo)) return;
     if (f.freshness?.length && !f.freshness.includes(e.freshness)) return;
     if (f.joinRole && !e.joinKeys[f.joinRole]) return;
+    if (f.joinRole && f.openJoinKeys && !f.openJoinKeys[f.joinRole]) return;
     if (!terms.length) {
       scored.push({ e, score: 0, i });
       return;

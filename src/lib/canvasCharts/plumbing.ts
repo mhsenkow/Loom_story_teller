@@ -5,11 +5,17 @@
 import type { PlotRect } from "../chartLooks";
 import { aggregateAxisTitle } from "../chartAxes";
 import type { YAggregateOption } from "../recommendations";
-import type { HitTarget } from "../chartTooltip";
+import { formatTooltipNumber, type HitTarget, type TooltipDisplayFormat } from "../chartTooltip";
 import type { ChartRenderOpts } from "../chartRenderTypes";
 
 export function aggregateValues(values: number[], agg: YAggregateOption): number {
   if (agg === "count") return values.length;
+  if (agg === "median") {
+    const finite = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+    if (!finite.length) return 0;
+    const mid = finite.length >> 1;
+    return finite.length % 2 === 1 ? finite[mid]! : (finite[mid - 1]! + finite[mid]!) / 2;
+  }
   let count = 0, sum = 0, min = Infinity, max = -Infinity;
   for (const value of values) {
     if (!Number.isFinite(value)) continue;
@@ -44,4 +50,22 @@ export function setLegend(opts: ChartRenderOpts | undefined, entries: { label: s
 
 export function plotOf(w: number, h: number, pad: number, opts?: ChartRenderOpts): PlotRect {
   return opts?.plotBounds ? { ...opts.plotBounds } : { left: pad, top: pad, right: w - pad, bottom: h - pad };
+}
+
+export function fieldDisplayFormat(opts: ChartRenderOpts | undefined, fieldIdx: number): TooltipDisplayFormat | undefined {
+  const name = fieldIdx >= 0 ? opts?.fieldNames?.[fieldIdx] : undefined;
+  return name ? opts?.fieldFormats?.[name] : undefined;
+}
+
+export function formatAxisTooltip(
+  opts: ChartRenderOpts | undefined,
+  fieldIdx: number,
+  v: number,
+): string {
+  const fmt = fieldDisplayFormat(opts, fieldIdx);
+  const unit =
+    fieldIdx === opts?.measureFieldIdx ? opts?.yUnit
+    : fieldIdx === opts?.dimensionFieldIdx ? opts?.xUnit
+    : null;
+  return formatTooltipNumber(v, unit, fmt);
 }

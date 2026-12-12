@@ -85,7 +85,7 @@ describe("monitorCron", () => {
       list: async ({ prefix }) => ({ keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }),
     };
     const r = await runMonitorCron(kv, NOW, async () => ({ mags: [6] }), parse);
-    expect(r).toEqual({ devices: 2, evaluated: 1 });
+    expect(r).toEqual({ devices: 2, evaluated: 1, truncated: false });
     expect(puts).toEqual(["mon:a"]);
   });
 
@@ -109,7 +109,7 @@ describe("monitorCron", () => {
     };
     const r = await runMonitorCron(kv, NOW, async () => ({ mags: [6] }), parse);
     expect(gets).toEqual([]);
-    expect(r).toEqual({ devices: 0, evaluated: 0 });
+    expect(r).toEqual({ devices: 0, evaluated: 0, truncated: false });
   });
 
   it("clamps uploads and validates webhooks", () => {
@@ -235,5 +235,23 @@ describe("cron safety", () => {
     const b = mergeUpload(withMoments, [mon()], undefined, NOW, [], { dropMoments: ["m3"] });
     expect(b.moments!.map((m) => m.id)).toEqual(["m1"]);
     expect(b.rev).toBe(2);
+  });
+  it("bounds per-tick work with maxDevices and marks truncated when exceeded", async () => {
+    const bundle: CloudBundle = { monitors: [mon()], checks: {}, alerts: [], updatedAt: NOW, syncedAt: NOW };
+    const store = new Map<string, string>([
+      ["mon:d1", JSON.stringify(bundle)],
+      ["mon:d2", JSON.stringify(bundle)],
+      ["mon:d3", JSON.stringify(bundle)],
+    ]);
+    const kv: MonitorKv = {
+      get: async (k) => JSON.parse(store.get(k) ?? "null"),
+      put: async (k, v) => { store.set(k, v); },
+      delete: async (k) => { store.delete(k); },
+      list: async ({ prefix }) => ({ keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }),
+    };
+    const res = await runMonitorCron(kv, NOW, async () => ({ mags: [6] }), parse, async () => {}, { maxDevices: 2 });
+    expect(res.devices).toBe(2);
+    expect(res.evaluated).toBe(2);
+    expect(res.truncated).toBe(true);
   });
 });

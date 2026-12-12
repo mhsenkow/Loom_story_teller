@@ -79,7 +79,7 @@ export function ChartKindGallery({
 }) {
   const titleId = useId();
   const [query, setQuery] = useState(initialQuery);
-  const [fitsOnly, setFitsOnly] = useState(false);
+  const [fitsOnly, setFitsOnly] = useState(true);
   const [family, setFamily] = useState<DiscoverFamily | "all">("all");
   const [active, setActive] = useState(0);
   const [cols, setCols] = useState(4);

@@ -15,7 +15,7 @@ import {
   titlePreferCenter,
 } from "./chartLayout";
 import { titleArrangementRect } from "./canvasArrangement";
-import { formatAxisValue, layoutBandLabels, magnitudeTicks, niceTicks } from "./chartAxes";
+import { formatAxisValue, formatUnitValue, layoutBandLabels, magnitudeTicks, niceTicks } from "./chartAxes";
 import {
   CHART_LABEL_FALLBACK,
   CHART_TEXT_FALLBACK,
@@ -56,6 +56,8 @@ export interface ChartLookOpts {
   tickCount?: number;
   tickRotation?: number;
   yScale?: "linear" | "log" | "symlog" | null;
+  xUnit?: string | null;
+  yUnit?: string | null;
   fontFamily?: string;
   /** A source footnote owns the bottom band — X field title sits above it. */
   sourceFootnote?: boolean;
@@ -470,13 +472,20 @@ export function drawChartTicks(
         ctx.stroke();
       }
       const labelY = Math.min(h - 4, bottom + stub + fontSize + 2);
-      const label = show.xFormat ? show.xFormat(v, xs.step) : formatAxisValue(v, xs.step);
+      const label = show.xFormat
+        ? show.xFormat(v, xs.step)
+        : opts?.xUnit
+          ? formatUnitValue(v, { unit: opts.xUnit, step: xs.step })
+          : formatAxisValue(v, xs.step);
       if (rotDeg !== 0) {
+        const minGap = Math.max(fontSize + 4, Math.abs(Math.cos(rotRad)) * ctx.measureText(label).width * 0.65);
+        if (x - minGap / 2 < lastRight + 4) continue;
         ctx.save();
         ctx.translate(x, labelY);
         ctx.rotate(-rotRad);
         ctx.fillText(label, 0, 0);
         ctx.restore();
+        lastRight = x + minGap / 2;
       } else {
         // Soft-clamp edge labels so they don't clip; skip any that would collide
         const tw = ctx.measureText(label).width;
@@ -503,7 +512,16 @@ export function drawChartTicks(
         ctx.lineTo(left - stub, y);
         ctx.stroke();
       }
-      const label = show.yFormat ? show.yFormat(v, ys.step) : formatAxisValue(v, ys.step);
+      const label = show.yFormat
+        ? show.yFormat(v, ys.step)
+        : opts?.yUnit
+          ? formatUnitValue(v, { unit: opts.yUnit, step: ys.step })
+          : formatAxisValue(v, ys.step);
+      if (opts) {
+        const tw = ctx.measureText(label).width;
+        const prev = (opts as { _maxYTickW?: number })._maxYTickW ?? 0;
+        if (tw > prev) (opts as { _maxYTickW?: number })._maxYTickW = tw;
+      }
       const lx = Math.max(4, left - stub - 4);
       const ly = Math.max(fontSize, Math.min(h - 4, y + fontSize * 0.35));
       if (lastLabelY - ly < fontSize + 4) continue;
@@ -720,9 +738,10 @@ export function drawAxisFieldLabels(
 
   if (yLabel) {
     ctx.save();
-    // Vertically center on the plot; horizontally mid-left gutter, but always
-    // left of ~7-char tick labels (narrow phone / capture layouts have slim pads).
-    const gx = Math.max(fontSize * 0.75 + 2, Math.min(rect.left * 0.38, rect.left - 10, rect.left - 46));
+    // Place Y-axis title clear of rendered Y-axis tick labels with proportional gutter fallback.
+    const measuredY = (opts as { _maxYTickW?: number } | undefined)?._maxYTickW;
+    const tickClearance = measuredY && measuredY > 0 ? measuredY + 18 : 48;
+    const gx = Math.max(fontSize * 0.75 + 2, Math.min(rect.left * 0.35, rect.left - 10, rect.left - tickClearance));
     const gy = (rect.top + rect.bottom) / 2;
     ctx.translate(gx, gy);
     ctx.rotate(-Math.PI / 2);
@@ -1055,5 +1074,24 @@ export function drawChartSourceFootnote(
       });
     }
   }
+  ctx.restore();
+}
+
+/** Small top-right notice when log scale drops non-positive values. */
+export function drawLogOmittedPill(
+  ctx: CanvasRenderingContext2D,
+  rect: PlotRect,
+  count: number,
+  opts?: { fontFamily?: string; themeMuted?: string; mini?: boolean },
+  extra?: { hint?: string },
+) {
+  if (count <= 0 || opts?.mini) return;
+  ctx.save();
+  ctx.font = chartFont(10, opts?.fontFamily ?? "system-ui, sans-serif");
+  ctx.fillStyle = opts?.themeMuted ?? CHART_LABEL_FALLBACK;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  const line = extra?.hint ? `${count} ≤0 omitted (log) · ${extra.hint}` : `${count} ≤0 omitted (log)`;
+  ctx.fillText(line, rect.right - 4, rect.top + 4);
   ctx.restore();
 }

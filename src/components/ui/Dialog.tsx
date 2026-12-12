@@ -7,6 +7,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { lockDocumentScroll } from "@/lib/documentScrollLock";
 import { trapTabKey, getFocusableElements, FOCUSABLE_SELECTOR } from "@/lib/focusTrap";
 import { useKeyboardBottomInset } from "@/lib/useVisualViewport";
 
@@ -95,12 +96,7 @@ export function Dialog({
 
   useEffect(() => {
     if (!open) return;
-    const root = document.documentElement;
-    const prev = root.style.overflow;
-    root.style.overflow = "hidden";
-    return () => {
-      root.style.overflow = prev;
-    };
+    return lockDocumentScroll();
   }, [open]);
 
   if (!open) return null;
@@ -128,26 +124,28 @@ export function Dialog({
       className={`fixed inset-0 flex justify-center loom-overlay animate-fade-in overflow-hidden ${overlayPad} ${className}`}
       style={{ zIndex }}
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      {...labelProps}
-      {...(describedBy ? { "aria-describedby": describedBy } : {})}
+      role="presentation"
     >
-      {!labelledBy && !ariaLabel && (
-        <span id={fallbackLabelId} className="sr-only">
-          Dialog
-        </span>
-      )}
       <div className={`w-full min-w-0 ${frameMax} flex justify-center pointer-events-none`}>
         <div
           ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          {...labelProps}
+          {...(describedBy ? { "aria-describedby": describedBy } : {})}
           className={`loom-card w-full min-w-0 min-h-0 pointer-events-auto shadow-loom-lg border border-loom-border bg-loom-surface overflow-hidden ${stage ? "h-full" : ""} ${panelShape} ${panelClassName}`}
           style={{
             marginBottom: keyboardInset > 0 ? `max(var(--safe-bottom), ${keyboardInset}px)` : undefined,
           }}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
           tabIndex={-1}
         >
+          {!labelledBy && !ariaLabel && (
+            <span id={fallbackLabelId} className="sr-only">
+              Dialog
+            </span>
+          )}
           {children}
         </div>
       </div>

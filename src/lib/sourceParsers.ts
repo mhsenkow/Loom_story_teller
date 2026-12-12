@@ -50,6 +50,10 @@ function parseUsgs(body: unknown): Cell[][] {
       Number(props.tsunami ?? 0) === 1,
       numOrNullVal(props.sig),
       strCell(props.net),
+      numOrNullVal(props.felt),
+      numOrNullVal(props.cdi),
+      numOrNullVal(props.mmi),
+      strCell(props.alert),
     ]);
   }
   return out;

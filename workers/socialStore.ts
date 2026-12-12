@@ -72,6 +72,7 @@ export function wilsonLower(up: number, down: number, z = 1.28): number {
 
 export class SocialStore {
   private prunedAt = 0;
+  private cachedSummary: { at: number; value: SocialSummary } | null = null;
 
   constructor(private readonly sql: SqlLike) {
     sql.exec(`CREATE TABLE IF NOT EXISTS items (
@@ -148,6 +149,9 @@ export class SocialStore {
   }
 
   summary(now = Date.now()): SocialSummary {
+    if (this.cachedSummary && now - this.cachedSummary.at < 60_000) {
+      return this.cachedSummary.value;
+    }
     const counts: SocialSummary["counts"] = {};
     for (const r of this.sql
       .exec<{ key: string; up: number; down: number; comments: number }>(
@@ -184,7 +188,9 @@ export class SocialStore {
       )
       .toArray()
       .map((c) => ({ ...c, body: c.body.slice(0, 200) }));
-    return { generatedAt: now, counts, latest, favorites, leastLiked, discussed, recent };
+    const value: SocialSummary = { generatedAt: now, counts, latest, favorites, leastLiked, discussed, recent };
+    this.cachedSummary = { at: now, value };
+    return value;
   }
 
   // ---- writes --------------------------------------------------------
@@ -227,6 +233,7 @@ export class SocialStore {
         now,
       );
     this.event(voter, net, "vote", now);
+    this.cachedSummary = null;
     return { ok: true, value: { item: this.item(key)!, myVote: value } };
   }
 
@@ -258,6 +265,7 @@ export class SocialStore {
     );
     this.sql.exec(`UPDATE items SET comments = comments + 1, active = ? WHERE key = ?`, now, key);
     this.event(voter, net, "comment", now);
+    this.cachedSummary = null;
     return { ok: true, value: { id, key, name: shown, body, at: now, own: true } };
   }
 
@@ -279,9 +287,28 @@ export class SocialStore {
     const networks = new Set(rows.map((r) => (others.includes(r.net) ? net : r.net))).size;
     const hide = !row.hidden && networks >= REPORTS_TO_HIDE;
     this.sql.exec(`UPDATE comments SET reports = ?, hidden = ? WHERE id = ?`, networks, hide || row.hidden ? 1 : 0, commentId);
-    if (hide) this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
+    if (hide) {
+      this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
+      this.cachedSummary = null;
+    }
     this.event(voter, net, "report", now);
     return { ok: true, value: { hidden: hide || !!row.hidden } };
+  }
+
+  /** Moderator override: restore a falsely report-hidden comment or hide an abusive one. */
+  moderateComment(commentId: string, hidden: boolean): SocialResult<{ id: string; hidden: boolean }> {
+    const row = this.sql
+      .exec<{ key: string; hidden: number }>(`SELECT key, hidden FROM comments WHERE id = ?`, commentId)
+      .toArray()[0];
+    if (!row) return { ok: false, status: 404, error: "Comment not found." };
+    const want = hidden ? 1 : 0;
+    if (row.hidden !== want) {
+      this.sql.exec(`UPDATE comments SET hidden = ? WHERE id = ?`, want, commentId);
+      const delta = want === 1 ? -1 : 1;
+      this.sql.exec(`UPDATE items SET comments = MAX(0, comments + ?) WHERE key = ?`, delta, row.key);
+      this.cachedSummary = null;
+    }
+    return { ok: true, value: { id: commentId, hidden } };
   }
 
   deleteOwn(commentId: string, voter: string): SocialResult<{ deleted: true }> {
@@ -289,7 +316,10 @@ export class SocialStore {
     if (!row || row.voter !== voter) return { ok: false, status: 404, error: "That comment is gone." };
     this.sql.exec(`DELETE FROM comments WHERE id = ?`, commentId);
     this.sql.exec(`DELETE FROM reports WHERE comment = ?`, commentId);
-    if (!row.hidden) this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
+    if (!row.hidden) {
+      this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
+      this.cachedSummary = null;
+    }
     return { ok: true, value: { deleted: true } };
   }
 

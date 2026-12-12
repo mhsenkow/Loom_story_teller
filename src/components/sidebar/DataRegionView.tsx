@@ -12,8 +12,6 @@ const DataLibraryAssets = dynamic(
   },
 );
 import {
-  useEffect,
-  useMemo,
   useState,
   type ChangeEvent,
   type ComponentType,
@@ -28,16 +26,12 @@ import {
 } from "@/lib/webDataFolder";
 import { requestDiscoverScan } from "@/lib/discoverStories";
 import {
-  fetchDataGovRecentCsv,
-  fetchUkDataRecentCsv,
   isDesktop,
   saveCsvToFolder,
   type DataGovDataset,
-  type DataGovSortKey,
 } from "@/lib/tauri";
-import { CkanDiscoverToolbar } from "./CkanDiscoverToolbar";
+import { CkanPortalSection, useCkanCatalog } from "./CkanPortalSection";
 import { DatasetPreviewModal } from "./DatasetPreviewModal";
-import { DiscoverDatasetCard } from "./DiscoverDatasetCard";
 import { FeedBrowser } from "./FeedBrowser";
 import { PublicPortalsSection } from "./PublicPortalsSection";
 import { packRef } from "@/lib/sourceRef";
@@ -46,13 +40,7 @@ import {
   SaveButton,
   SourcePrefMenu,
 } from "@/components/SourcePrefControls";
-import {
-  DATA_GOV_ROW_OPTIONS,
-  SectionHeading,
-  filterDatasetsLocal,
-  ipcErrorMessage,
-} from "./shared";
-import { uniqueDatasets } from "@/lib/openDataCatalog";
+import { SectionHeading } from "./shared";
 
 const CatalogSectionLoading = () => (
   <section className="rounded-lg border border-loom-border/70 bg-loom-surface/40 p-3 text-xs text-loom-muted">
@@ -147,35 +135,8 @@ export function DataRegionView({
   );
   const [portal, setPortal] = useState("feeds");
   const [catalogPage, setCatalogPage] = useState(1);
-  const [dataGovDatasets, setDataGovDatasets] = useState<DataGovDataset[]>([]);
-  const [dataGovLoading, setDataGovLoading] = useState(false);
-  const [dataGovError, setDataGovError] = useState<string | null>(null);
-  const [dataGovRequest, setDataGovRequest] = useState<{
-    q: string;
-    sort: DataGovSortKey;
-    rows: (typeof DATA_GOV_ROW_OPTIONS)[number];
-  }>({
-    q: "",
-    sort: "newest",
-    rows: 80,
-  });
-  const [dataGovQueryDraft, setDataGovQueryDraft] = useState("");
-  const [dataGovLocalFilter, setDataGovLocalFilter] = useState("");
-
-  const [ukDatasets, setUkDatasets] = useState<DataGovDataset[]>([]);
-  const [ukLoading, setUkLoading] = useState(false);
-  const [ukError, setUkError] = useState<string | null>(null);
-  const [ukRequest, setUkRequest] = useState<{
-    q: string;
-    sort: DataGovSortKey;
-    rows: (typeof DATA_GOV_ROW_OPTIONS)[number];
-  }>({
-    q: "",
-    sort: "newest",
-    rows: 80,
-  });
-  const [ukQueryDraft, setUkQueryDraft] = useState("");
-  const [ukLocalFilter, setUkLocalFilter] = useState("");
+  const usCatalog = useCkanCatalog("us", section === "discover" && portal === "us");
+  const ukCatalog = useCkanCatalog("uk", section === "discover" && portal === "uk");
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -184,71 +145,6 @@ export function DataRegionView({
     null,
   );
   const isTauriEnv = isDesktop();
-
-  const dataGovFiltered = useMemo(
-    () => filterDatasetsLocal(dataGovDatasets, dataGovLocalFilter),
-    [dataGovDatasets, dataGovLocalFilter],
-  );
-  const ukFiltered = useMemo(
-    () => filterDatasetsLocal(ukDatasets, ukLocalFilter),
-    [ukDatasets, ukLocalFilter],
-  );
-
-  useEffect(() => {
-    if (section !== "discover" || portal !== "us") return;
-    let cancelled = false;
-    setDataGovLoading(true);
-    setDataGovError(null);
-    fetchDataGovRecentCsv({
-      rows: dataGovRequest.rows,
-      query: dataGovRequest.q || undefined,
-      sort: dataGovRequest.sort,
-    })
-      .then((datasets) => {
-        if (cancelled) return;
-        setDataGovDatasets(uniqueDatasets(datasets));
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setDataGovError(
-          ipcErrorMessage(e) || "Failed to load Data.gov datasets",
-        );
-        setDataGovDatasets([]);
-      })
-      .finally(() => {
-        if (!cancelled) setDataGovLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dataGovRequest, section, portal]);
-
-  useEffect(() => {
-    if (section !== "discover" || portal !== "uk") return;
-    let cancelled = false;
-    setUkLoading(true);
-    setUkError(null);
-    fetchUkDataRecentCsv({
-      rows: ukRequest.rows,
-      query: ukRequest.q || undefined,
-      sort: ukRequest.sort,
-    })
-      .then((datasets) => {
-        if (!cancelled) setUkDatasets(uniqueDatasets(datasets));
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setUkError(ipcErrorMessage(e) || "Failed to load UK datasets");
-          setUkDatasets([]);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setUkLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ukRequest, section, portal]);
 
   async function handleSaveToFolder(
     url: string,
@@ -334,7 +230,7 @@ export function DataRegionView({
   );
 
   return (
-    <div className="data-library-root flex flex-col flex-1 min-h-0 overflow-hidden animate-enter">
+    <div id="data-library" className="data-library-root flex flex-col flex-1 min-h-0 overflow-hidden animate-enter">
       <header className="library-masthead">
         <div className="library-brand">
           <button
@@ -626,212 +522,23 @@ export function DataRegionView({
             </section>
           </>
         )}
-        {section === "discover" && portal === "us" && (
-          <>
-            {/* Data.gov: discover recent CSVs — list or grid when expanded */}
-            <section className="space-y-3">
-              <SectionHeading
-                title="Data.gov"
-                lede={
-                  isWeb
-                    ? "US open data — Explore loads CSV and opens Chart."
-                    : "Search and save CSVs into your folder."
-                }
-                meta={
-                  !dataGovLoading && dataGovDatasets.length > 0
-                    ? dataGovLocalFilter.trim()
-                      ? `${dataGovFiltered.length}/${dataGovDatasets.length}`
-                      : `${dataGovDatasets.length}`
-                    : undefined
-                }
-              />
-              <CkanDiscoverToolbar
-                queryDraft={dataGovQueryDraft}
-                onQueryDraftChange={setDataGovQueryDraft}
-                onSearch={() =>
-                  setDataGovRequest((r) => ({
-                    ...r,
-                    q: dataGovQueryDraft.trim(),
-                  }))
-                }
-                sort={dataGovRequest.sort}
-                onSortChange={(sort) =>
-                  setDataGovRequest((r) => ({ ...r, sort }))
-                }
-                rowLimit={dataGovRequest.rows}
-                onRowLimitChange={(rows) =>
-                  setDataGovRequest((r) => ({ ...r, rows }))
-                }
-                localFilter={dataGovLocalFilter}
-                onLocalFilterChange={setDataGovLocalFilter}
-                loading={dataGovLoading}
-              />
-              {dataGovLoading && (
-                <p className="text-2xs text-loom-muted px-1 py-2">Loading…</p>
-              )}
-              {dataGovError && (
-                <p
-                  className="text-2xs text-loom-warning-text px-1 py-1"
-                  role="alert"
-                >
-                  {dataGovError}
-                </p>
-              )}
-              {!dataGovLoading &&
-                !dataGovError &&
-                dataGovDatasets.length === 0 && (
-                  <p className="text-2xs text-loom-muted px-1 py-2">
-                    No datasets matched. Try different search terms.
-                  </p>
-                )}
-              <div className={expanded ? "library-catalog-grid" : "space-y-3"}>
-                {dataGovFiltered.slice(0, catalogPage * 12).map((ds) => (
-                  <DiscoverDatasetCard
-                    key={ds.id}
-                    dataset={ds}
-                    expanded={expanded}
-                    isWeb={canLoadInBrowser}
-                    canSaveToFolder={!!canSaveToFolder}
-                    isScanning={isScanning}
-                    loadingId={loadingId}
-                    savingId={savingId}
-                    onPreview={() => setPreviewDataset(ds)}
-                    onExplore={(url, filename, id) =>
-                      handleLoadCsv(url, filename, id)
-                    }
-                    onSave={handleSaveToFolder}
-                  />
-                ))}
-              </div>
-              {dataGovFiltered.length > catalogPage * 12 && (
-                <button
-                  type="button"
-                  className="loom-btn-ghost min-h-11 w-full"
-                  onClick={() => setCatalogPage((p) => p + 1)}
-                >
-                  Show 12 more datasets
-                </button>
-              )}
-              <a
-                href="https://data.gov/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent shrink-0"
-              >
-                Browse all on Data.gov
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" />
-                </svg>
-              </a>
-            </section>
-          </>
-        )}
-        {section === "discover" && portal === "uk" && (
-          <>
-            {/* data.gov.uk — same card UI + preview modal */}
-            <section>
-              <SectionHeading
-                title="data.gov.uk"
-                lede={
-                  isWeb
-                    ? "UK open data — same Explore flow as Data.gov."
-                    : "Same search and save controls as Data.gov."
-                }
-                meta={
-                  !ukLoading && ukDatasets.length > 0
-                    ? ukLocalFilter.trim()
-                      ? `${ukFiltered.length}/${ukDatasets.length}`
-                      : `${ukDatasets.length}`
-                    : undefined
-                }
-              />
-              <CkanDiscoverToolbar
-                queryDraft={ukQueryDraft}
-                onQueryDraftChange={setUkQueryDraft}
-                onSearch={() =>
-                  setUkRequest((r) => ({ ...r, q: ukQueryDraft.trim() }))
-                }
-                sort={ukRequest.sort}
-                onSortChange={(sort) => setUkRequest((r) => ({ ...r, sort }))}
-                rowLimit={ukRequest.rows}
-                onRowLimitChange={(rows) =>
-                  setUkRequest((r) => ({ ...r, rows }))
-                }
-                localFilter={ukLocalFilter}
-                onLocalFilterChange={setUkLocalFilter}
-                loading={ukLoading}
-              />
-              {ukLoading && (
-                <p className="text-2xs text-loom-muted px-1 py-2">Loading…</p>
-              )}
-              {ukError && (
-                <p
-                  className="text-2xs text-loom-warning-text px-1 py-1"
-                  role="alert"
-                >
-                  {ukError}
-                </p>
-              )}
-              {!ukLoading && !ukError && ukDatasets.length === 0 && (
-                <p className="text-2xs text-loom-muted px-1 py-2">
-                  No CSV datasets found. Try different search terms.
-                </p>
-              )}
-              <div className={expanded ? "library-catalog-grid" : "space-y-3"}>
-                {ukFiltered.slice(0, catalogPage * 12).map((ds) => (
-                  <DiscoverDatasetCard
-                    key={ds.id}
-                    dataset={ds}
-                    expanded={expanded}
-                    isWeb={canLoadInBrowser}
-                    canSaveToFolder={!!canSaveToFolder}
-                    isScanning={isScanning}
-                    loadingId={loadingId}
-                    savingId={savingId}
-                    onPreview={() => setPreviewDataset(ds)}
-                    onExplore={(url, filename, id) =>
-                      handleLoadCsv(url, filename, id)
-                    }
-                    onSave={handleSaveToFolder}
-                  />
-                ))}
-              </div>
-              {ukFiltered.length > catalogPage * 12 && (
-                <button
-                  type="button"
-                  className="loom-btn-ghost min-h-11 w-full"
-                  onClick={() => setCatalogPage((p) => p + 1)}
-                >
-                  Show 12 more datasets
-                </button>
-              )}
-              <a
-                href="https://data.gov.uk"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent shrink-0"
-              >
-                Browse all on data.gov.uk
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" />
-                </svg>
-              </a>
-            </section>
-          </>
+        {section === "discover" && (portal === "us" || portal === "uk") && (
+          <CkanPortalSection
+            region={portal}
+            catalog={portal === "us" ? usCatalog : ukCatalog}
+            isWeb={isWeb}
+            expanded={expanded}
+            canLoadInBrowser={canLoadInBrowser}
+            canSaveToFolder={!!canSaveToFolder}
+            isScanning={isScanning}
+            loadingId={loadingId}
+            savingId={savingId}
+            catalogPage={catalogPage}
+            onShowMore={() => setCatalogPage((p) => p + 1)}
+            onPreview={setPreviewDataset}
+            onExplore={(url, filename, id) => handleLoadCsv(url, filename, id)}
+            onSave={handleSaveToFolder}
+          />
         )}
         {section === "discover" && portal === "feeds" && (
           <>

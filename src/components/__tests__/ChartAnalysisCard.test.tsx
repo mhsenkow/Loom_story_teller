@@ -23,8 +23,10 @@ it("runs, hides, restores and removes detection; filters by original sample row"
   fireEvent.click(screen.getByRole("button", { name: "Hide detection" }));
   expect(screen.getByText("Detection hidden.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show detection" }));
-  fireEvent.click(screen.getByRole("button", { name: "Filter table to contributing rows" }));
+  fireEvent.click(screen.getByRole("button", { name: /Inspect 1 outlier in Explorer/ }));
   expect(useLoomStore.getState().tableFilterRowIndices).toEqual([11]);
+  expect(useLoomStore.getState().viewMode).toBe("explorer");
+  expect(useLoomStore.getState().statsFocusColumn).toBe("y");
   fireEvent.click(screen.getByRole("button", { name: "Clear row selection filter" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove detection" }));
   expect(useLoomStore.getState().smartResults?.chartAnomaly).toBeNull();

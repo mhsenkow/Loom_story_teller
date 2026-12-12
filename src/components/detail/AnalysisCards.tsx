@@ -11,6 +11,7 @@ import { timeBuckets } from "@/lib/canvasCharts/axisHelpers";
 import { buildXModel } from "@/lib/chartAxes";
 import { useLoomStore } from "@/lib/store";
 import { createChartMonitorDraft } from "@/lib/monitoring/chartBridge";
+import { chartForecast } from "@/lib/chartAnalysis";
 import { analysisScope, analysisUnavailable, calendarStepMonths, FORECAST_METHOD_LABEL, type ForecastMethod, type TimeSeriesAnalysis } from "@/lib/timeSeriesAnalysis";
 import { FocusCurtain } from "./FocusCurtain";
 import { ForecastMethodList } from "./ForecastCurtain";
@@ -59,6 +60,7 @@ function AnalysisCard({ title, outcome, status, explained, onExplain, children, 
 
 export default function AnalysisCards() {
   const { chart, config, update, unavailable, series } = useAnalysisConfig();
+  const sampleRows = useLoomStore((s) => s.sampleRows);
   const presetMonths = config.forecast?.horizonMonths;
   const [horizon, setHorizon] = useState(
     presetMonths && series.stepMonths ? Math.min(50, Math.max(1, Math.round(presetMonths / series.stepMonths))) : (config.forecast?.horizon ?? 7),
@@ -80,6 +82,22 @@ export default function AnalysisCards() {
     setSeason(next);
     if (config.forecast) update({ forecast: { ...config.forecast, method, season: next } });
   };
+  const holtFit = useMemo(() => {
+    if (!chart?.yField || !sampleRows?.rows.length) return null;
+    const agg = chart.yAggregate ?? "mean";
+    const preview = chartForecast(
+      sampleRows.rows,
+      sampleRows.columns,
+      chart.xField,
+      chart.yField,
+      agg,
+      7,
+      "holt",
+      season,
+      true,
+    );
+    return preview.forecast?.holt ?? null;
+  }, [chart, sampleRows, season]);
   return <div className="space-y-3">
     <div><h2 className="text-base font-semibold">Go beyond the line</h2><p className="text-xs text-loom-muted mt-1">Add a layer. Open the explanation when the method needs a closer look.</p></div>
     {unavailable && <p className="text-xs p-3 rounded border border-loom-border text-loom-muted">{unavailable}</p>}
@@ -106,7 +124,7 @@ export default function AnalysisCards() {
     </AnalysisCard>
     <p className="text-2xs text-loom-muted">First draft · layers are session-only and included in PNG captures. Shared links, saved views, and Vega SVG do not include these layers.</p>
     <FocusCurtain open={curtain === "forecast"} title="Compare forecast methods" onClose={() => setCurtain(null)}>
-      <ForecastMethodList method={method} season={season} code={FORECAST_SOURCES[method] ?? ""} onMethod={chooseMethod} onSeason={chooseSeason} />
+      <ForecastMethodList method={method} season={season} code={FORECAST_SOURCES[method] ?? ""} holt={holtFit} onMethod={chooseMethod} onSeason={chooseSeason} />
     </FocusCurtain>
     <FocusCurtain open={curtain === "anomaly"} title="How unusual points are found" onClose={() => setCurtain(null)}>
       <div className="space-y-3 text-sm text-loom-text">

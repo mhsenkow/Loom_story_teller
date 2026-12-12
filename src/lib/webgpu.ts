@@ -77,7 +77,11 @@ export class LoomRenderer {
     [0, 0.706, 0.847], [0.906, 0.486, 0.361], [0.635, 0.608, 0.996], [0.455, 0.725, 1],
   ];
 
-  async init(canvas: HTMLCanvasElement, deviceLease: SharedGpuDeviceLease): Promise<boolean> {
+  async init(
+    canvas: HTMLCanvasElement,
+    deviceLease: SharedGpuDeviceLease,
+    onDeviceLost?: () => void,
+  ): Promise<boolean> {
     const gen = ++this.initGeneration;
     this.disposed = false;
     this.deviceLost = false;
@@ -99,6 +103,7 @@ export class LoomRenderer {
         this.deviceLost = true;
         this.device = null;
         this.context = null;
+        onDeviceLost?.();
       });
 
       this.context = canvas.getContext("webgpu") as GPUCanvasContext;

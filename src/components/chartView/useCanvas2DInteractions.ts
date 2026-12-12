@@ -1,5 +1,4 @@
 // Canvas 2D mark hover, keyboard focus, pins, and tooltip picking (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
 import { useCallback, useEffect, useMemo, type MutableRefObject, type RefObject } from "react";
 import type React from "react";
@@ -33,12 +32,16 @@ import {
 import {
   chromeSectionFor,
   pickChartChromeRegion,
+  type ChartChromeFocus,
+  type ChartChromeSection,
   type ChartChromeTarget,
 } from "@/lib/chartChromeLink";
+import { pickLegendSwatch } from "@/lib/chartLegend";
 import { cubeCellTooltip, dataCubeChartView, pickDataCubeCell, type DataCube, type DataCubeRenderOpts } from "@/lib/dataCube";
 import type { CubeHoverCell } from "@/components/DataCubePivot";
-import { useLoomStore } from "@/lib/store";
+import { useLoomStore, type PanelTab } from "@/lib/store";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
+import type { ChartRecommendation } from "@/lib/recommendations";
 
 export type ChartTooltipState = {
   clientX: number;
@@ -49,15 +52,7 @@ export type ChartTooltipState = {
 } | null;
 
 export type UseCanvas2DInteractionsArgs = {
-  activeChart: {
-    id: string;
-    kind: string;
-    xField?: string;
-    yField?: string;
-    colorField?: string | null;
-    sizeField?: string | null;
-    tooltipKeyField?: string | null;
-  } | null;
+  activeChart: ChartRecommendation | null;
   markIdentity: string[];
   pointSize: number;
   tooltipPresentation: string;
@@ -69,6 +64,7 @@ export type UseCanvas2DInteractionsArgs = {
     rowIndex: number;
     row: (string | number | boolean | null)[];
     columns: string[];
+    caption?: string;
   }[];
   togglePinnedTooltip: (args: {
     chartId: string;
@@ -83,10 +79,10 @@ export type UseCanvas2DInteractionsArgs = {
   setScatterTooltip?: React.Dispatch<React.SetStateAction<ChartTooltipState>>;
   setHoveredRowIndex: (index: number | null) => void;
   setCubeHover: React.Dispatch<React.SetStateAction<CubeHoverCell | null>>;
-  setChartChromeFocus: (focus: { section: string; target: ChartChromeTarget; source: "chart" }) => void;
+  setChartChromeFocus: (focus: ChartChromeFocus | null) => void;
   setPanelOpen: (open: boolean) => void;
-  setPanelTab: (tab: string) => void;
-  setChartPanelSection: (section: string) => void;
+  setPanelTab: (tab: PanelTab) => void;
+  setChartPanelSection: (section: ChartChromeSection) => void;
   chromeHover: ChartChromeTarget | null;
   setChromeHover: React.Dispatch<React.SetStateAction<ChartChromeTarget | null>>;
   chartChromeFocus: { target?: ChartChromeTarget } | null;
@@ -116,7 +112,7 @@ export type UseCanvas2DInteractionsArgs = {
     yScale?: YScaleKind;
     plot?: { left: number; top: number; right: number; bottom: number };
   } | null>;
-  sampleRowsRef: MutableRefObject<{ rows: unknown[][]; columns: string[] } | null | undefined>;
+  sampleRowsRef: MutableRefObject<{ rows: (string | number | boolean | null)[][]; columns: string[] } | null | undefined>;
   focusLayerRef: RefObject<HTMLCanvasElement | null>;
   pinnedBoxesRef: MutableRefObject<CalloutBox[]>;
   cubeFrameRef: MutableRefObject<{
@@ -327,6 +323,14 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
         if (chrome) {
           setChromeHover((prev) => (prev === chrome ? prev : chrome));
           if (intent === "down") {
+            if (chrome === "legend") {
+              const series = pickLegendSwatch(chartX, chartY, hit.chromeLayout?.legendSwatches);
+              if (series) {
+                const st = useLoomStore.getState();
+                st.setFocusedSeries(st.focusedSeries === series ? null : series);
+                return;
+              }
+            }
             const section = chromeSectionFor(chrome);
             setChartChromeFocus({ section, target: chrome, source: "chart" });
             setPanelOpen(true);
@@ -437,7 +441,9 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     const taken: CalloutBox[] = [];
     resolved.forEach(({ p, hit }, i) => {
       if (!hit) return;
-      const box = drawPinnedCallout(ctx, hit, calloutLines(p.columns, p.row), frame, ink, {
+      const body = calloutLines(p.columns, p.row);
+      const lines = p.caption?.trim() ? ([["Note", p.caption.trim()]] as [string, string][]).concat(body).slice(0, 6) : body;
+      const box = drawPinnedCallout(ctx, hit, lines, frame, ink, {
         fontFamily: chartFontStack(chartFontFamily),
         fontSize: chartRenderOpts.axisFontSize ?? 12,
         badge: resolved.length > 1 ? String(i + 1) : undefined,

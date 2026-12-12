@@ -156,7 +156,11 @@ import {
   vehicleRecallRows,
 } from "./extraSources";
 import { assertHttpUrlAllowed, fetchWithSsrfGuard } from "../src/lib/ssrfGuard";
-import { applyBaselineSecurityHeaders, baselineSecurityHeaderRecord } from "../src/lib/securityHeaders";
+import {
+  applyAppShellSecurityHeaders,
+  applyBaselineSecurityHeaders,
+  baselineSecurityHeaderRecord,
+} from "../src/lib/securityHeaders";
 import { noteSourceOutcome, readSourceHealth } from "./sourceHealth";
 import {
   AIRCRAFT_FETCH_BUDGET_MS,
@@ -205,6 +209,8 @@ export interface Env {
   SOCIAL?: DurableObjectNamespace<SocialHub>;
   /** Optional: seeds the hash secret the first time SocialHub runs. It is fixed after that. */
   SOCIAL_PEPPER?: string;
+  /** Optional Cloudflare Turnstile secret key to challenge community writes. */
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 /** Product host for share links — never mint mhsenkow.workers.dev URLs for recipients. */
@@ -235,9 +241,62 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization",
 };
 
-/** Sandbox published HTML so scripts cannot read loom.ibm.io storage. */
+/** Sandbox published HTML so scripts cannot read loom.ibm.io storage or hijack top navigation. */
 const STORY_HTML_CSP =
-  "sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation; default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+function escHtmlText(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeStoryHref(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "https:" || u.protocol === "http:") return u.href;
+  } catch {
+    /* ignore */
+  }
+  return fallback;
+}
+
+/** Server-rendered story HTML template for structured payloads (zero untrusted HTML). */
+function renderStructuredStoryHtml(
+  story: {
+    title?: string;
+    subtitle?: string;
+    description?: string;
+    openUrl?: string;
+    footnote?: string;
+    alt?: string;
+  },
+  origin: string,
+): string {
+  const title = escHtmlText((story.title || "Loom chart").slice(0, 140));
+  const subtitle = story.subtitle ? escHtmlText(story.subtitle.slice(0, 240)) : "";
+  const desc = escHtmlText((story.description || story.subtitle || "Interactive chart created in Loom.").slice(0, 240));
+  const openUrl = escHtmlText(safeStoryHref(story.openUrl, origin));
+  const alt = escHtmlText((story.alt || story.title || "Loom chart").slice(0, 240));
+  const footnote = story.footnote ? escHtmlText(story.footnote.slice(0, 240)) : "";
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — Loom</title><meta name="description" content="${desc}"><meta property="og:type" content="article"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="__LOOM_PAGE_URL__"><meta property="og:image" content="__LOOM_OG_IMG__"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${desc}"><meta name="twitter:image" content="__LOOM_OG_IMG__"><link rel="canonical" href="__LOOM_PAGE_URL__"><link rel="alternate" type="application/json+oembed" href="__LOOM_OEMBED_URL__" title="${title}"><style>body{margin:0;background:#0a0a0c;color:#f4f4f6;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px;box-sizing:border-box}main{max-width:960px;width:100%;display:grid;gap:16px}h1{margin:0;font-size:clamp(20px,3vw,30px);line-height:1.2}p{margin:0;color:#b4b4c0;font-size:15px}figure{margin:0;background:#121216;border:1px solid #26262e;border-radius:12px;overflow:hidden}img{display:block;width:100%;height:auto}footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:#9b9ba8}a{display:inline-block;padding:10px 16px;border-radius:8px;background:#6a5ce0;color:#fff;text-decoration:none;font-weight:600}</style></head><body><main><header><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</header><figure><img src="__LOOM_SHARE_IMG__" alt="${alt}"></figure><footer><span>${footnote || "Shared from Loom"}</span><a data-loom-open="1" href="${openUrl}" target="_blank" rel="noopener noreferrer">Open this chart in Loom</a></footer></main></body></html>`;
+}
+
+/** Strip dangerous executable/phishing tags and attributes from legacy client-submitted story HTML. */
+function sanitizeStoryHtml(raw: string): string {
+  return raw
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<(?:iframe|object|embed|applet|base)\b[^>]*>[\s\S]*?<\/(?:iframe|object|embed|applet|base)>/gi, "")
+    .replace(/<(?:iframe|object|embed|applet|base|form|input|textarea|select|button)\b[^>]*\/?>/gi, "")
+    .replace(/<\/(?:form|textarea|select|button)>/gi, "")
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src|action)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2/gi, '$1="#"');
+}
 
 /** Browser cache short; edge can hold a bit longer and purge on DELETE. */
 const STORY_BROWSER_MAX_AGE = 300;
@@ -449,8 +508,8 @@ export function fetchCsvAuthorized(request: Request, env?: Env): boolean {
   return false;
 }
 
-function jsonFor(request: Request, data: unknown, status = 200): Response {
-  const headers = new Headers({ "Content-Type": "application/json", ...corsHeadersFor(request) });
+function jsonFor(request: Request, data: unknown, status = 200, env?: Env): Response {
+  const headers = new Headers({ "Content-Type": "application/json", ...corsHeadersFor(request, env) });
   applyBaselineSecurityHeaders(headers);
   return new Response(JSON.stringify(data), { status, headers });
 }
@@ -475,26 +534,29 @@ export async function handleFetchCsv(
   env?: Env,
 ): Promise<Response> {
   if (!fetchCsvAuthorized(request, env)) {
-    return jsonFor(request, { error: "Forbidden origin" }, 403);
+    return jsonFor(request, { error: "Forbidden origin" }, 403, env);
   }
   const ip = clientIp(request);
-  if (!allowRequest(`fetch-csv:${ip}`, 60, 60_000)) {
-    return jsonFor(request, { error: "Too many fetches — try again later" }, 429);
+  const allowed = env?.LOOM_STORIES
+    ? await rateLimitAllow(env, "fetch-csv", ip, 60, 60_000)
+    : allowRequest(`fetch-csv:${ip}`, 60, 60_000);
+  if (!allowed) {
+    return jsonFor(request, { error: "Too many fetches — try again later" }, 429, env);
   }
 
   const target = requestUrl.searchParams.get("url");
-  if (!target) return jsonFor(request, { error: "Missing url" }, 400);
+  if (!target) return jsonFor(request, { error: "Missing url" }, 400, env);
   let parsed: URL;
   try {
     parsed = new URL(target);
   } catch {
-    return jsonFor(request, { error: "Invalid url" }, 400);
+    return jsonFor(request, { error: "Invalid url" }, 400, env);
   }
   try {
     assertHttpUrlAllowed(parsed);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Host not allowed";
-    return jsonFor(request, { error: msg }, 400);
+    return jsonFor(request, { error: msg }, 400, env);
   }
 
   const cache = caches.default;
@@ -503,7 +565,7 @@ export async function handleFetchCsv(
   if (cached) {
     const outHeaders = new Headers(cached.headers);
     outHeaders.set("X-Loom-Cache", "HIT");
-    for (const [k, v] of Object.entries(corsHeadersFor(request))) outHeaders.set(k, v);
+    for (const [k, v] of Object.entries(corsHeadersFor(request, env))) outHeaders.set(k, v);
     applyBaselineSecurityHeaders(outHeaders);
     return new Response(cached.body, { status: cached.status, headers: outHeaders });
   }
@@ -573,7 +635,7 @@ export async function handleFetchCsv(
     "Content-Type": "text/csv; charset=utf-8",
     "X-Loom-Cache": "MISS",
     ...(truncated ? { "X-Loom-Truncated": "1" } : {}),
-    ...corsHeadersFor(request),
+    ...corsHeadersFor(request, env),
     ...baselineSecurityHeaderRecord(),
   });
   applyBaselineSecurityHeaders(outHeaders);
@@ -2251,13 +2313,36 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
 
   const parsedStory = await parseJsonBody(request, MAX_STORY_POST_BYTES);
   if (!parsedStory.ok) return parsedStory.response;
-  const payload = parsedStory.data as { html?: string; title?: string; ogImage?: string; data?: unknown };
-  let html = payload.html?.trim() ?? "";
-  if (!html || utf8ByteLength(html) > MAX_STORY_HTML_BYTES) {
-    return json({ error: "HTML missing or too large (4MB max)" }, 400);
-  }
-  if (!html.includes("<html") && !html.includes("<HTML")) {
-    return json({ error: "Expected an HTML document" }, 400);
+  const payload = parsedStory.data as {
+    html?: string;
+    story?: {
+      title?: string;
+      subtitle?: string;
+      description?: string;
+      openUrl?: string;
+      footnote?: string;
+      alt?: string;
+    };
+    title?: string;
+    ogImage?: string;
+    data?: unknown;
+  };
+  const origin = publicWebOrigin(env);
+  let html = "";
+  if (payload.story && typeof payload.story === "object") {
+    html = renderStructuredStoryHtml(
+      { ...payload.story, title: payload.story.title ?? payload.title },
+      origin,
+    );
+  } else {
+    const rawHtml = payload.html?.trim() ?? "";
+    if (!rawHtml || utf8ByteLength(rawHtml) > MAX_STORY_HTML_BYTES) {
+      return json({ error: "HTML missing or too large (4MB max)" }, 400);
+    }
+    if (!rawHtml.includes("<html") && !rawHtml.includes("<HTML")) {
+      return json({ error: "Expected an HTML document" }, 400);
+    }
+    html = sanitizeStoryHtml(rawHtml);
   }
 
   const kv = env.LOOM_STORIES;
@@ -2268,7 +2353,6 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
   const id = storyId();
   // Always publish under loom.ibm.io so anyone can open the link (not Cap localhost
   // or loom-storyteller.mhsenkow.workers.dev).
-  const origin = publicWebOrigin(env);
   const ttl = STORY_TTL_SECONDS;
 
   // Optional data lineage companion — the rows that built the chart at share time.
@@ -2394,7 +2478,7 @@ async function handleGetStory(id: string, env: Env): Promise<Response> {
 
   headers.set("Content-Type", meta.contentType || "text/html; charset=utf-8");
   headers.set("Content-Security-Policy", STORY_HTML_CSP);
-  headers.set("X-Robots-Tag", "index, follow, max-image-preview:large");
+  headers.set("X-Robots-Tag", "noindex, nofollow, max-image-preview:large");
   if (meta.title) headers.set("X-Loom-Story-Title", meta.title);
   if (meta.hasData === "1") headers.set("X-Loom-Story-Data", "1");
   return rememberStory(edge, edgeReq, new Response(hit.value as string, { status: 200, headers }));
@@ -2477,9 +2561,16 @@ async function handleOEmbed(url: URL, env: Env): Promise<Response> {
 async function handleMonitors(request: Request, url: URL, env: Env): Promise<Response> {
   const kv = env.LOOM_STORIES;
   const cors = corsHeadersFor(request, env);
-  const reply = (data: unknown, status = 200) =>
-    new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...cors } });
+  const reply = (data: unknown, status = 200) => {
+    const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store", ...cors });
+    applyBaselineSecurityHeaders(headers);
+    return new Response(JSON.stringify(data), { status, headers });
+  };
   if (!kv) return reply({ error: "Always-on monitors are not configured" }, 503);
+  const reqOrigin = request.headers.get("Origin");
+  if (reqOrigin && !originAllowed(reqOrigin, allowedOriginHostsFromEnv(env))) {
+    return reply({ error: "Forbidden origin" }, 403);
+  }
   const auth = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? null;
   const key = await deviceKey(auth);
   if (!key) return reply({ error: "Missing device token" }, 401);
@@ -2617,7 +2708,7 @@ async function cronSourceBody(kind: string, ctx: WaitUntil, kv?: KVNamespace): P
   return res.json();
 }
 
-export default {
+const catalogProxyWorker = {
   async fetch(request: Request, env: Env, ctx: WaitUntil): Promise<Response> {
     const url = new URL(request.url);
 
@@ -2681,6 +2772,8 @@ export default {
           columnsFor: socialColumnsFor,
           cache: typeof caches !== "undefined" ? caches.default : undefined,
           waitUntil: (p) => ctx.waitUntil(p),
+          adminToken: env.STORY_ADMIN_TOKEN,
+          turnstileSecret: env.TURNSTILE_SECRET_KEY,
         });
       }
       if (url.pathname === "/oembed" && request.method === "GET") {
@@ -2710,7 +2803,7 @@ export default {
 
     const asset = await env.ASSETS.fetch(request);
     const headers = new Headers(asset.headers);
-    applyBaselineSecurityHeaders(headers);
+    applyAppShellSecurityHeaders(headers);
     return new Response(asset.body, {
       status: asset.status,
       statusText: asset.statusText,
@@ -2728,3 +2821,5 @@ export default {
     );
   },
 };
+
+export default catalogProxyWorker;

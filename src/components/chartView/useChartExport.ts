@@ -1,7 +1,9 @@
 // LOOM-141
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
-import { useEffect } from "react";
+import { useEffect, type MutableRefObject, type RefObject } from "react";
 import { useLoomStore } from "@/lib/store";
+import type { ChartRecommendation } from "@/lib/recommendations";
+import type { ChartVisualOverrides } from "@/lib/chartVisualTypes";
+import type { DataCube, DataCubeRenderOpts } from "@/lib/dataCube";
 import { canUseWebGpuScatter } from "@/lib/webGpuScatterEligibility";
 import { getThemeUiColors } from "@/lib/chartPalettes";
 import { resolveRuntimeTheme } from "@/lib/resolveEffectiveTheme";
@@ -20,23 +22,46 @@ import { applyChartSpecColors } from "@/lib/chartSpecColors";
 import { svgExportMode } from "@/lib/chartSupport";
 import { ARRANGEMENT_KEYS } from "@/lib/canvasArrangement";
 
-export function useChartExport(ctx: {
-  setPngExportHandler?: unknown;
-  setSvgExportHandler?: unknown;
-  setSvgExportLabel?: unknown;
-  vegaSpec?: unknown;
-  savedChartVisualOverrides?: unknown;
-  exportStateRef?: unknown;
-  canvasRef?: unknown;
-  canvas2DRef?: unknown;
-  axesOverlayRef?: unknown;
-  focusLayerRef?: unknown;
-  cubeFrameRef?: unknown;
-}): void {
+export type ChartExportState = {
+  activeChart: ChartRecommendation | null;
+  gpuReady: boolean;
+  chartVisualOverrides: ChartVisualOverrides;
+  hasChartAnomalies?: boolean;
+  vegaSpec?: object | null;
+  sampleRows: { columns: string[]; rows: (string | number | boolean | null)[][] } | null | undefined;
+  colors?: string[];
+  continuousStops?: string[];
+  sceneOrbit?: { yaw: number; pitch: number; zoom: number };
+  opacity?: number;
+  pointSize?: number;
+  chartFootnoteText?: string | null;
+};
+
+export type UseChartExportArgs = {
+  setPngExportHandler: (fn: (() => Promise<Blob | null>) | null) => void;
+  setSvgExportHandler: (fn: (() => Promise<string | null>) | null) => void;
+  setSvgExportLabel: (label: string | null) => void;
+  vegaSpec: object | null;
+  savedChartVisualOverrides: ChartVisualOverrides;
+  exportStateRef: MutableRefObject<ChartExportState>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  canvas2DRef: RefObject<HTMLCanvasElement | null>;
+  axesOverlayRef: RefObject<HTMLCanvasElement | null>;
+  focusLayerRef: RefObject<HTMLCanvasElement | null>;
+  cubeFrameRef: MutableRefObject<{
+    cube: DataCube;
+    opts: DataCubeRenderOpts;
+    w: number;
+    h: number;
+    baseCamera: { yaw: number; pitch: number; zoom: number };
+  } | null>;
+};
+
+export function useChartExport(ctx: UseChartExportArgs): void {
   const {
     setPngExportHandler, setSvgExportHandler, setSvgExportLabel, vegaSpec, savedChartVisualOverrides,
     exportStateRef, canvasRef, canvas2DRef, axesOverlayRef, focusLayerRef, cubeFrameRef,
-  } = ctx as Record<string, never>;
+  } = ctx;
     // Register PNG/SVG export handlers for the Export tab
     useEffect(() => {
       setPngExportHandler(async (): Promise<Blob | null> => {
@@ -132,20 +157,20 @@ export function useChartExport(ctx: {
               const ui = themeUi;
               const sceneOpts = {
                 ...overrides,
-                colors: exp.colors,
+                colors: exp.colors ?? [],
                 lineCap: overrides.lineCap, lineJoin: overrides.lineJoin,
-                opacity: exp.opacity,
+                opacity: exp.opacity ?? 0.85,
                 fontFamily: resolveChartFontFamily(overrides.fontFamily, st.appSettings.font, st.appSettings.faces),
                 axisFontSize: resolveChartAxisFontSize(overrides.axisFontSize),
                 themeText: ui.text,
                 themeMuted: ui.label,
                 themeBorder: ui.border,
                 themeBg: ui.bg,
-                pointSize: exp.pointSize,
+                pointSize: exp.pointSize ?? 5,
                 channelInvert: ac.channelInvert ?? undefined,
-                yaw: exp.sceneOrbit.yaw,
-                pitch: exp.sceneOrbit.pitch,
-                zoom: exp.sceneOrbit.zoom,
+                yaw: exp.sceneOrbit?.yaw ?? 0.55,
+                pitch: exp.sceneOrbit?.pitch ?? 0.35,
+                zoom: exp.sceneOrbit?.zoom ?? 1,
               };
               const cols = exp.sampleRows.columns;
               const rows = exp.sampleRows.rows;
@@ -241,7 +266,17 @@ export function useChartExport(ctx: {
         try {
           const { compile } = await import("vega-lite");
           const vega = await import("vega");
-          const values = rows.rows.map((row) => {
+          // Cap SVG row materialization at 5,000 evenly-sampled rows so large datasets
+          // don't freeze the main thread or blow memory in Vega's DOM/SVG compiler.
+          const MAX_SVG_ROWS = 5_000;
+          const srcRows = rows.rows;
+          const sampledRows =
+            srcRows.length <= MAX_SVG_ROWS
+              ? srcRows
+              : Array.from({ length: MAX_SVG_ROWS }, (_, k) =>
+                  srcRows[Math.floor((k * srcRows.length) / MAX_SVG_ROWS)]!,
+                );
+          const values = sampledRows.map((row) => {
             const obj: Record<string, unknown> = {};
             rows.columns.forEach((col, i) => { obj[col] = row[i]; });
             return obj;
@@ -255,7 +290,7 @@ export function useChartExport(ctx: {
           const exportConfig = vegaExportConfigForTheme(resolveRuntimeTheme(current.appSettings.theme), { ...visual, colorblindCharts: current.appSettings.colorblindCharts, fontFamily: resolveChartFontFamily(visual.fontFamily, current.appSettings.font, current.appSettings.faces) });
           const base = (spec as { config?: Record<string, unknown> }).config ?? {};
           const specWithData = {
-            ...applyChartSpecColors(spec as Record<string, unknown>, exportColors, exportStops),
+            ...applyChartSpecColors(spec as Record<string, unknown>, exportColors ?? [], exportStops ?? []),
             data: { values },
             config: {
               ...base,

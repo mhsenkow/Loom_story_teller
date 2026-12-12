@@ -304,6 +304,8 @@ export function createChartRec(
     rollingWindow?: 7 | 30 | null;
     yScale?: "linear" | "log" | "symlog" | null;
     seriesNormalize?: "index100" | "zscore" | null;
+    normalizeBaseKey?: string | null;
+    corrMethod?: "pearson" | "spearman" | null;
     residualOverlay?: boolean | null;
     anomalyHighlight?: boolean | null;
     bumpMode?: "rank" | "delta" | null;
@@ -440,7 +442,7 @@ export function createChartRec(
   const aggForMeasure = (defaultAgg: YAggregateOption): YAggregateOption =>
     !yField ? "count" : (yAggregate ?? defaultAgg);
   const aggLabel = (a: YAggregateOption) =>
-    a === "mean" ? "Average" : a === "sum" ? "Sum" : a === "count" ? "Count" : a === "min" ? "Min" : "Max";
+    a === "mean" ? "Average" : a === "median" ? "Median" : a === "sum" ? "Sum" : a === "count" ? "Count" : a === "min" ? "Min" : "Max";
 
   switch (kind) {
     case "bar":
@@ -942,6 +944,14 @@ export function createChartRec(
     rollingWindow: (kind === "line" || kind === "area") && rollingWindow ? rollingWindow : undefined,
     yScale: yScale && yScale !== "linear" ? yScale : undefined,
     seriesNormalize: (kind === "line" || kind === "area") && seriesNormalize ? seriesNormalize : undefined,
+    normalizeBaseKey:
+      (kind === "line" || kind === "area") && seriesNormalize === "index100" && extra?.normalizeBaseKey
+        ? extra.normalizeBaseKey
+        : undefined,
+    corrMethod:
+      (kind as ChartRecommendation["kind"]) === "corrMatrix" && extra?.corrMethod
+        ? extra.corrMethod
+        : undefined,
     residualOverlay: residualOverlay || undefined,
     anomalyHighlight: anomalyHighlight || undefined,
     bumpMode: bumpMode || undefined,

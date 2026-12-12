@@ -3,27 +3,32 @@
 // =================================================================
 
 import { useLoomStore } from "./store";
+import { waitForChartPaint } from "./chartPaintSignal";
 import {
   afterPaint,
   blobToDataUrl,
   looksLikeFailedCapture,
   runSerializedCapture,
-  sleep,
   waitForPngHandler,
 } from "./captureHelpers";
 
 async function captureOne(viewId: string, attempts = 2): Promise<boolean> {
   return runSerializedCapture(async () => {
     const getState = useLoomStore.getState;
+    const paintReady = waitForChartPaint(1500);
     getState().applyChartView(viewId);
     const hasHandler = await waitForPngHandler(4000);
     if (!hasHandler) return false;
 
     const kind = getState().activeChart?.kind;
-    const baseWait = kind === "scatter" || kind === "bubble" ? 1000 : 650;
+    const fallbackTimeout = kind === "scatter" || kind === "bubble" ? 1200 : 800;
 
     for (let attempt = 0; attempt < attempts; attempt++) {
-      await sleep(baseWait + attempt * 500);
+      if (attempt === 0) {
+        await paintReady;
+      } else {
+        await waitForChartPaint(fallbackTimeout);
+      }
       await afterPaint();
       const handler = getState().pngExportHandler;
       if (!handler) continue;
@@ -52,7 +57,6 @@ export async function captureChartViewPreview(viewId: string): Promise<boolean> 
     total: 1,
     label: "Capturing preview…",
   });
-  await sleep(200);
   await afterPaint();
   try {
     return await captureOne(viewId, 3);
@@ -77,7 +81,6 @@ export async function captureStoryDashboardPreviews(dashboardId: string): Promis
   });
 
   try {
-    await sleep(400);
     await afterPaint();
 
     let ok = 0;

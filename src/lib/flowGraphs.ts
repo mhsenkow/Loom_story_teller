@@ -1,6 +1,7 @@
 // =================================================================
 // Loom — Flow / network graph helpers (Sankey siblings)
 // =================================================================
+import { chartNumber } from "./chartNumbers";
 // Build weighted edges from Source → Target rows, then lay out as a
 // force-directed network or an arc diagram. Pure — used by ChartView
 // full canvases and ChartCard micro thumbs.
@@ -64,8 +65,19 @@ export function buildFlowGraph(
     const s = String(r[sourceIdx] ?? "");
     const t = String(r[targetIdx] ?? "");
     if (!s || !t || s === t) continue;
-    const raw = weightIdx >= 0 ? Number(r[weightIdx]) : 1;
-    const w = Number.isFinite(raw) && raw !== 0 ? Math.abs(raw) : 1;
+    if (weightIdx >= 0) {
+      const raw = chartNumber(r[weightIdx]);
+      if (!Number.isFinite(raw) || raw === 0) continue;
+      const w = Math.abs(raw);
+      const key = `${s}\0${t}`;
+      edgeMap.set(key, (edgeMap.get(key) ?? 0) + w);
+      nodeWeight.set(s, (nodeWeight.get(s) ?? 0) + w);
+      nodeWeight.set(t, (nodeWeight.get(t) ?? 0) + w);
+      asSource.add(s);
+      asTarget.add(t);
+      continue;
+    }
+    const w = 1;
     const key = `${s}\0${t}`;
     edgeMap.set(key, (edgeMap.get(key) ?? 0) + w);
     nodeWeight.set(s, (nodeWeight.get(s) ?? 0) + w);

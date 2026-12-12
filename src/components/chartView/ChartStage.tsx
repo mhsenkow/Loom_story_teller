@@ -1,11 +1,11 @@
 // Main chart stage layout — canvases, overlays, status bar (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 "use client";
-import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import { usesCartesianXZoom, usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import { countFacetGroupsDropped, facetGroupPageCount, FACET_MAX_PANELS } from "@/lib/chartFacets";
 import { ViewCohortBar } from "@/components/ViewCohortBar";
 import { ChartReading } from "@/components/ChartReading";
 import { SceneCameraControls } from "@/components/SceneCameraControls";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { orbitCameraKey, orbitRotation, orbitZoom } from "@/lib/orbitCamera";
 import { dataCubeChartView, pickDataCubeCell } from "@/lib/dataCube";
 import { ScatterModeBar, ChartToolRail } from "./ChartToolbar";
@@ -15,17 +15,22 @@ import { DataCubePivotBar, DataCubePivotTable } from "@/components/DataCubePivot
 import { FOOTNOTE_BAND_PX } from "@/lib/chartLayout";
 import { ARRANGE_PLOT_KINDS } from "@/lib/canvasArrangement";
 import { chromeHighlightRect } from "@/lib/chartChromeLink";
-import { formatAxisValue } from "@/lib/chartAxes";
+import { formatAxisValue, formatUnitValue } from "@/lib/chartAxes";
+import { chartNumber } from "@/lib/chartNumbers";
 import { aspectLabel } from "@/lib/chartViewport";
 import { chartFontStack } from "@/lib/fontCatalog";
 import { chartTypeRamp } from "@/lib/chartType";
 import { CHART_KIND_CATALOG } from "@/lib/chartKindSearch";
 import { markRefForHit, sameMark } from "@/lib/markFocus";
+import { deltaDiff, deltaPct } from "@/lib/deltaCompare";
 import { useLoomStore } from "@/lib/store";
 import type { ChartViewRuntime } from "./chartViewRuntime";
 
 
 export function ChartStage({ d }: { d: ChartViewRuntime }) {
+  const focusedSeries = useLoomStore((s) => s.focusedSeries);
+  const columnStats = useLoomStore((s) => s.columnStats);
+  const [seriesFilter, setSeriesFilter] = useState("");
   const {
     socialExportReady,
     liveEdit,
@@ -137,6 +142,11 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
     setPinnedTooltips,
     scatterViewMoved,
     scatterView,
+    cartesianXViewMoved,
+    setCartesianXView,
+    facetPage,
+    setFacetPage,
+    cartesianInteractions,
     getEffectiveScatterBounds,
     chartAnnotations,
     arrangementPreview,
@@ -171,7 +181,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
       event.preventDefault();
       event.stopPropagation();
       const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1);
-      setSceneOrbit(camera => ({ ...camera, zoom: orbitZoom(camera.zoom * Math.exp(-Math.max(-120, Math.min(120, pixels)) * 0.002)) }));
+      setSceneOrbit((camera: { yaw: number; pitch: number; zoom: number }) => ({ ...camera, zoom: orbitZoom(camera.zoom * Math.exp(-Math.max(-120, Math.min(120, pixels)) * 0.002)) }));
     };
     stage.addEventListener("wheel", wheel, { passive: false });
     return () => stage.removeEventListener("wheel", wheel);
@@ -195,7 +205,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               const source = canvas2DHitRef.current;
               if (!source) return false;
               const ref = markRefForHit(hit, source.columns, source.rows, []);
-              return pinnedTooltips.some((pin) => pin.chartId === activeChart.id && sameMark(pin.ref, ref));
+              return pinnedTooltips.some((pin: { chartId: string; ref: Parameters<typeof sameMark>[0] }) => pin.chartId === activeChart.id && sameMark(pin.ref, ref));
             }}
             onShow={(hit) => {
               if (!hit.summary) return;
@@ -325,7 +335,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                   <caption className="sr-only">{displayTitle} data</caption>
                   <thead>
                     <tr className="border-b border-loom-border/60 text-loom-muted">
-                      {dataTableRows[0]!.columns.map((c) => (
+                      {dataTableRows[0]!.columns.map((c: string) => (
                         <th key={c} scope="col" className="px-2 py-1 text-left font-medium whitespace-nowrap">
                           {c}
                         </th>
@@ -333,9 +343,9 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {dataTableRows.map((row) => (
+                    {dataTableRows.map((row: { key: string; cells: unknown[] }) => (
                       <tr key={row.key} className="border-b border-loom-border/40 last:border-0">
-                        {row.cells.map((cell, ci) => (
+                        {row.cells.map((cell: unknown, ci: number) => (
                           <td key={`${row.key}-${ci}`} className="px-2 py-1 whitespace-nowrap max-w-[10rem] truncate">
                             {cell == null ? "—" : String(cell)}
                           </td>
@@ -393,7 +403,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               if (!drag) return;
               const dx = e.clientX - drag.x;
               const dy = e.clientY - drag.y;
-              setSceneOrbit((o) => ({
+              setSceneOrbit((o: { yaw: number; pitch: number; zoom: number }) => ({
                 ...o,
                 ...orbitRotation(drag.yaw + dx * 0.008, drag.pitch + dy * 0.008),
               }));
@@ -408,7 +418,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 const cell = frame && pickDataCubeCell(frame.cube, dataCubeChartView(frame.cube, frame.w, frame.h, frame.opts),
                   (e.clientX - rect.left) / rect.width * frame.w, (e.clientY - rect.top) / rect.height * frame.h, frame.opts);
                 const hz = cell?.zi;
-                setCubeSlice((s) => (hz == null ? null : s === hz ? null : hz));
+                setCubeSlice((s: number | null) => (hz == null ? null : s === hz ? null : hz));
               }
             }}
             onPointerCancel={() => {
@@ -431,7 +441,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               if (scenePinchRef.current.dist < 1) return;
               const factor = dist / scenePinchRef.current.dist;
               const base = scenePinchRef.current.zoom;
-              setSceneOrbit((o) => ({
+              setSceneOrbit((o: { yaw: number; pitch: number; zoom: number }) => ({
                 ...o,
                 zoom: orbitZoom(base * factor),
               }));
@@ -594,7 +604,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                     const ch = d.plot ? d.plot.bottom - d.plot.top : d.h - 2 * d.pad;
                     const dataPerPxX = cw > 0 ? (d.xMax - d.xMin) / cw : 0;
                     const dataPerPxY = ch > 0 ? (d.yMax - d.yMin) / ch : 0;
-                    setScatterView((v) => ({
+                    setScatterView((v: { scale: number; panX: number; panY: number }) => ({
                       ...v,
                       panX: v.panX + (dx * dataPerPxX) / v.scale,
                       panY: v.panY - (dy * dataPerPxY) / v.scale,
@@ -645,6 +655,26 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               aria-hidden
             />
           )}
+          {usesCartesianXZoom(activeChart) && cartesianInteractions && (
+            <div
+              ref={overlayRef}
+              className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/70"
+              tabIndex={0}
+              role="application"
+              aria-label="Cartesian chart. Shift+drag to zoom X. C for crosshair."
+              style={{
+                zIndex: 3,
+                touchAction: "none",
+                cursor: chartInteractionMode === "crosshair" ? "crosshair" : "grab",
+              }}
+              onMouseMove={cartesianInteractions.handleMouseMove}
+              onMouseLeave={() => {
+                if (!brushStartRef.current) setCrosshairPos(null);
+              }}
+              onMouseDown={cartesianInteractions.handleMouseDown}
+              onMouseUp={cartesianInteractions.handleMouseUp}
+            />
+          )}
           {(() => {
             const hit = canvas2DHitRef.current;
             const outline = chromeHover ?? chartChromeFocus?.target ?? null;
@@ -675,7 +705,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 slice={cubeSlice}
                 tableOpen={cubeTableOpen}
                 onSlice={setCubeSlice}
-                onToggleTable={() => setCubeTableOpen((o) => !o)}
+                onToggleTable={() => setCubeTableOpen((o: boolean) => !o)}
                 onSwap={swapCubeAxes}
                 onRotate={rotateCubeAxes}
                 onReplace={replaceCubeAxis}
@@ -713,7 +743,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           {lassoPoints.length > 1 && (
             <svg className="fixed inset-0 w-full h-full pointer-events-none z-[90]">
               <polyline
-                points={lassoPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+                points={lassoPoints.map((p: { x: number; y: number }) => `${p.x},${p.y}`).join(" ")}
                 fill="none"
                 stroke="var(--loom-accent)"
                 strokeWidth={2}
@@ -741,32 +771,159 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             );
           })()}
           {/* Ruler measurement */}
-          {rulerPins.length === 2 && (
+          {rulerPins.length === 2 && (() => {
+            const xUnit = chartRenderOpts.xUnit ?? null;
+            const yUnit = chartRenderOpts.yUnit ?? columnStats.find((c) => c.name === activeChart?.yField)?.unit ?? null;
+            const fmtX = (v: number) => formatUnitValue(v, { unit: xUnit, compact: true });
+            const fmtY = (v: number) => formatUnitValue(v, { unit: yUnit, compact: true });
+            return (
             <div className="absolute left-2 z-[6] max-w-[calc(100%-1rem)] tabular-nums text-loom-text bg-loom-surface/90 border border-loom-border rounded px-1.5 py-0.5" style={{ bottom: footerBandPx + 32, fontFamily: chartFontStack(chartFontFamily), fontSize: chartRenderOpts.axisFontSize, lineHeight: 1.5 }}>
-              Δx={formatAxisValue(Math.abs(rulerPins[1].x - rulerPins[0].x))} Δy={formatAxisValue(Math.abs(rulerPins[1].y - rulerPins[0].y))}
+              Δx={fmtX(Math.abs(rulerPins[1].x - rulerPins[0].x))} Δy={fmtY(Math.abs(rulerPins[1].y - rulerPins[0].y))}
               <button type="button" onClick={() => setRulerPins([])} aria-label="Clear ruler measurement" className="ml-1 text-loom-label hover:text-loom-text">×</button>
             </div>
-          )}
-          {/* Pinned readouts are drawn on the focus layer; this chip clears them. */}
-          {activeChart && pinnedTooltips.some((t) => t.chartId === activeChart.id) && (
-            <div
-              className="absolute right-2 z-[6] flex items-center gap-1.5 text-2xs text-loom-text bg-loom-surface/90 border border-loom-border rounded-full pl-2.5 pr-1 py-0.5"
-              style={{ bottom: footerBandPx + (scatterViewMoved ? 40 : 8) }}
-            >
-              <span>
-                {pinnedTooltips.filter((t) => t.chartId === activeChart.id).length} pinned
-                <span className="hidden sm:inline text-loom-muted"> · in exports &amp; links</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setPinnedTooltips(pinnedTooltips.filter((t) => t.chartId !== activeChart.id))}
-                className="px-1.5 py-0.5 rounded-full text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
-                aria-label="Clear pinned readouts"
+            );
+          })()}
+          {/* Interactive series isolation chips on multi-series line / area charts */}
+          {activeChart &&
+            (activeChart.kind === "line" || activeChart.kind === "area") &&
+            activeChart.colorField &&
+            sampleRows &&
+            !socialExportReady &&
+            (() => {
+              const ci = sampleRows.columns.indexOf(activeChart.colorField);
+              if (ci < 0) return null;
+              const seen: string[] = [];
+              for (const row of sampleRows.rows) {
+                const v = row[ci];
+                if (v == null || v === "") continue;
+                const s = String(v);
+                if (!seen.includes(s)) {
+                  seen.push(s);
+                  if (seen.length > 8) break;
+                }
+              }
+              if (seen.length < 2) return null;
+              const q = seriesFilter.trim().toLowerCase();
+              const filtered = q ? seen.filter((s) => s.toLowerCase().includes(q)) : seen;
+              const shown = seen.length > 8 ? filtered.slice(0, 10) : filtered;
+              return (
+                <div
+                  className="absolute left-2 z-[6] flex flex-col gap-1 max-w-[70%]"
+                  style={{ bottom: footerBandPx + 6 }}
+                  role="group"
+                  aria-label="Isolate series"
+                >
+                  {seen.length > 8 && (
+                    <input
+                      type="search"
+                      value={seriesFilter}
+                      onChange={(e) => setSeriesFilter(e.target.value)}
+                      placeholder={`Search ${seen.length} series…`}
+                      aria-label="Filter series to isolate"
+                      className="loom-input text-2xs py-0.5 px-2 max-w-[12rem]"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-1">
+                  {shown.map((seriesName) => {
+                    const active = focusedSeries === seriesName;
+                    return (
+                      <button
+                        key={seriesName}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => useLoomStore.getState().setFocusedSeries(seriesName)}
+                        className={`text-2xs px-2 py-0.5 rounded-full border transition-colors ${
+                          active
+                            ? "border-loom-accent bg-loom-accent/20 text-loom-accent font-medium"
+                            : focusedSeries
+                              ? "border-loom-border/60 bg-loom-surface/70 text-loom-muted opacity-65 hover:opacity-100"
+                              : "border-loom-border/70 bg-loom-surface/85 text-loom-text hover:border-loom-accent/60"
+                        }`}
+                        title={active ? `Show all ${activeChart.colorField} series` : `Isolate ${seriesName}`}
+                      >
+                        {seriesName}
+                      </button>
+                    );
+                  })}
+                  {focusedSeries && (
+                    <button
+                      type="button"
+                      onClick={() => useLoomStore.getState().setFocusedSeries(null)}
+                      className="text-2xs px-1.5 py-0.5 rounded-full text-loom-muted hover:text-loom-text bg-loom-surface/85 border border-loom-border/60"
+                    >
+                      All
+                    </button>
+                  )}
+                  {seen.length > 8 && filtered.length > 10 && (
+                    <span className="text-2xs text-loom-muted">+{filtered.length - 10} more</span>
+                  )}
+                  </div>
+                </div>
+              );
+            })()}
+          {/* Pinned readouts are drawn on the focus layer; when 2 marks are pinned, show automatic Δ / % / ratio. */}
+          {activeChart && pinnedTooltips.some((t: { chartId: string }) => t.chartId === activeChart.id) && (() => {
+            const chartPins = pinnedTooltips.filter((t: { chartId: string }) => t.chartId === activeChart.id);
+            let deltaText: string | null = null;
+            if (chartPins.length === 2) {
+              const extractPinNumber = (pin: { columns?: string[]; row?: unknown[] }): number | null => {
+                if (!pin.row?.length) return null;
+                const cols = pin.columns ?? [];
+                if (activeChart.yField) {
+                  const yi = cols.findIndex((c) => c === activeChart.yField || c.toLowerCase().includes(activeChart.yField!.toLowerCase()));
+                  if (yi >= 0) {
+                    const n = Number(pin.row[yi]);
+                    if (Number.isFinite(n)) return n;
+                  }
+                }
+                for (let i = pin.row.length - 1; i >= 0; i--) {
+                  const v = pin.row[i];
+                  if (typeof v === "number" && Number.isFinite(v)) return v;
+                  if (typeof v === "string" && v.trim() !== "") {
+                    const n = Number(v.replace(/[$,%\s,]/g, ""));
+                    if (Number.isFinite(n)) return n;
+                  }
+                }
+                return null;
+              };
+              const a = extractPinNumber(chartPins[0]!);
+              const b = extractPinNumber(chartPins[1]!);
+              if (a != null && b != null) {
+                const yUnit = chartRenderOpts.yUnit ?? columnStats.find((c) => c.name === activeChart.yField)?.unit ?? null;
+                const fmt = (v: number) => formatUnitValue(v, { unit: yUnit, compact: true });
+                const diff = deltaDiff(a, b);
+                const pct = deltaPct(a, b);
+                const sign = diff > 0 ? "+" : "";
+                const ratio = Math.abs(a) > 1e-12 && a * b > 0 ? b / a : null;
+                const labelA = chartPins[0]!.columns?.length ? String(chartPins[0]!.row?.[chartPins[0]!.columns.indexOf(activeChart.xField ?? "")] ?? "A") : "A";
+                const labelB = chartPins[1]!.columns?.length ? String(chartPins[1]!.row?.[chartPins[1]!.columns.indexOf(activeChart.xField ?? "")] ?? "B") : "B";
+                deltaText = `${labelA}→${labelB}: Δ ${sign}${fmt(diff)}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct.toFixed(1)}%)` : ""}${ratio != null ? ` · ${ratio.toFixed(2)}×` : ""}`;
+              }
+            }
+            return (
+              <div
+                className="absolute right-2 z-[6] flex items-center gap-1.5 text-2xs text-loom-text bg-loom-surface/95 border border-loom-border rounded-full pl-2.5 pr-1 py-0.5 shadow-sm"
+                style={{ bottom: footerBandPx + (scatterViewMoved ? 40 : 8) }}
               >
-                Clear
-              </button>
-            </div>
-          )}
+                <span className="tabular-nums">
+                  {chartPins.length} pinned
+                  {deltaText ? (
+                    <span className="ml-1.5 font-mono font-medium text-loom-accent">{deltaText}</span>
+                  ) : (
+                    <span className="hidden sm:inline text-loom-muted"> · in exports &amp; links</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPinnedTooltips(pinnedTooltips.filter((t: { chartId: string }) => t.chartId !== activeChart.id))}
+                  className="px-1.5 py-0.5 rounded-full text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
+                  aria-label="Clear pinned readouts"
+                >
+                  Clear
+                </button>
+              </div>
+            );
+          })()}
           {/* Mini-map when zoomed */}
           {usesScatterNavigation(activeChart) && scatterView.scale > 1.5 && scatterDataRef.current && (() => {
             const MH = 60, MW = 80;
@@ -780,7 +937,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             return (
               <div className="absolute top-2 right-2 z-[6] border border-loom-border rounded bg-loom-surface/80 overflow-hidden" style={{ width: MW, height: MH }}>
                 <svg width={MW} height={MH}>
-                  {sd.points.slice(0, 500).map((p, i) => (
+                  {sd.points.slice(0, 500).map((p: { x: number; y: number }, i: number) => (
                     <circle key={i} cx={((p.x - sd.xMin) / xRange) * MW} cy={MH - ((p.y - sd.yMin) / yRange) * MH} r={1} fill="var(--loom-accent)" opacity={0.4} />
                   ))}
                   <rect x={vx0} y={vy0} width={vw} height={vh} fill="none" stroke="var(--loom-accent)" strokeWidth={1} />
@@ -797,7 +954,30 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               Reset view
             </button>
           )}
-          {activeChart && (chartAnnotations[activeChart.id] ?? []).map((saved) => {
+          {cartesianXViewMoved && setCartesianXView && (
+            <button
+              type="button"
+              onClick={() => setCartesianXView(null)}
+              className="absolute bottom-2 right-2 z-10 px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface text-loom-text hover:bg-loom-elevated"
+            >
+              Reset X zoom
+            </button>
+          )}
+          {activeChart?.rowField && sampleRows && (() => {
+            const ri = sampleRows.columns.indexOf(activeChart.rowField!);
+            if (ri < 0 || countFacetGroupsDropped(sampleRows.rows, ri) <= 0) return null;
+            const pages = facetGroupPageCount(sampleRows.rows, ri);
+            return (
+              <button
+                type="button"
+                onClick={() => setFacetPage?.(((facetPage ?? 0) + 1) % pages)}
+                className="absolute top-2 left-2 z-[6] px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface/90 text-loom-text hover:bg-loom-elevated"
+              >
+                More facet groups ({facetPage + 1}/{pages})
+              </button>
+            );
+          })()}
+          {activeChart && (chartAnnotations[activeChart.id] ?? []).map((saved: { id: string; x: number; y: number; width?: number; fontSize?: number; text: string }) => {
             const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
             return (
             <div
@@ -856,7 +1036,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           stageRect={containerRef.current?.getBoundingClientRect() ?? null}
           onPin={() => {
             if (!hoverMark || !hoverTip) return;
-            const wasPinned = !!hoverRef && pinnedTooltips.some((t) => t.chartId === activeChart?.id && sameMark(t.ref, hoverRef));
+            const wasPinned = !!hoverRef && pinnedTooltips.some((t: { chartId: string; ref: Parameters<typeof sameMark>[0] }) => t.chartId === activeChart?.id && sameMark(t.ref, hoverRef));
             pinMark(hoverMark, hoverTip);
             if (stickyTooltip && !wasPinned) {
               setScatterTooltip(null);

@@ -29,4 +29,10 @@ Complete on a **physical device** using the **archived static export** (IPA or R
 - Version + build from Settings or Xcode Organizer
 - Link any failure to a `LOOM-###` item in the backlog
 
+## Physical-device notes (Pass III)
+
+- Record StatusBar / safe-area insets (notch, home indicator) and keyboard covering live-edit sheets.
+- Confirm Discover cold open stays usable under ~8 s on mid-tier phones when online; note failures as backlog, not SLA breaches.
+- Capacitor Android: verify StatusBar style matches theme; iOS Tauri vs Capacitor shells should both clear the share/export Photos prompt.
+
 **Sign-off:** ☐ Ready for TestFlight / App Store submission

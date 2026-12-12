@@ -36,9 +36,14 @@ export async function parseCsvToInspectResultAsync(
   onProgress?.({ phase: "parsing" });
   const id = nextId++;
   return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      w.removeEventListener("message", onMessage);
+      w.removeEventListener("error", onError);
+      w.removeEventListener("messageerror", onMessageError);
+    };
     const onMessage = (ev: MessageEvent<CsvWorkerResponse>) => {
       if (ev.data.id !== id) return;
-      w.removeEventListener("message", onMessage);
+      cleanup();
       if (ev.data.ok) {
         onProgress?.({ phase: "done" });
         resolve(ev.data.result);
@@ -46,7 +51,21 @@ export async function parseCsvToInspectResultAsync(
         reject(new Error(ev.data.error));
       }
     };
+    const onError = (ev: ErrorEvent) => {
+      cleanup();
+      if (worker === w) {
+        w.terminate();
+        worker = null;
+      }
+      reject(new Error(ev.message || "CSV parser worker failed"));
+    };
+    const onMessageError = () => {
+      cleanup();
+      reject(new Error("CSV parser worker message deserialization failed"));
+    };
     w.addEventListener("message", onMessage);
+    w.addEventListener("error", onError);
+    w.addEventListener("messageerror", onMessageError);
     const req: CsvWorkerRequest = { id, name, text, maxRows };
     w.postMessage(req);
   });

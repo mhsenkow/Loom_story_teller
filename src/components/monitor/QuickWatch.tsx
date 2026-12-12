@@ -4,7 +4,8 @@
 // The chart is the control: drag the line, see how often it would have fired,
 // pick where to hear about it, done. Everything else lives in More options.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 import { useLoomStore } from "@/lib/store";
 import { viewModeName } from "@/lib/viewModes";
 import { SOURCE_BY_KIND, SOURCE_DEFS, type SourceKind } from "@/lib/sourceRegistry";
@@ -40,7 +41,7 @@ function pct(vals: number[], q: number): number {
 
 export function QuickWatch() {
   const seed = useLoomStore((s) => s.monitorDraftSeed);
-  const { openMonitorEditor, addMonitor, setToast, setViewMode, focusMoment } = useLoomStore.getState();
+  const { openMonitorEditor, addMonitor, setToast, setViewMode } = useLoomStore.getState();
   const [d, setD] = useState<MonitorDraft>(() => structuredClone(seed!));
   const [plan, setPlan] = useState(d.decision || PLANS[0]!);
   const [hasPhone] = useState(() => !!loadWebhook());
@@ -93,12 +94,9 @@ export function QuickWatch() {
   const limit = d.rule.kind === "threshold" ? (d.rule.above ?? d.rule.below) : d.rule.kind === "change" ? d.rule.pct : undefined;
 
   const close = () => openMonitorEditor(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  // Focus lands inside so Escape and Tab work straight away.
-  useEffect(() => { panelRef.current?.focus(); }, []);
   const draftNow = (): MonitorDraft => ({
     ...d,
-    decision: plan.trim() || PLANS[0]!,
+    decision: plan.trim(),
     cloud: alwaysOn || undefined,
     onFire: { ...d.onFire, chime: d.onFire?.chime ?? true },
   });
@@ -117,18 +115,17 @@ export function QuickWatch() {
   const look = d.metric.lookbackMinutes ? ` over the last ${d.metric.lookbackMinutes >= 1440 ? `${Math.round(d.metric.lookbackMinutes / 1440)} days` : d.metric.lookbackMinutes >= 60 ? `${Math.round(d.metric.lookbackMinutes / 60)} h` : `${d.metric.lookbackMinutes} min`}` : "";
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center loom-overlay animate-fade-in" onClick={close} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Quick watch" className="outline-none loom-focus-panel w-full sm:max-w-xl max-h-[92vh] overflow-y-auto bg-loom-surface border border-loom-border rounded-t-xl sm:rounded-xl p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3" onClick={(e) => e.stopPropagation()}>
+    <Dialog open onClose={close} ariaLabel="Quick watch" zIndex={110} panelClassName="sm:max-w-xl max-h-[92vh] overflow-y-auto p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-2xs uppercase tracking-wide text-loom-label flex items-center gap-1">
               Watch ·
-              <select aria-label="Feed" className="bg-transparent uppercase tracking-wide text-2xs text-loom-label outline-none focus:underline max-w-[14rem]" value={d.metric.source} onChange={(e) => changeFeed(e.target.value as SourceKind)}>
+              <select aria-label="Feed" className="bg-transparent uppercase tracking-wide text-2xs text-loom-label outline-none focus-visible:ring-1 focus-visible:ring-loom-accent rounded max-w-[14rem]" value={d.metric.source} onChange={(e) => changeFeed(e.target.value as SourceKind)}>
                 {SOURCE_DEFS.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}
               </select>
               {d.chart ? <span className="truncate">· {d.chart.title}</span> : null}
             </p>
-            <input className="bg-transparent text-base font-semibold text-loom-text w-full outline-none focus:underline" aria-label="Monitor name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
+            <input className="bg-transparent text-base font-semibold text-loom-text w-full outline-none focus-visible:ring-1 focus-visible:ring-loom-accent rounded" aria-label="Monitor name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
           </div>
           <p className="text-right shrink-0"><span className="block text-lg font-mono text-loom-text">{feed.loading ? "…" : fmtValue(now, d.metric.unit)}</span><span className="text-2xs text-loom-muted">now</span></p>
         </div>
@@ -190,17 +187,17 @@ export function QuickWatch() {
         <div className="space-y-1">
           <p className="text-2xs uppercase tracking-wide text-loom-label">Tell me</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
-            <label className="flex items-center gap-1"><input aria-label="setD(" type="checkbox" checked={d.notify.system} onChange={(e) => setD({ ...d, notify: { ...d.notify, system: e.target.checked } })} /> On this screen</label>
+            <label className="flex items-center gap-1"><input type="checkbox" aria-label="On this screen" checked={d.notify.system} onChange={(e) => setD({ ...d, notify: { ...d.notify, system: e.target.checked } })} /> On this screen</label>
             <label className="flex items-center gap-1" title={remote ? undefined : `Set up your phone or browser push in ${viewModeName("monitor")} → Where alerts go`}>
-              <input aria-label="setAlwaysOn(e.target.checked)} /> Even when Loom is closed" type="checkbox" checked={alwaysOn} onChange={(e) => setAlwaysOn(e.target.checked)} /> Even when Loom is closed{remote ? ` (${[hasPhone ? "phone" : null, hasPush ? "browser push" : null].filter(Boolean).join(" + ")})` : ""}
+              <input type="checkbox" aria-label="Even when Loom is closed" checked={alwaysOn} onChange={(e) => setAlwaysOn(e.target.checked)} /> Even when Loom is closed{remote ? ` (${[hasPhone ? "phone" : null, hasPush ? "browser push" : null].filter(Boolean).join(" + ")})` : ""}
             </label>
-            <label className="flex items-center gap-1"><input aria-label="setD(" type="checkbox" checked={d.onFire?.chime ?? true} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, chime: e.target.checked } })} /> Chime</label>
-            <label className="flex items-center gap-1" title="Publishes a public story page with the moment card when it fires"><input aria-label="Publishes a public story page with the moment card when it fires" type="checkbox" checked={!!d.onFire?.shareMoment} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, shareMoment: e.target.checked } })} /> Auto-share the moment</label>
+            <label className="flex items-center gap-1"><input type="checkbox" aria-label="Chime" checked={d.onFire?.chime ?? true} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, chime: e.target.checked } })} /> Chime</label>
+            <label className="flex items-center gap-1" title="Publishes a public story page with the moment card when it fires"><input type="checkbox" aria-label="Auto-share the moment" checked={!!d.onFire?.shareMoment} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, shareMoment: e.target.checked } })} /> Auto-share the moment</label>
           </div>
           {alwaysOn && !remote && (
             <p className="text-2xs text-loom-warning-text">
               No phone or browser push yet, so always-on alerts are only logged.{" "}
-              <button type="button" className="underline" onClick={() => { close(); setViewMode("monitor"); focusMoment(null); }}>Set one up</button>
+              <button type="button" className="underline" onClick={() => { close(); openMonitorEditor("new", draftNow(), "full"); setViewMode("monitor"); }}>Set up ntfy or webhook in Monitor</button>
             </p>
           )}
         </div>
@@ -209,11 +206,10 @@ export function QuickWatch() {
           <button type="button" className="loom-btn-ghost text-xs px-2 py-1.5 rounded-md" onClick={() => { openMonitorEditor("new", draftNow(), "full"); setViewMode("monitor"); }}>More options</button>
           <div className="flex gap-1.5">
             <button type="button" className="loom-btn-ghost text-xs px-3 py-1.5 rounded-md" onClick={close}>Cancel</button>
-            <button type="button" className="loom-btn-primary text-sm px-4 py-1.5 rounded-md" disabled={!d.name.trim()} onClick={save}>Start watching</button>
+            <button type="button" className="loom-btn-primary text-sm px-4 py-1.5 rounded-md" disabled={!d.name.trim() || !plan.trim()} onClick={save}>Start watching</button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

@@ -23,8 +23,18 @@ import { sanitizeChartVisualOverrides } from "./chartVisualSanitize";
 import { packChannelInvert, unpackChannelInvert } from "./channelInvert";
 import { parseChartEmojiMap, type ChartEmojiMap } from "./chartEmoji";
 import { clampGroupInto } from "./channelGroups";
+import { analysisScope, type TimeSeriesAnalysis } from "./timeSeriesAnalysis";
 
 export const CHART_LINK_VERSION = 1;
+
+export type ChartLinkAnnotation = {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  fontSize?: number;
+};
 
 type BarStackMode = "grouped" | "stacked" | "percent";
 type Primitive = string | number | boolean;
@@ -94,6 +104,14 @@ export interface ChartLink {
   chartDevice?: ChartDeviceId;
   /** Pinned mark readouts (markFocus.ts): identity + readout snapshot. */
   pins?: ChartLinkPin[];
+  /** Legend/series isolate (Pass III). */
+  focusedSeries?: string | null;
+  /** User reference lines: axis + value + optional label. */
+  refLines?: { axis: "x" | "y"; value: number; label?: string }[];
+  /** Canvas note positions (normalized 0–1). */
+  annotations?: ChartLinkAnnotation[];
+  /** Line analysis overlay config + optional timeline events. */
+  analysis?: Pick<TimeSeriesAnalysis, "forecast" | "anomaly" | "events">;
 }
 
 export interface ChartLinkPin {
@@ -120,6 +138,10 @@ export interface ChartLinkState {
   showMarginals?: boolean;
   appSettings?: Pick<AppSettings, "chartAspect" | "chartDevice">;
   pinnedTooltips?: { chartId: string; ref: { fields: [string, string][] }; columns: string[]; row: (string | number | boolean | null)[] }[];
+  focusedSeries?: string | null;
+  customRefLines?: Record<string, { id: string; axis: "x" | "y"; value: number; label: string }[]>;
+  chartAnnotations?: Record<string, ChartLinkAnnotation[]>;
+  smartResults?: { analysis?: TimeSeriesAnalysis | null } | null;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -254,6 +276,37 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
     chartAspect: s.appSettings?.chartAspect && s.appSettings.chartAspect !== "free" ? s.appSettings.chartAspect : undefined,
     chartDevice: s.appSettings?.chartDevice && s.appSettings.chartDevice !== "auto" ? s.appSettings.chartDevice : undefined,
     pins: linkPins(s.pinnedTooltips, rec.id),
+    focusedSeries: s.focusedSeries?.trim() ? s.focusedSeries.trim().slice(0, 80) : undefined,
+    refLines: (() => {
+      const lines = s.customRefLines?.[rec.id];
+      if (!lines?.length) return undefined;
+      return lines.slice(0, 8).map((r) => ({
+        axis: r.axis === "x" ? ("x" as const) : ("y" as const),
+        value: r.value,
+        ...(r.label?.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
+      }));
+    })(),
+    annotations: (() => {
+      const list = s.chartAnnotations?.[rec.id];
+      if (!list?.length) return undefined;
+      return list.slice(0, 8).map((a) => ({
+        id: a.id.slice(0, 40),
+        text: a.text.slice(0, 400),
+        x: Math.max(0, Math.min(1, a.x)),
+        y: Math.max(0, Math.min(1, a.y)),
+        ...(a.width != null ? { width: Math.max(0.05, Math.min(1, a.width)) } : {}),
+        ...(a.fontSize != null ? { fontSize: Math.max(8, Math.min(32, a.fontSize)) } : {}),
+      }));
+    })(),
+    analysis: (() => {
+      const a = s.smartResults?.analysis;
+      if (!a || a.scope !== analysisScope(rec)) return undefined;
+      const out: NonNullable<ChartLink["analysis"]> = {};
+      if (a.forecast) out.forecast = a.forecast;
+      if (a.anomaly) out.anomaly = a.anomaly;
+      if (a.events?.length) out.events = a.events.slice(0, 12).map((e) => ({ ...e, label: e.label.slice(0, 80) }));
+      return Object.keys(out).length ? out : undefined;
+    })(),
   };
 }
 
@@ -342,6 +395,10 @@ const TOP_KEYS: [Exclude<keyof ChartLink, "chart">, string][] = [
   ["chartAspect", "ar"],
   ["chartDevice", "dv"],
   ["pins", "pn"],
+  ["focusedSeries", "fs"],
+  ["refLines", "rl"],
+  ["annotations", "an"],
+  ["analysis", "ax"],
 ];
 
 function compact(entries: [string, unknown][]): Record<string, unknown> {
@@ -463,6 +520,52 @@ export function decodeChartLink(hash: string): ChartLink | null {
   if (typeof obj.dv === "string" && DEVICES.has(obj.dv)) link.chartDevice = obj.dv as ChartDeviceId;
   const pins = parseLinkPins(obj.pn);
   if (pins) link.pins = pins;
+  if (typeof obj.fs === "string" && obj.fs.trim()) link.focusedSeries = obj.fs.trim().slice(0, 80);
+  if (Array.isArray(obj.rl)) {
+    const lines: NonNullable<ChartLink["refLines"]> = [];
+    for (const raw of obj.rl.slice(0, 8)) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      if ((r.axis !== "x" && r.axis !== "y") || typeof r.value !== "number" || !Number.isFinite(r.value)) continue;
+      lines.push({
+        axis: r.axis,
+        value: r.value,
+        ...(typeof r.label === "string" && r.label.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
+      });
+    }
+    if (lines.length) link.refLines = lines;
+  }
+  if (Array.isArray(obj.an)) {
+    const anns: ChartLinkAnnotation[] = [];
+    for (const raw of obj.an.slice(0, 8)) {
+      if (!raw || typeof raw !== "object") continue;
+      const a = raw as Record<string, unknown>;
+      if (typeof a.id !== "string" || typeof a.text !== "string") continue;
+      if (typeof a.x !== "number" || typeof a.y !== "number") continue;
+      anns.push({
+        id: a.id.slice(0, 40),
+        text: a.text.slice(0, 400),
+        x: Math.max(0, Math.min(1, a.x)),
+        y: Math.max(0, Math.min(1, a.y)),
+        ...(typeof a.width === "number" ? { width: a.width } : {}),
+        ...(typeof a.fontSize === "number" ? { fontSize: a.fontSize } : {}),
+      });
+    }
+    if (anns.length) link.annotations = anns;
+  }
+  if (obj.ax && typeof obj.ax === "object" && !Array.isArray(obj.ax)) {
+    const ax = obj.ax as Record<string, unknown>;
+    const analysis: NonNullable<ChartLink["analysis"]> = {};
+    if (ax.forecast && typeof ax.forecast === "object") analysis.forecast = ax.forecast as NonNullable<ChartLink["analysis"]>["forecast"];
+    if (ax.anomaly && typeof ax.anomaly === "object") analysis.anomaly = ax.anomaly as NonNullable<ChartLink["analysis"]>["anomaly"];
+    if (Array.isArray(ax.events)) {
+      analysis.events = ax.events
+        .filter((e): e is { id: string; label: string; start: string; end: string; visible: boolean } =>
+          !!e && typeof e === "object" && typeof (e as { id?: string }).id === "string")
+        .slice(0, 12);
+    }
+    if (Object.keys(analysis).length) link.analysis = analysis;
+  }
   return link;
 }
 

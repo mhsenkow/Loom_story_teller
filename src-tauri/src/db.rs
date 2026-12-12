@@ -37,11 +37,12 @@ pub(crate) fn is_sqlite_path(file_path: &str) -> bool {
 pub(crate) fn map_duckdb_file_err(err: impl std::fmt::Display, file_path: &str) -> String {
     let msg = err.to_string();
     let lower = msg.to_lowercase();
-    let needs_helper = file_path.ends_with(".parquet")
-        || file_path.ends_with(".xlsx")
-        || file_path.ends_with(".json")
-        || file_path.ends_with(".ndjson")
-        || file_path.ends_with(".jsonl")
+    let path_lower = file_path.to_ascii_lowercase();
+    let needs_helper = path_lower.ends_with(".parquet")
+        || path_lower.ends_with(".xlsx")
+        || path_lower.ends_with(".json")
+        || path_lower.ends_with(".ndjson")
+        || path_lower.ends_with(".jsonl")
         || is_sqlite_path(file_path);
     // Match DuckDB "function/extension missing" noise — not every "not found" path miss.
     let missing_helper = lower.contains("extension")
@@ -87,16 +88,17 @@ pub(crate) fn table_expr_for_path(file_path: &str) -> String {
         format!(r#"sqlite_src.main."{}""#, table_escaped)
     } else {
         let escaped = escape_path_for_sql(file_path);
-        if file_path.ends_with(".parquet") {
+        let lower = file_path.to_ascii_lowercase();
+        if lower.ends_with(".parquet") {
             format!("read_parquet('{}')", escaped)
-        } else if file_path.ends_with(".csv") {
+        } else if lower.ends_with(".csv") || lower.ends_with(".tsv") {
             format!("read_csv_auto('{}')", escaped)
-        } else if file_path.ends_with(".json")
-            || file_path.ends_with(".ndjson")
-            || file_path.ends_with(".jsonl")
+        } else if lower.ends_with(".json")
+            || lower.ends_with(".ndjson")
+            || lower.ends_with(".jsonl")
         {
             format!("read_json_auto('{}')", escaped)
-        } else if file_path.ends_with(".xlsx") {
+        } else if lower.ends_with(".xlsx") {
             format!("read_xlsx('{}')", escaped)
         } else {
             format!("read_csv_auto('{}')", escaped)
@@ -127,6 +129,8 @@ pub struct ColumnInfo {
     pub distinct_count: u64,
     pub min_value: Option<String>,
     pub max_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -135,6 +139,9 @@ pub struct QueryResult {
     pub types: Vec<String>,
     pub rows: Vec<Vec<serde_json::Value>>,
     pub total_rows: u64,
+    /// True when the returned rows are a capped sample of a larger table/query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
 }
 
 fn lock_conn(conn: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
@@ -178,58 +185,64 @@ impl LoomDb {
         // dlopen (parquet/json/excel "Not Opened" dialogs). Never INSTALL from the network.
         // CSV is built-in; parquet/json/xlsx need a future signed-bundle or static link.
         disable_extension_auto_fetch(&conn)?;
+        // Bound DuckDB RAM and spill large sorts/joins to temp_directory safely.
+        let temp_dir = std::env::temp_dir().join("loom-duckdb");
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let temp_sql = format!(
+            "SET memory_limit = '2GB'; SET temp_directory = '{}';",
+            escape_path_for_sql(&temp_dir.to_string_lossy())
+        );
+        if let Err(e) = conn.execute_batch(&temp_sql) {
+            log::debug!("duckdb resource settings skipped: {e}");
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
 
-    /// Discover data files in a folder (recursive): parquet, csv, json/ndjson/jsonl, xlsx, db/sqlite.
-    /// SQLite files yield one entry per table (path stored as "file_path|table_name"), or one
-    /// entry for the whole file when it can't be read (opening it shows why).
+    fn walk_folder_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(read_dir) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            if should_skip_scan_path(&path) {
+                continue;
+            }
+            if path.is_dir() {
+                Self::walk_folder_files(&path, out);
+            } else if path.is_file() {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Discover data files in a folder (recursive, case-insensitive extensions):
+    /// parquet, csv, tsv, json/ndjson/jsonl, xlsx, db/sqlite.
     pub fn scan_folder(&self, folder: &Path) -> Result<Vec<FileEntry>, String> {
         let mut entries = Vec::new();
+        let mut files = Vec::new();
+        Self::walk_folder_files(folder, &mut files);
 
-        let patterns: &[(&str, &str)] = &[
-            ("**/*.parquet", "parquet"),
-            ("**/*.csv", "csv"),
-            ("**/*.json", "json"),
-            ("**/*.ndjson", "ndjson"),
-            ("**/*.jsonl", "jsonl"),
-            ("**/*.xlsx", "xlsx"),
-        ];
-
-        for (glob_suffix, ext) in patterns {
-            let pattern_str = folder.join(glob_suffix).to_string_lossy().to_string();
-            if let Ok(paths) = glob::glob(&pattern_str) {
-                for path_result in paths.flatten() {
-                    if should_skip_scan_path(&path_result) {
-                        continue;
-                    }
+        for path_result in files {
+            let ext = path_result
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            match ext.as_str() {
+                "parquet" | "csv" | "tsv" | "json" | "ndjson" | "jsonl" | "xlsx" => {
                     if let Ok(e) =
-                        self.with_cloned_conn(|conn| Self::probe_file(conn, &path_result, ext))
+                        self.with_cloned_conn(|conn| Self::probe_file(conn, &path_result, &ext))
                     {
                         entries.push(e);
                     }
                 }
-            }
-        }
-
-        // SQLite: one entry per table per file
-        let sqlite_globs = ["**/*.db", "**/*.sqlite", "**/*.sqlite3"];
-        for glob_suffix in &sqlite_globs {
-            let pattern_str = folder.join(glob_suffix).to_string_lossy().to_string();
-            if let Ok(paths) = glob::glob(&pattern_str) {
-                for path_result in paths.flatten() {
-                    if should_skip_scan_path(&path_result) {
-                        continue;
-                    }
-                    match Self::probe_sqlite(&path_result) {
-                        Ok(mut sqlite_entries) => entries.append(&mut sqlite_entries),
-                        // Without sqlite_scanner ATTACH fails; list the file anyway (like
-                        // Parquet) so opening it explains the missing helper.
-                        Err(_) => entries.push(Self::unprobed_sqlite_entry(&path_result)),
-                    }
-                }
+                "db" | "sqlite" | "sqlite3" => match Self::probe_sqlite(&path_result) {
+                    Ok(mut sqlite_entries) => entries.append(&mut sqlite_entries),
+                    Err(_) => entries.push(Self::unprobed_sqlite_entry(&path_result)),
+                },
+                _ => {}
             }
         }
 
@@ -352,7 +365,8 @@ impl LoomDb {
     }
 
     /// Combined: stats + sample rows in a single lock acquisition.
-    /// Avoids Mutex contention from concurrent IPC calls.
+    /// Materializes `loom_active` once for files <= 100 MB so stats, sample, and
+    /// COUNT(*) share one CSV parse instead of re-reading disk 4 times.
     pub fn inspect_file(
         &self,
         file_path: &str,
@@ -361,15 +375,29 @@ impl LoomDb {
         self.with_cloned_conn(|conn| {
             Self::ensure_sqlite_attached(conn, file_path)?;
             let table_expr = Self::table_expr(file_path);
-            conn.execute_batch(&format!(
-                "CREATE OR REPLACE TEMP VIEW loom_active AS SELECT * FROM {}",
-                table_expr
-            ))
-            .map_err(|e| map_duckdb_file_err(e, file_path))?;
+            let file_size = std::fs::metadata(file_path).map(|m| m.len()).unwrap_or(0);
+            let materialize = !file_path.contains('|') && file_size <= 100 * 1024 * 1024;
+            let create_sql = if materialize {
+                format!(
+                    "DROP VIEW IF EXISTS loom_active; CREATE OR REPLACE TEMP TABLE loom_active AS SELECT * FROM {}",
+                    table_expr
+                )
+            } else {
+                format!(
+                    "DROP TABLE IF EXISTS loom_active; CREATE OR REPLACE TEMP VIEW loom_active AS SELECT * FROM {}",
+                    table_expr
+                )
+            };
+            conn.execute_batch(&create_sql)
+                .map_err(|e| map_duckdb_file_err(e, file_path))?;
 
-            let stats = Self::column_stats_inner(conn, file_path)?;
-            let mut sample =
-                Self::query_inner(conn, file_path, "SELECT * FROM loom_active", sample_limit)?;
+            let stats = crate::query_engine::column_stats_for_table(conn, "loom_active")?;
+            let mut sample = crate::query_engine::run_user_query(
+                conn,
+                "SELECT * FROM loom_active",
+                sample_limit,
+                "SELECT * FROM loom_active LIMIT {limit}",
+            )?;
             // Sample LIMIT must not masquerade as the table size (Explorer "0 rows" / "N of N").
             let total: u64 = conn
                 .query_row("SELECT COUNT(*) FROM loom_active", params![], |r| {
@@ -378,6 +406,9 @@ impl LoomDb {
                 .map(|n| n as u64)
                 .unwrap_or(sample.rows.len() as u64);
             sample.total_rows = total;
+            if (sample.rows.len() as u64) < total {
+                sample.truncated = Some(true);
+            }
             Ok((stats, sample))
         })
     }

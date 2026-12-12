@@ -83,21 +83,56 @@ impl MountedFolder {
             None => false,
         }
     }
+
+    /// True if `file_path` (including `db.sqlite|table` syntax) resides inside the mounted folder.
+    pub fn contains(&self, file_path: &str) -> bool {
+        let raw = file_path
+            .split_once('|')
+            .map(|(p, _)| p)
+            .unwrap_or(file_path);
+        let want = normalize_path_key(raw);
+        if want.is_empty() {
+            return false;
+        }
+        let Ok(g) = self.path.lock() else {
+            return false;
+        };
+        let Some(mounted) = g.as_ref() else {
+            return false;
+        };
+        let Ok(mounted_canon) = Path::new(mounted).canonicalize() else {
+            return false;
+        };
+        let Ok(file_canon) = Path::new(&want).canonicalize() else {
+            return false;
+        };
+        file_canon == mounted_canon || file_canon.starts_with(&mounted_canon)
+    }
 }
 
 pub fn normalize_path_key(s: &str) -> String {
     let s = s.trim();
-    let s = if s.starts_with("file:///") {
-        s.replacen("file:///", "", 1)
-    } else if s.starts_with("file://") {
-        s.replacen("file://", "", 1)
+    let s = if let Some(rest) = s.strip_prefix("file:///") {
+        // Windows drive URIs look like file:///C:/...; POSIX URIs keep the leading '/'.
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            rest.to_string()
+        } else {
+            format!("/{}", rest)
+        }
+    } else if let Some(rest) = s.strip_prefix("file://") {
+        rest.to_string()
     } else {
         s.to_string()
     };
     // Collapse trailing slashes for comparison (except root).
     let trimmed = s.trim_end_matches('/');
     if trimmed.is_empty() {
-        s
+        if s.starts_with('/') {
+            "/".to_string()
+        } else {
+            s
+        }
     } else {
         trimmed.to_string()
     }
@@ -196,6 +231,48 @@ mod tests {
         assert!(m.matches("/data/loom"));
         assert!(m.matches("/data/loom/"));
         assert!(!m.matches("/data/other"));
+    }
+
+    #[test]
+    fn normalize_path_key_preserves_posix_leading_slash() {
+        assert_eq!(
+            normalize_path_key("file:///Users/alice/out.html"),
+            "/Users/alice/out.html"
+        );
+        assert_eq!(normalize_path_key("file:///C:/data/a.csv"), "C:/data/a.csv");
+        assert_eq!(normalize_path_key("file:///"), "/");
+    }
+
+    #[test]
+    fn mounted_folder_contains_guards_traversal() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("loom-contains-{}", stamp));
+        let inside = root.join("sub");
+        let outside = std::env::temp_dir().join(format!("loom-outside-{}", stamp));
+        fs::create_dir_all(&inside).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let ok_file = inside.join("data.csv");
+        let bad_file = outside.join("secret.csv");
+        fs::write(&ok_file, b"a\n1\n").unwrap();
+        fs::write(&bad_file, b"s\n1\n").unwrap();
+
+        let m = MountedFolder::new();
+        assert!(!m.contains(&ok_file.to_string_lossy()));
+        m.set(&root.to_string_lossy());
+        assert!(m.contains(&ok_file.to_string_lossy()));
+        assert!(m.contains(&format!("{}|users", ok_file.to_string_lossy())));
+        assert!(!m.contains(&bad_file.to_string_lossy()));
+        assert!(!m.contains(&format!(
+            "{}/../loom-outside-{}/secret.csv",
+            root.to_string_lossy(),
+            stamp
+        )));
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]

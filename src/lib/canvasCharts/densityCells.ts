@@ -44,6 +44,7 @@ export function densityValue(cell: DensityCell | undefined, aggregate: YAggregat
   switch (aggregate) {
     case "sum": return cell.sum;
     case "mean": return cell.sum / cell.valid;
+    case "median": return cell.sum / cell.valid;
     case "min": return cell.min;
     case "max": return cell.max;
   }

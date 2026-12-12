@@ -285,7 +285,7 @@ describe("recommendations", () => {
       expect(encodingChannelLabels("quakeTerrain").size).toBe("Height");
       expect(chartCapabilities("line").layoutDirection).toBe(false);
       expect(chartCapabilities("line").yScale).toBe(true);
-      expect(chartCapabilities("area").yScale).toBe(true);
+      expect(chartCapabilities("area").yScale).toBe(false);
       expect(chartCapabilities("scatter").yScale).toBe(true);
       expect(chartCapabilities("bar").yScale).toBe(false);
       expect(resolveLayoutDirection("auto", true)).toEqual({ horizontal: true, reverse: false });

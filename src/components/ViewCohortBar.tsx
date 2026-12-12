@@ -16,10 +16,16 @@ import {
   temporalColumnNames,
   type ChartTimeRange,
 } from "@/lib/chartTime";
+import { isDesktop } from "@/lib/tauri";
+import { sourceKindFromPath, sourceTable as sourceTableName } from "@/lib/sourceRegistry";
+import { QUERY_RESULT_ROW_CAP } from "@/lib/queryLimits";
+import { buildViewCohortSql } from "@/lib/viewCohortSql";
 import { describeViewCohort } from "@/lib/viewCohort";
 import { createChartRec } from "@/lib/recommendations";
+import { explorerFiltersToDiveFilters } from "@/lib/cohortBridge";
+import { defaultDiveQuery, profileDiveColumns, sanitizeDiveQuery } from "@/lib/dive";
 
-export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
+export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "dive" | "query" }) {
   const tableColumnFilters = useLoomStore((s) => s.tableColumnFilters);
   const tableFilterRowIndices = useLoomStore((s) => s.tableFilterRowIndices);
   const tableSortColumn = useLoomStore((s) => s.tableSortColumn);
@@ -37,8 +43,14 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
   const unlockColorAndResetLocks = useLoomStore((s) => s.unlockColorAndResetLocks);
   const applyBrushSelection = useLoomStore((s) => s.applyBrushSelection);
   const setActiveChart = useLoomStore((s) => s.setActiveChart);
+  const setViewMode = useLoomStore((s) => s.setViewMode);
+  const setQuerySql = useLoomStore((s) => s.setQuerySql);
   const selectedFile = useLoomStore((s) => s.selectedFile);
   const setToast = useLoomStore((s) => s.setToast);
+  const setDiveQuery = useLoomStore((s) => s.setDiveQuery);
+  const diveQuery = useLoomStore((s) => s.diveQuery);
+  const sampleRows = useLoomStore((s) => s.sampleRows);
+  const sampleTruncated = sampleRows?.truncated || (sampleRows?.total_rows != null && sampleRows.rows.length < sampleRows.total_rows);
 
   function applySharedTime(field: string | null, range: ChartTimeRange) {
     setViewTimeWindow(field, range);
@@ -50,17 +62,38 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
       sizeField: chart.sizeField,
       zField: chart.zField,
       timeField: chart.timeField,
+      trailId: chart.trailId,
+      rowField: chart.rowField,
+      glowField: chart.glowField,
+      outlineField: chart.outlineField,
+      opacityField: chart.opacityField,
+      shapeField: chart.shapeField,
+      emojiField: chart.emojiField,
+      emojiMap: chart.emojiMap,
       yAggregate: chart.yAggregate,
       topN: chart.topN,
+      groupInto: chart.groupInto,
+      y2Field: chart.y2Field,
+      comparePrevious: chart.comparePrevious,
       barStackMode: chart.barStackMode ?? undefined,
       rollingWindow: chart.rollingWindow,
       yScale: chart.yScale,
+      seriesNormalize: chart.seriesNormalize,
       residualOverlay: chart.residualOverlay,
       anomalyHighlight: chart.anomalyHighlight,
+      bumpMode: chart.bumpMode,
+      wordCloudMode: chart.wordCloudMode,
+      pyramidScaleMode: chart.pyramidScaleMode,
+      deltaDisplay: chart.deltaDisplay,
+      layoutDirection: chart.layoutDirection,
+      tooltipFields: chart.tooltipFields,
+      tooltipKeyField: chart.tooltipKeyField,
       timeWindowField: range === "all" ? null : field,
       timeWindow: range === "all" ? null : range,
     });
-    if (rec) setActiveChart(rec);
+    if (rec) {
+      setActiveChart(chart.channelInvert ? { ...rec, channelInvert: chart.channelInvert } : rec);
+    }
   }
 
   const cohort = useMemo(
@@ -97,10 +130,17 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
     [viewTimeWindow, viewTimeField, activeChart],
   );
   const brushable =
-    surface === "explorer" ||
+    (surface === "explorer" || surface === "query") ||
     activeChart?.kind === "scatter" ||
     activeChart?.kind === "bubble" ||
     activeChart?.kind === "hexbin";
+
+  const activeTable = useMemo(() => {
+    if (!selectedFile) return "loom_active";
+    if (selectedFile.path === "stream://wiki") return "wiki_stream";
+    const kind = sourceKindFromPath(selectedFile.path);
+    return kind ? sourceTableName(kind) : "loom_active";
+  }, [selectedFile]);
 
   const summary = useMemo(() => {
     if (cohort.hasTimeWindow || effectiveTime.timeWindow === "all") return cohort.summary;
@@ -109,7 +149,26 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
     return `${cohort.summary} · ${bit}`;
   }, [cohort.hasTimeWindow, cohort.summary, effectiveTime]);
 
-  if (!cohort.active && timeCols.length === 0 && effectiveTime.timeWindow === "all") return null;
+  if (
+    surface !== "query" &&
+    !cohort.active &&
+    timeCols.length === 0 &&
+    effectiveTime.timeWindow === "all"
+  ) {
+    return null;
+  }
+
+  if (surface === "query" && !cohort.active && effectiveTime.timeWindow === "all") {
+    return (
+      <div
+        className="view-cohort-bar flex items-center gap-2 px-2.5 py-1.5 min-h-9 border-b border-loom-border/60 bg-loom-surface/40 text-2xs text-loom-muted font-mono"
+        role="status"
+      >
+        SQL results capped at {QUERY_RESULT_ROW_CAP.toLocaleString()} rows per run — raise the limit in a future
+        desktop export, or narrow filters before export.
+      </div>
+    );
+  }
 
   return (
     <div
@@ -123,14 +182,52 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
       />
       <p className="min-w-0 flex-1 text-2xs font-mono text-loom-text truncate" title={summary}>
         <span className="text-loom-muted uppercase tracking-[0.14em] mr-1.5">
-          {surface === "chart" ? "View" : "Cohort"}
+          {surface === "chart" ? "View" : surface === "query" ? "Query" : "Cohort"}
         </span>
         {summary}
+        {sampleTruncated && (surface === "explorer" || surface === "chart" || surface === "dive") && (
+          <span className="text-loom-muted/90 ml-1">
+            · sample {sampleRows!.rows.length.toLocaleString()}
+            {sampleRows!.total_rows != null ? ` of ${sampleRows!.total_rows.toLocaleString()}` : ""} (truncated)
+          </span>
+        )}
+        {surface === "query" && (
+          <span className="text-loom-muted/90 ml-1">· {QUERY_RESULT_ROW_CAP.toLocaleString()}-row cap</span>
+        )}
       </p>
 
+      {(surface === "explorer" || surface === "chart") && cohort.active && selectedFile && isDesktop() && (
+        <button
+          type="button"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          onClick={() => {
+            const sql = buildViewCohortSql({
+              table: activeTable,
+              columnStats,
+              tableColumnFilters,
+              tableSortColumn,
+              tableSortDir,
+              viewTimeField,
+              viewTimeWindow,
+              brushedRowCount: tableFilterRowIndices?.length ?? 0,
+              limit: QUERY_RESULT_ROW_CAP,
+            });
+            setQuerySql(sql);
+            setViewMode("query");
+            setToast("Cohort filters copied into Query");
+          }}
+          title="Approximate SQL for this cohort (desktop DuckDB)"
+        >
+          Open as SQL
+        </button>
+      )}
+
       {timeCols.length > 0 && (
-        <div className="hidden sm:flex items-center gap-0.5 shrink-0">
-          {CHART_TIME_RANGES.filter((r) => ["all", "24h", "7d", "30d"].includes(r.value)).map((r) => {
+        <div className="flex items-center gap-0.5 shrink-0 max-md:overflow-x-auto scrollbar-none">
+          {(activeChart?.timeWindowField || viewTimeField
+            ? CHART_TIME_RANGES
+            : CHART_TIME_RANGES.filter((r) => ["all", "24h", "7d", "30d"].includes(r.value))
+          ).map((r) => {
             const on = effectiveTime.timeWindow === r.value;
             return (
               <button
@@ -190,6 +287,50 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
         </button>
       )}
 
+      {surface !== "explorer" && (cohort.active || selectedRowIndices.length > 0) && (
+        <button
+          type="button"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          onClick={() => {
+            if (selectedRowIndices.length > 0 && !cohort.hasRowFilter) {
+              applyBrushSelection(selectedRowIndices);
+            }
+            setViewMode("explorer");
+          }}
+          title="Inspect this filtered cohort in the data table"
+        >
+          Inspect in Explorer
+        </button>
+      )}
+
+      {surface === "explorer" && cohort.hasColumnFilters && selectedFile?.path && (
+        <button
+          type="button"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          onClick={() => {
+            const path = selectedFile.path;
+            const cols = columnStats.map((c) => c.name);
+            const filters = explorerFiltersToDiveFilters(tableColumnFilters, cols);
+            const profiles = sampleRows?.columns.length
+              ? profileDiveColumns({ columns: sampleRows.columns, rows: sampleRows.rows })
+              : columnStats.map((c) => ({
+                  name: c.name,
+                  kind: /DATE|TIME/i.test(c.data_type) ? ("time" as const) : /INT|FLOAT|DOUBLE|REAL/i.test(c.data_type) ? ("number" as const) : ("category" as const),
+                  distinct: c.distinct_count,
+                  top: [],
+                }));
+            const base = diveQuery?.src === path ? diveQuery.query : defaultDiveQuery(profiles);
+            const next = sanitizeDiveQuery({ ...base, filters }, profiles);
+            setDiveQuery({ src: path, query: next });
+            setViewMode("dive");
+            setToast(filters.length ? "Explorer filters copied to Dive" : "Opened Dive");
+          }}
+          title="Copy column filters into Dive"
+        >
+          Use in Dive
+        </button>
+      )}
+
       {lockedColorField && (
         <button
           type="button"
@@ -209,8 +350,9 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" }) {
           type="button"
           className="shrink-0 min-h-7 px-2 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded-md text-2xs font-medium border border-loom-border bg-loom-surface/90 text-loom-text hover:border-loom-accent hover:text-loom-accent transition-colors"
           onClick={() => {
+            const hadColor = !!lockedColorField;
             resetViewCohort();
-            setToast("View reset");
+            setToast(hadColor ? "View reset · color lock kept" : "View reset");
           }}
         >
           Reset view

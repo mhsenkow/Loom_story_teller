@@ -62,11 +62,27 @@ function rowMatchesColumnFilters(
       if (cell != null && cell !== "") return false;
       continue;
     }
+    if (f === "not null" || f === "is not null" || f === "!null") {
+      if (cell == null || cell === "") return false;
+      continue;
+    }
     const stat = columnStats.find((s) => s.name === col);
     if (stat && isNumericStat(stat.data_type)) {
       const parsed = parseExplorerNumericFilter(filterVal);
       if (parsed) {
         if (!cellMatchesExplorerNumericFilter(cell, parsed)) return false;
+        continue;
+      }
+    }
+    if (f.startsWith("!") && f.length > 1) {
+      const excl = f.slice(1).trim();
+      if (excl && str.includes(excl)) return false;
+      continue;
+    }
+    if (f.includes(",")) {
+      const terms = f.split(",").map((t) => t.trim()).filter(Boolean);
+      if (terms.length > 1) {
+        if (!terms.some((term) => str.includes(term))) return false;
         continue;
       }
     }

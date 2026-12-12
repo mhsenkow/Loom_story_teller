@@ -14,9 +14,12 @@ import { viewModeName } from "@/lib/viewModes";
 import { applyQueryResult } from "@/lib/datasetPipeline";
 import { isDesktop, queryFile, streamQuery, sourceQuery } from "@/lib/tauri";
 import { STREAM_SQL_SNIPPETS, SOURCE_SQL_SNIPPETS } from "@/lib/recommendations";
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { SqlEditor } from "@/components/SqlEditor";
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
+
+const SqlEditor = lazy(() =>
+  import("@/components/SqlEditor").then((m) => ({ default: m.SqlEditor })),
+);
 import { QueryResultsSkeleton } from "@/components/Skeleton";
 import { validateQuery } from "@/lib/queryValidate";
 import { sqlIdent } from "@/lib/dive";
@@ -24,6 +27,10 @@ import { formatExplorerNumber } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
 import { StartHere } from "@/components/StartHere";
 import { sourceKindFromPath, sourceTable as sourceTableName } from "@/lib/sourceRegistry";
+import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
+import { extractMentionedColumns } from "@/lib/analysisVernacular";
+import { ViewCohortBar } from "@/components/ViewCohortBar";
+import { QUERY_RESULT_ROW_CAP } from "@/lib/queryLimits";
 
 export function QueryView() {
   const {
@@ -42,6 +49,7 @@ export function QueryView() {
     addQuerySnippet,
     setPromptDialog,
     columnStats,
+    sampleRows,
     setToast,
     queryResultPage,
     queryResultPageSize,
@@ -68,6 +76,7 @@ export function QueryView() {
       addQuerySnippet: s.addQuerySnippet,
       setPromptDialog: s.setPromptDialog,
       columnStats: s.columnStats,
+      sampleRows: s.sampleRows,
       setToast: s.setToast,
       queryResultPage: s.queryResultPage,
       queryResultPageSize: s.queryResultPageSize,
@@ -176,10 +185,10 @@ export function QueryView() {
       const isStream = selectedFile.path === "stream://wiki";
       const sourceKind = sourceKindFromPath(selectedFile.path);
       const result = isStream
-        ? await streamQuery(localSql, 10000)
+        ? await streamQuery(localSql, QUERY_RESULT_ROW_CAP)
         : sourceKind
-          ? await sourceQuery(sourceKind, localSql, 10000)
-          : await queryFile(selectedFile.path, localSql, 10000);
+          ? await sourceQuery(sourceKind, localSql, QUERY_RESULT_ROW_CAP)
+          : await queryFile(selectedFile.path, localSql, QUERY_RESULT_ROW_CAP);
       setQueryResult(result);
       setResultSort(null);
       setQueryStatusMessage(
@@ -213,6 +222,7 @@ export function QueryView() {
 
   return (
     <div className="flex flex-col h-full animate-enter">
+      <ViewCohortBar surface="query" />
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {queryStatusMessage}
       </p>
@@ -361,12 +371,12 @@ export function QueryView() {
           <button
             type="button"
             onClick={handleExecute}
-            disabled={isQuerying}
-            className="loom-btn-primary text-xs min-h-9 sm:min-h-0 px-3"
-            title="Run query (⌘/Ctrl + Enter)"
+            disabled={isQuerying || !desktop}
+            className="loom-btn-primary text-xs min-h-9 sm:min-h-0 px-3 disabled:opacity-45 disabled:cursor-not-allowed"
+            title={desktop ? "Run query (⌘/Ctrl + Enter)" : "SQL execution requires Loom Desktop (DuckDB)"}
           >
-            {isQuerying ? "Running..." : "Execute"}
-            <span className="text-2xs opacity-60 ml-1 font-mono hidden sm:inline">&#x21B5;</span>
+            {isQuerying ? "Running..." : desktop ? "Execute" : "Desktop SQL"}
+            {desktop && <span className="text-2xs opacity-60 ml-1 font-mono hidden sm:inline">&#x21B5;</span>}
           </button>
         </div>
         {/* NL-to-SQL */}
@@ -377,14 +387,50 @@ export function QueryView() {
             onChange={(e) => setNlQueryInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && nlQueryInput.trim()) {
-                const cols = (columnStats ?? []).map((c) => `${c.name} (${c.data_type})`).join(", ");
-                const note = `-- NL request: ${nlQueryInput.trim()}\n-- Table: ${activeTable}\n-- Columns: ${cols.slice(0, 200)}${cols.length > 200 ? "…" : ""}\n-- (AI sidecar not connected — write SQL below)\n`;
-                setLocalSql((prev) => (prev.trim() ? `${note}\n${prev}` : `${note}\nSELECT * FROM ${sqlIdent(activeTable)} LIMIT 100`));
-                setToast("Added your plain-English note above the SQL (existing query kept)");
+                const question = nlQueryInput.trim();
+                const stats = columnStats ?? [];
                 setNlQueryInput("");
+                if (isOllamaConfigured()) {
+                  setToast("Generating SQL with local Ollama…");
+                  void generateSqlFromOllama(question, activeTable, stats, sampleRows?.rows).then((sql) => {
+                    if (sql) {
+                      setLocalSql(sql);
+                      setToast("Generated SQL from your question — review and press Execute");
+                    } else {
+                      setToast("Ollama couldn’t reach a valid SELECT query — check Settings → Local AI");
+                    }
+                  });
+                } else {
+                  const mentioned = extractMentionedColumns(question, stats.map((c) => c.name));
+                  const topMatch = question.match(/\btop\s+(\d{1,3})\b/i);
+                  const limit = topMatch ? Math.min(500, Math.max(1, Number(topMatch[1]))) : 100;
+                  const byName = new Map(stats.map((c) => [c.name, c]));
+                  const isNum = (n: string) => /INT|FLOAT|DOUBLE|DECIMAL|REAL/i.test(byName.get(n)?.data_type ?? "");
+                  const numCol = mentioned.find(isNum);
+                  const groupCol = mentioned.find((n) => !isNum(n));
+                  const aggFn = /\b(average|avg|mean)\b/i.test(question)
+                    ? "AVG"
+                    : /\bmedian\b/i.test(question)
+                      ? "MEDIAN"
+                      : /\b(count|how many)\b/i.test(question)
+                        ? "COUNT"
+                        : "SUM";
+                  let draft: string;
+                  if (groupCol && numCol) {
+                    draft = `SELECT ${sqlIdent(groupCol)}, ${aggFn}(${sqlIdent(numCol)}) AS metric\nFROM ${sqlIdent(activeTable)}\nGROUP BY ${sqlIdent(groupCol)}\nORDER BY metric DESC\nLIMIT ${limit}`;
+                  } else if (groupCol) {
+                    draft = `SELECT ${sqlIdent(groupCol)}, COUNT(*) AS n\nFROM ${sqlIdent(activeTable)}\nGROUP BY ${sqlIdent(groupCol)}\nORDER BY n DESC\nLIMIT ${limit}`;
+                  } else if (numCol) {
+                    draft = `SELECT *\nFROM ${sqlIdent(activeTable)}\nORDER BY ${sqlIdent(numCol)} DESC\nLIMIT ${limit}`;
+                  } else {
+                    draft = `-- Question: ${question}\nSELECT * FROM ${sqlIdent(activeTable)} LIMIT ${limit}`;
+                  }
+                  setLocalSql(draft);
+                  setToast("Built starter SQL from your columns (connect Ollama in Settings for full NL-to-SQL)");
+                }
               }
             }}
-            placeholder="Ask in plain English... (press Enter)"
+            placeholder="Ask in plain English (e.g. top 10 revenue by region)… press Enter"
             aria-label="Describe a query in plain English"
             className="loom-input flex-1 min-w-0 text-2xs py-1 px-2 font-mono"
           />
@@ -415,15 +461,34 @@ export function QueryView() {
         </div>
         <div className="flex gap-2">
           <div className="flex-1 min-w-0">
-            <SqlEditor
-              value={localSql}
-              onChange={setLocalSql}
-              onRun={handleExecute}
-              activeTable={activeTable}
-              columnStats={columnStats ?? []}
-              placeholder={`SELECT * FROM ${activeTable} WHERE ...`}
-              describedBy={!validation.valid && validation.error ? validationId : undefined}
-            />
+            <Suspense
+              fallback={
+                <textarea
+                  aria-label="SQL query"
+                  value={localSql}
+                  onChange={(e) => setLocalSql(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      handleExecute();
+                    }
+                  }}
+                  placeholder={`SELECT * FROM ${activeTable} WHERE ...`}
+                  aria-describedby={!validation.valid && validation.error ? validationId : undefined}
+                  className="loom-input font-mono text-xs min-h-24 w-full resize-y"
+                />
+              }
+            >
+              <SqlEditor
+                value={localSql}
+                onChange={setLocalSql}
+                onRun={handleExecute}
+                activeTable={activeTable}
+                columnStats={columnStats ?? []}
+                placeholder={`SELECT * FROM ${activeTable} WHERE ...`}
+                describedBy={!validation.valid && validation.error ? validationId : undefined}
+              />
+            </Suspense>
             {!validation.valid && validation.error && (
               <p id={validationId} className="text-2xs text-loom-warning-text mt-1 font-mono" role="status">
                 {validation.error}
@@ -511,7 +576,7 @@ export function QueryView() {
             <div className="flex items-center gap-2 px-3 py-1 flex-wrap">
               <span className="text-2xs text-loom-muted font-mono">
                 {queryResult.rows.length < queryResult.total_rows
-                  ? `First ${queryResult.rows.length.toLocaleString()} of ${queryResult.total_rows.toLocaleString()} rows (10k cap)`
+                  ? `First ${queryResult.rows.length.toLocaleString()} of ${queryResult.total_rows.toLocaleString()} rows (${QUERY_RESULT_ROW_CAP.toLocaleString()} cap)`
                   : `${queryResult.total_rows.toLocaleString()} rows`}
                 {" "}&middot; {queryResult.columns.length} cols
               </span>
@@ -526,12 +591,24 @@ export function QueryView() {
               <button
                 type="button"
                 onClick={() => {
+                  const capped = queryResult.rows.length < queryResult.total_rows;
                   const csv = queryResultToCsv(queryResult);
-                  downloadCsv(csv, selectedFile ? `query-${selectedFile.name.replace(/\.[^.]+$/, "")}` : "query-results");
+                  const base = selectedFile ? `query-${selectedFile.name.replace(/\.[^.]+$/, "")}` : "query-results";
+                  downloadCsv(csv, capped ? `${base}-first-${queryResult.rows.length}` : base);
+                  if (capped) {
+                    setToast(
+                      `Exported first ${queryResult.rows.length.toLocaleString()} rows (${QUERY_RESULT_ROW_CAP.toLocaleString()} cap)`,
+                    );
+                  }
                 }}
                 className="loom-btn-ghost text-2xs px-2 py-0.5 max-md:min-h-9 max-md:px-3 border border-loom-border rounded ml-2"
+                title={
+                  queryResult.rows.length < queryResult.total_rows
+                    ? `Exports loaded rows only (cap ${QUERY_RESULT_ROW_CAP.toLocaleString()})`
+                    : "Export all loaded rows as CSV"
+                }
               >
-                Export CSV
+                {queryResult.rows.length < queryResult.total_rows ? "Export CSV (capped)" : "Export CSV"}
               </button>
               <button
                 type="button"
@@ -561,8 +638,9 @@ export function QueryView() {
                 );
               })()}
             </div>
+            </div>
             <table className="w-full text-xs font-mono border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-[1] bg-loom-bg">
                 <tr>
                   {queryResult.columns.map((col, ci) => (
                     <th
@@ -587,9 +665,6 @@ export function QueryView() {
                   ))}
                 </tr>
               </thead>
-            </table>
-            </div>
-            <table className="w-full text-xs font-mono border-collapse">
               <tbody>
                 {sortedResultRows.slice(queryResultPage * queryResultPageSize, (queryResultPage + 1) * queryResultPageSize).map((row, ri) => {
                   const absoluteRi = queryResultPage * queryResultPageSize + ri;

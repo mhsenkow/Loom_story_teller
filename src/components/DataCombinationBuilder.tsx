@@ -10,7 +10,19 @@ import {
   type DataCombination,
 } from "@/lib/dataLibrary";
 import { loadLibraryAsset } from "@/lib/dataLibraryRuntime";
+import { detectBestCanonicalRole } from "@/lib/joinKeys";
+import { combinationGrainOverlap } from "@/lib/metrics";
+import type { JoinRole } from "@/lib/sourceRegistry";
 import type { InspectResult } from "@/lib/tauri";
+
+const JOIN_ROLES: { value: JoinRole | ""; label: string }[] = [
+  { value: "", label: "Exact text match" },
+  { value: "state", label: "US State (CA ↔ California ↔ 06)" },
+  { value: "country", label: "Country (US ↔ USA ↔ United States)" },
+  { value: "year", label: "Year (2024 ↔ 2024-01-01)" },
+  { value: "month", label: "Month (2024-03 ↔ Mar 2024)" },
+  { value: "date", label: "Date (ISO / calendar day)" },
+];
 
 export function DataCombinationBuilder({
   assets,
@@ -30,6 +42,8 @@ export function DataCombinationBuilder({
   const [leftKey, setLeftKey] = useState("");
   const [rightKey, setRightKey] = useState("");
   const [mode, setMode] = useState<"left" | "inner">("left");
+  const [canonicalRole, setCanonicalRole] = useState<JoinRole | "">("");
+  const [rightAgg, setRightAgg] = useState<"none" | "sum" | "mean" | "count">("none");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,11 +86,23 @@ export function DataCombinationBuilder({
           "A source has no rows yet. Let it connect, then load the fields again.",
         );
       setLoaded({ left: l, right: r });
-      // Suggest a shared column name, but require an explicit preview to validate uniqueness.
+      // Suggest a shared column name and auto-detect canonical join role (state/country/year/month/date).
       const shared =
         l.sample.columns.find((c) => r.sample.columns.includes(c)) ?? "";
       setLeftKey(shared);
       setRightKey(shared);
+      if (shared) {
+        const li = l.sample.columns.indexOf(shared);
+        const ri = r.sample.columns.indexOf(shared);
+        setCanonicalRole(
+          detectBestCanonicalRole(
+            l.sample.rows.map((row) => row[li]),
+            r.sample.rows.map((row) => row[ri]),
+          ),
+        );
+      } else {
+        setCanonicalRole("");
+      }
     } catch (e) {
       if (request === generation.current)
         setError(
@@ -97,6 +123,10 @@ export function DataCombinationBuilder({
           leftKey,
           rightKey,
           mode,
+          {
+            canonicalRole: canonicalRole || undefined,
+            rightAgg,
+          },
         ),
       );
     } catch (e) {
@@ -116,6 +146,8 @@ export function DataCombinationBuilder({
       leftKey,
       rightKey,
       mode,
+      ...(canonicalRole ? { canonicalRole } : {}),
+      ...(rightAgg !== "none" ? { rightAgg } : {}),
       createdAt: Date.now(),
     };
     useLoomStore.getState().saveCombination(recipe);
@@ -213,8 +245,22 @@ export function DataCombinationBuilder({
                   className="loom-input w-full min-h-11"
                   value={side === "left" ? leftKey : rightKey}
                   onChange={(e) => {
-                    if (side === "left") setLeftKey(e.target.value);
-                    else setRightKey(e.target.value);
+                    const nextLeft = side === "left" ? e.target.value : leftKey;
+                    const nextRight = side === "right" ? e.target.value : rightKey;
+                    if (side === "left") setLeftKey(nextLeft);
+                    else setRightKey(nextRight);
+                    if (nextLeft && nextRight) {
+                      const li = loaded.left.sample.columns.indexOf(nextLeft);
+                      const ri = loaded.right.sample.columns.indexOf(nextRight);
+                      if (li >= 0 && ri >= 0) {
+                        setCanonicalRole(
+                          detectBestCanonicalRole(
+                            loaded.left.sample.rows.map((r) => r[li]),
+                            loaded.right.sample.rows.map((r) => r[ri]),
+                          ),
+                        );
+                      }
+                    }
                     setPreview(null);
                   }}
                 >
@@ -225,6 +271,41 @@ export function DataCombinationBuilder({
                 </select>
               </label>
             ))}
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="text-xs space-y-2">
+              <span>Match mode (canonical keys)</span>
+              <select
+                className="loom-input w-full min-h-11"
+                value={canonicalRole}
+                onChange={(e) => {
+                  setCanonicalRole(e.target.value as JoinRole | "");
+                  setPreview(null);
+                }}
+              >
+                {JOIN_ROLES.map((r) => (
+                  <option key={r.value || "exact"} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs space-y-2">
+              <span>Duplicate lookup rows</span>
+              <select
+                className="loom-input w-full min-h-11"
+                value={rightAgg}
+                onChange={(e) => {
+                  setRightAgg(e.target.value as "none" | "sum" | "mean" | "count");
+                  setPreview(null);
+                }}
+              >
+                <option value="none">Require unique lookup key</option>
+                <option value="sum">Aggregate duplicates (Sum)</option>
+                <option value="mean">Aggregate duplicates (Mean)</option>
+                <option value="count">Count matching rows</option>
+              </select>
+            </label>
           </div>
           <label className="text-xs space-y-2">
             <span>Unmatched primary records</span>
@@ -264,6 +345,25 @@ export function DataCombinationBuilder({
             {preview.unmatched.toLocaleString()} unmatched ·{" "}
             {preview.sample.rows.length.toLocaleString()} result rows
           </p>
+          {canonicalRole && loaded && (
+            <p className="text-xs text-loom-muted">
+              {(() => {
+                const d = combinationGrainOverlap(
+                  loaded.left.sample,
+                  loaded.right.sample,
+                  leftKey,
+                  rightKey,
+                  canonicalRole,
+                );
+                return (
+                  <>
+                    Grain overlap ({canonicalRole}): {d.matched.toLocaleString()} shared keys ·{" "}
+                    {d.unmatched.toLocaleString()} only on one side
+                  </>
+                );
+              })()}
+            </p>
+          )}
           {preview.missingKeys > 0 && (
             <p className="text-xs text-loom-muted">
               {preview.missingKeys} primary records have no matching key.

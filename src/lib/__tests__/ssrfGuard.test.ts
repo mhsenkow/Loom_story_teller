@@ -13,11 +13,27 @@ describe("isBlockedHost", () => {
     expect(isBlockedHost("0.0.0.0")).toBe(true);
   });
 
-  it("blocks bracketed IPv6 loopback and unique local", () => {
+  it("blocks bracketed IPv6 loopback, unspecified, and unique local", () => {
     expect(isBlockedHost("[::1]")).toBe(true);
     expect(isBlockedHost("::1")).toBe(true);
+    expect(isBlockedHost("::")).toBe(true);
+    expect(isBlockedHost("[::]")).toBe(true);
     expect(isBlockedHost("fc00::1")).toBe(true);
     expect(isBlockedHost("fe80::1")).toBe(true);
+    expect(isBlockedHost("ff02::1")).toBe(true);
+  });
+
+  it("blocks IPv4-mapped IPv6 and non-canonical IPv4 SSRF bypasses", () => {
+    expect(isBlockedHost("[::ffff:7f00:1]")).toBe(true);
+    expect(isBlockedHost("::ffff:a9fe:a9fe")).toBe(true);
+    expect(isBlockedHost("[::ffff:127.0.0.1]")).toBe(true);
+    expect(isBlockedHost("::ffff:169.254.169.254")).toBe(true);
+    expect(isBlockedHost("[64:ff9b::a9fe:a9fe]")).toBe(true);
+    expect(isBlockedHost("2130706433")).toBe(true);
+    expect(isBlockedHost("0x7f000001")).toBe(true);
+    expect(isBlockedHost("0177.0.0.1")).toBe(true);
+    // Public IPv4-mapped IPv6 remains allowed
+    expect(isBlockedHost("::ffff:8.8.8.8")).toBe(false);
   });
 
   it("allows public hosts", () => {

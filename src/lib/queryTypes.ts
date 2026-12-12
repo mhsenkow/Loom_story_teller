@@ -11,6 +11,10 @@ export interface ColumnInfo {
   distinct_count: number;
   min_value: string | null;
   max_value: string | null;
+  /** Optional unit metadata (e.g. "USD", "%", "°C") from feed registry, ingest, or user override. */
+  unit?: string | null;
+  /** Optional display format hint for ticks, tooltips, and Explorer cells. */
+  displayFormat?: "currency" | "percent" | "integer" | "decimal" | "year";
 }
 
 export interface QueryResult {
@@ -18,6 +22,8 @@ export interface QueryResult {
   types: string[];
   rows: (string | number | boolean | null)[][];
   total_rows: number;
+  /** True when browser cell budget or remote proxy truncated the loaded rows. */
+  truncated?: boolean;
   /** Maps each row to an index in the loaded sample (time window / subsample). */
   rowSourceIndices?: number[];
 }

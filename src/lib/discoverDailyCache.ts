@@ -45,6 +45,28 @@ export function isDiscoverCacheFresh(
   return new Date(savedAt).toDateString() === new Date(now).toDateString();
 }
 
+const THIN_SCAN_KEY = "loom-discover-unavailable";
+
+/** Remember a scan that missed too many feeds so the same-day cache does not hide a retry. */
+export function markDiscoverScanQuality(unavailable: number): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(THIN_SCAN_KEY, String(Math.max(0, Math.floor(unavailable))));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** More than 8 empty, failed, or timed-out feeds means the gallery is missing charts. */
+export function discoverScanWasThin(limit = 8): boolean {
+  if (typeof sessionStorage === "undefined") return false;
+  try {
+    return Number(sessionStorage.getItem(THIN_SCAN_KEY) || "0") > limit;
+  } catch {
+    return false;
+  }
+}
+
 export function packDiscoverCache(
   stories: DiscoverStory[],
   savedAt = Date.now(),
@@ -62,7 +84,7 @@ export function packDiscoverCache(
       return { ...idea, feed };
     },
   );
-  return { version: 1, algorithm: 6, savedAt, feeds, ideas };
+  return { version: 1, algorithm: 7, savedAt, feeds, ideas };
 }
 
 /** Reject incompatible/corrupt caches and keep every variant on its own feed. */
@@ -78,9 +100,9 @@ export function unpackDiscoverCache(
     entry.savedAt > now + 300_000 ||
     now - entry.savedAt > MAX_AGE ||
     !Array.isArray(entry.feeds) ||
-    entry.feeds.length > SOURCE_DEFS.length + 1 + CURATED_OPEN_PACKS.length ||
+    entry.feeds.length > SOURCE_DEFS.length + 1 + CURATED_OPEN_PACKS.length + 16 ||
     !Array.isArray(entry.ideas) ||
-    entry.ideas.length > 10_000
+    entry.ideas.length > 15_000
   )
     return null;
   const validKind = (kind: unknown): kind is DiscoverStory["kind"] =>
@@ -203,7 +225,7 @@ export function unpackDiscoverCache(
   // Old picks stay visible while the expanded catalog refreshes in the background.
   const startOfDay = new Date(now).setHours(0, 0, 0, 0);
   const savedAt =
-    entry.algorithm === 6
+    entry.algorithm === 7
       ? entry.savedAt
       : Math.min(entry.savedAt, startOfDay - 1);
   return stories.length ? { stories, savedAt } : null;

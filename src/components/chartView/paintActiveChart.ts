@@ -1,5 +1,4 @@
 // Active chart paint pass (extracted from ChartView useEffect — LOOM-141)
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { drawChartAnomalies } from "@/lib/chartAnalysisOverlay";
 import type { ChartAnomalyReport } from "@/lib/chartAnalysis";
 import { chartDefinition } from "@/lib/chartDefinitions";
@@ -46,7 +45,9 @@ import { renderFullArcDiagram, renderFullForceBubble, renderFullNetwork, renderF
 import { renderFullCorrMatrix, renderFullDumbbell, renderFullFunnel, renderFullHexbin, renderFullParallel, renderFullPareto, renderFullRidgeline } from "@/lib/canvasCharts/statCharts";
 import { markSymbols } from "@/lib/markSymbols";
 import { DEFAULT_PAD, offsetHitTargets } from "@/lib/canvasCharts/shared";
-import { clampTopN, countFacetGroupsDropped, DEFAULT_TOP_N, layoutFacetCells, partitionRowsByFacet } from "@/lib/chartFacets";
+import { clampTopN, countFacetGroupsDropped, DEFAULT_TOP_N, FACET_MAX_PANELS, facetGroupPageCount, layoutFacetCells, partitionRowsByFacet } from "@/lib/chartFacets";
+import type { CartesianXViewSpan } from "@/lib/cartesianXView";
+import type { CartesianPlotRef } from "./useCartesianXInteractions";
 import { computeFacetSharedScatterBounds, computeFacetSharedValueDomain } from "@/lib/chartFacetScales";
 import { resolveLayoutDirection } from "@/lib/chartSupport";
 import type { YAggregateOption } from "@/lib/recommendations";
@@ -58,18 +59,19 @@ import { buildBarFacetGrid, type Canvas2DHitContext, type HitTarget } from "@/li
 import type { ChartRecommendation } from "@/lib/recommendations";
 import { useLoomStore, type SmartResults } from "@/lib/store";
 import { fieldDisplayNames } from "@/lib/fieldDisplayName";
+import { discoverFieldUnit } from "@/lib/discoverEditorial";
 import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { FRAMED_KINDS, OWN_FRAME_KINDS, SYMBOL_SERIES_KINDS, stageDpr } from "./constants";
 import type { ChartStageRefs } from "./chartStageRefs";
 import type { AtlasBundle } from "@/lib/geoAtlas";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 
 export type ChartPaintParams = {
   refs: ChartStageRefs;
   canvasSized: boolean;
   activeChart: ChartRecommendation;
-  sampleRows: NonNullable<import("@/lib/store").SampleRows>;
-  chartSampleRows: import("@/lib/store").SampleRows | null | undefined;
+  sampleRows: NonNullable<import("@/lib/store").QueryResult>;
+  chartSampleRows: import("@/lib/store").QueryResult | null | undefined;
   chartFootnoteText: string | null;
   chartColorInfo: ReturnType<typeof import("@/lib/chartPalettes").describeChartColorStatus> | null;
   footnoteOpts: (themeMuted?: string, themeBorder?: string) => Record<string, unknown>;
@@ -94,6 +96,9 @@ export type ChartPaintParams = {
     view: { scale: number; panX: number; panY: number },
   ) => { xMin: number; xMax: number; yMin: number; yMax: number };
   scatterView: { scale: number; panX: number; panY: number };
+  cartesianXView?: CartesianXViewSpan | null;
+  facetPage?: number;
+  cartesianPlotRef?: MutableRefObject<CartesianPlotRef | null>;
   chartRenderOpts: ChartRenderOpts;
   chartVisualOverrides: import("@/lib/chartVisualTypes").ChartVisualOverrides;
   chartTitleOverrides: Record<string, string | null>;
@@ -114,7 +119,7 @@ export type ChartPaintParams = {
   cubeAnim: number;
   connectScatterTrail: boolean;
   showMarginals: boolean;
-  customRefLines: Record<string, import("@/lib/chartRenderTypes").ChartRenderOpts["customRefLines"] extends infer T ? T : never>;
+  customRefLines: Record<string, { id: string; axis: "x" | "y"; value: number; label: string }[]>;
   monitorLines: ReturnType<typeof monitorRefLines>;
   geoAtlasBundle: AtlasBundle | null;
   reducedMotion: boolean;
@@ -159,6 +164,9 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
     socialExportReady,
     getEffectiveScatterBounds,
     scatterView,
+    cartesianXView,
+    facetPage = 0,
+    cartesianPlotRef,
     chartRenderOpts,
     chartVisualOverrides,
     chartTitleOverrides,
@@ -539,7 +547,10 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
   if (xIdx === -1) return;
   
   const fontFamily = opts.fontFamily ?? "Inter";
-  const displayNames = fieldDisplayNames(cols, sourceKindFromPath(useLoomStore.getState().selectedFile?.path));
+  const stNow = useLoomStore.getState();
+  const sourceKind = sourceKindFromPath(stNow.selectedFile?.path);
+  const columnStats = stNow.columnStats;
+  const displayNames = fieldDisplayNames(cols, sourceKind);
   const disp = (field: string | null | undefined) => {
     if (!field) return field;
     const i = cols.indexOf(field);
@@ -559,6 +570,21 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       ctx.globalCompositeOperation = "source-over";
   
       // Per-paint scratch: renderers register hover targets + the series they colored
+      const unitFor = (field: string | null | undefined): string | null => {
+        if (!field) return null;
+        if (/^(year|yr|fy|fiscal_year|award_year|birth_year)$/i.test(field)) return "year";
+        const fromStats = columnStats?.find((c) => c.name === field)?.unit;
+        if (fromStats) return fromStats;
+        const fromFeed = sourceKind ? discoverFieldUnit(sourceKind, field) : null;
+        if (fromFeed) return fromFeed;
+        if (/_usd$|\(usd\)|\$\)$/i.test(field)) return "USD";
+        if (/_pct$|\(%\)|percent$/i.test(field)) return "%";
+        return null;
+      };
+      const fieldFormats: ChartRenderOpts["fieldFormats"] = {};
+      for (const c of columnStats ?? []) {
+        if (c.displayFormat) fieldFormats[c.name] = c.displayFormat;
+      }
       const hits: HitTarget[] = [];
       const ropts: ChartRenderOpts = {
         ...opts,
@@ -566,6 +592,11 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         analysis: !analysisUnavailable(activeChart) && smartResults?.analysis?.scope === analysisScope(activeChart) ? smartResults.analysis : undefined,
         fieldNames: cols,
         fieldDisplayNames: displayNames,
+        xUnit: unitFor(activeChart.xField),
+        yUnit: activeChart.seriesNormalize === "index100" || activeChart.seriesNormalize === "zscore" ? null : unitFor(activeChart.yField),
+        fieldFormats,
+        dimensionFieldIdx: xIdx,
+        measureFieldIdx: yIdx,
         shapeField: grouped.shapeField,
         colorField: activeChart.kind === "heatmap" || activeChart.kind === "hexbin" ? activeChart.colorField : grouped.colorField,
         legend: null,
@@ -573,6 +604,9 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         connectTrail: connectScatterTrail,
         showMarginals,
         rowSourceIndices: sub.sourceIndices,
+        cartesianXView: cartesianXView ?? null,
+        normalizeBaseKey: activeChart.normalizeBaseKey ?? null,
+        corrMethod: activeChart.corrMethod ?? "pearson",
       };
   
       const barColorIdx = cIdx >= 0 && cIdx !== xIdx ? cIdx : -1;
@@ -584,9 +618,10 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       const rowIdx = activeChart.rowField ? cols.indexOf(activeChart.rowField) : -1;
       const facetPanels =
         rowIdx >= 0 && (kind === "bar" || kind === "line" || kind === "area" || kind === "scatter" || kind === "bubble")
-          ? partitionRowsByFacet(rows, rowIdx)
+          ? partitionRowsByFacet(rows, rowIdx, FACET_MAX_PANELS, facetPage)
           : [];
       const useFacets = facetPanels.length >= 2;
+      let paintedFacetCells: NonNullable<Canvas2DHitContext["facetCells"]> | undefined;
   
       let barModel: BarModel | undefined;
       let barFacetPayload: ReturnType<typeof buildBarFacetGrid> | undefined;
@@ -608,14 +643,15 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       if (framed) drawAxisFrame(ctx, w, h, pad, opts);
       if (!useFacets && (FRAMED_KINDS.has(kind) || OWN_FRAME_KINDS.has(kind))) {
         const measure = valueTitle(ropts, yIdx, kind === "line" ? "mean" : "sum");
+        const scaleTag = activeChart.yScale === "log" ? " (log)" : activeChart.yScale === "symlog" ? " (symlog)" : "";
         const yTitle =
           kind === "bar" || kind === "pareto" || kind === "line" || kind === "area" || kind === "waterfall" || kind === "lollipop"
-            ? measure
+            ? `${measure}${scaleTag}`
             : kind === "histogram"
-              ? "Count"
+              ? `Count${scaleTag}`
             : kind === "corrMatrix"
               ? "Pearson r"
-              : disp(activeChart.yField);
+              : `${disp(activeChart.yField) ?? ""}${scaleTag}`;
         const lolliHoriz = kind === "lollipop" && lolliLayout.horizontal;
         const xTitle = disp(activeChart.xField)!;
         if (barHorizontal || lolliHoriz) {
@@ -681,14 +717,17 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             ? computeFacetSharedScatterBounds(rows, xIdx, yIdx) ?? undefined
             : undefined;
         const facetDropped = countFacetGroupsDropped(rows, rowIdx);
+        const facetPages = facetGroupPageCount(rows, rowIdx);
         if (facetDropped > 0) {
           ctx.fillStyle = opts.themeMuted ?? "#6b6b78";
           ctx.font = chartFont(opts.axisFontSize ?? 12, fontFamily, 600);
           ctx.textAlign = "right";
           ctx.textBaseline = "top";
-          ctx.fillText(`+${facetDropped} more groups`, w - pad * 0.35, pad * 0.15);
+          const pageHint = facetPages > 1 ? ` · page ${facetPage + 1}/${facetPages}` : "";
+          ctx.fillText(`+${facetDropped} more groups${pageHint}`, w - pad * 0.35, pad * 0.15);
         }
         const cells = layoutFacetCells(facetPanels, pad * 0.35, titleBand, w - pad * 0.7, h - titleBand - pad * 0.35);
+        const facetCells: NonNullable<Canvas2DHitContext["facetCells"]> = [];
         const miniPad = Math.max(18, Math.min(36, Math.min(cells[0]?.w ?? 80, cells[0]?.h ?? 80) * 0.18));
         const labelH = Math.max(18, (opts.axisFontSize ?? 12) + 6);
         for (let fi = 0; fi < cells.length; fi++) {
@@ -754,6 +793,17 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             }, smartOverlayPalette(themeUi, colorblindCharts));
           }
           ctx.restore();
+          ctx.save();
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = opts.themeBorder ?? "#3a3a44";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, cell.w - 1, cell.h - 1);
+          ctx.restore();
+          facetCells.push({
+            key: panel.key,
+            rect: { x: cell.x, y: cell.y, w: cell.w, h: cell.h },
+            scales: cellOpts.scales ?? undefined,
+          });
           for (const hit of cellHits) {
             if (hit.analysisKey) { const key = JSON.parse(hit.analysisKey); key[0] = panel.key; hit.analysisKey = JSON.stringify(key); }
             if (hit.rowIndex != null) hit.rowIndex = sourceIndexOf.get(panel.rows[hit.rowIndex]!) ?? hit.rowIndex;
@@ -766,6 +816,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         }
         ropts.legend = [...facetLegend.values()];
         drawAxisFieldLabels(ctx, w, h, pad, disp(activeChart.xField)!, disp(activeChart.yField), ropts);
+        paintedFacetCells = facetCells;
       }
   
       if (!useFacets) switch (activeChart.kind) {
@@ -776,7 +827,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             opacityIdx,
           }, smartResults?.clusters?.rowToCluster ?? undefined, scatterViewBounds);
           if (!usesScatterNavigation(activeChart) && sub.sourceIndices) {
-            const localIndex = new Map(sub.sourceIndices.map((source, i) => [source, i]));
+            const localIndex = new Map<number, number>(sub.sourceIndices.map((source: number, i: number) => [source, i]));
             for (const hit of hits) if (hit.rowIndex != null) hit.rowIndex = localIndex.get(hit.rowIndex) ?? hit.rowIndex;
           }
           break;
@@ -852,7 +903,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         case "pareto": renderFullPareto(ctx, rows, xIdx, yIdx, w, h, pad, ropts); break;
         case "corrMatrix": renderFullCorrMatrix(ctx, rows, cols, w, h, pad, ropts); break;
         default:
-          if (chartDefinition(activeChart.kind).render.canvas === "geo") {
+          if (isGeoMapKind(activeChart.kind)) {
             renderGeoMapCanvas(
               activeChart.kind,
               ctx,
@@ -894,7 +945,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
                 atlas: geoAtlasBundle,
               },
             );
-          } else if (chartDefinition(activeChart.kind).render.canvas === "scene") {
+          } else if (isGpuSceneKind(activeChart.kind)) {
             const packed = extractGpuScenePoints(
               rows,
               cols,
@@ -935,7 +986,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
                 hits,
               });
             }
-          } else if (chartDefinition(activeChart.kind).render.canvas === "odd") {
+          } else if (isOddChartKind(activeChart.kind)) {
             renderOddChart(
               activeChart.kind,
               ctx,
@@ -1015,7 +1066,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         readingChart: activeChart,
         kind: activeChart.kind,
         frameH: hFull,
-        rows,
+        rows: rows as (string | number | boolean | null)[][],
         columns: cols,
         rowSourceIndices: sub.sourceIndices,
         pad,
@@ -1055,7 +1106,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         legendEntries = [...seen.entries()].map(([label, i]) => ({ label, color: opts.colors[i % opts.colors.length]! }));
       }
       const legendPos = opts.legendPosition ?? "auto";
-      let legendRect: ChartChromeLayout["legend"] = null;
+      let legendRect: ReturnType<typeof drawLegend> = null;
       if (legendPos !== "none" && legendEntries && legendEntries.length > 1) {
         const legendTitle =
           kind === "waterfall" || kind === "dumbbell"
@@ -1073,11 +1124,34 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         plot: { x: actualPlot.left, y: actualPlot.top, w: actualPlot.right - actualPlot.left, h: actualPlot.bottom - actualPlot.top },
         plotEdit: opts.plotBounds ? { x: opts.plotBounds.left, y: opts.plotBounds.top, w: opts.plotBounds.right - opts.plotBounds.left, h: opts.plotBounds.bottom - opts.plotBounds.top } : { x: pad, y: pad, w: w - 2 * pad, h: h - 2 * pad },
         title: titleArrangementRect(w, h, pad, chartVisualOverrides),
-        legend: legendRect,
+        legend: legendRect ? { x: legendRect.x, y: legendRect.y, w: legendRect.w, h: legendRect.h } : null,
+        legendSwatches: legendRect?.swatches,
         xAxis: { x: pad, y: h - pad, w: Math.max(0, w - 2 * pad), h: pad },
         yAxis: { x: 0, y: pad, w: pad, h: Math.max(0, h - 2 * pad) },
       };
-      canvas2DHitRef.current = { ...baseHit, chromeLayout };
+      canvas2DHitRef.current = {
+        ...baseHit,
+        chromeLayout,
+        ...(paintedFacetCells?.length ? { facetCells: paintedFacetCells } : {}),
+      };
+      if (cartesianPlotRef) {
+        const m = ropts.lastPlotMetrics;
+        if (m && ropts.scales?.rect) {
+          cartesianPlotRef.current = {
+            pad,
+            w,
+            h,
+            plot: ropts.scales.rect,
+            yMin: m.yMin,
+            yMax: m.yMax,
+            yScale: m.yScale as import("@/lib/dsTransforms").YScaleKind | undefined,
+            xKind: m.xKind,
+            xDomain: m.xDomain,
+          };
+        } else {
+          cartesianPlotRef.current = null;
+        }
+      }
       reportArrangementLayout(chromeLayout);
       setHitsVersion((v) => v + 1);
       // Custom reference lines ("+ Add reference line") on the renderer's own value scale
@@ -1107,7 +1181,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         ctx.restore();
       }
       if (chartAnomalies?.overlay === "marks" && chartAnomalies.flagged.length) {
-        const flagged = new Set(chartAnomalies.rowIndices.map(i => chartSampleRows.rowSourceIndices?.[i] ?? i));
+        const flagged = new Set(chartAnomalies.rowIndices.map(i => chartSampleRows?.rowSourceIndices?.[i] ?? i));
         const seriesKeys = chartDefinition(activeChart.kind).analysis.basis === "series" ? new Set(chartAnomalies.flagged.flatMap(p => {
           if (!p.markKey) return [];
           const key = JSON.parse(p.markKey); key[1] = "*";

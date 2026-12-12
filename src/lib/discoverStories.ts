@@ -8,13 +8,14 @@
 
 import { recommend, recommendSourceStory, recommendStreamStory } from "./recommendations";
 import type { ChartRecommendation } from "./recommendations";
-import { discoverRecipeKey, discoverRecipeId } from "./discoverChartCatalog";
+import { discoverRecipeKey, discoverRecipeId, discoverFamily } from "./discoverChartCatalog";
 import { createDiscoverAssessor, type DiscoverInsight } from "./discoverSignals";
 import { balanceDiscoverPacks, keepDiscoverPackLeads, orderDiscoverStories } from "./discoverRanking";
 import { discoverSnapshotFingerprint, stampDiscoverDataChanges } from "./discoverUpdates";
 import type { ColumnInfo, QueryResult } from "./store";
 import { applyChartTimeWindow } from "./chartTime";
 import { qualifyDiscoverChart } from "./discoverChartQuality";
+import { climateVsEconomy, countryPerMillion, disastersPerCapita, moneyDashboard } from "./metrics";
 import { editorialDiscoverStory } from "./discoverEditorial";
 import {
   ALL_SOURCE_KINDS,
@@ -175,7 +176,8 @@ const SCAN_KINDS: readonly SourceKind[] = ALL_SOURCE_KINDS;
 export const DISCOVER_STORY_LIMIT = 12_000;
 
 /** iPad / iPhone / Android — fewer cards so the grid stays snappy. */
-export const DISCOVER_STORY_LIMIT_MOBILE = 120;
+/** Mobile gallery cap — raised so feeds keep more chart kinds on phone/iPad. */
+export const DISCOVER_STORY_LIMIT_MOBILE = 256;
 
 /** How many chart variants to keep per live source (kinds + encodings). */
 export const VARIANTS_PER_SOURCE = 160;
@@ -243,6 +245,25 @@ export function setDiscoverStoryCache(stories: DiscoverStory[], savedAt: number 
 export function clearDiscoverStoryCache(): void {
   discoverStoryCache = null;
   discoverCacheSavedAt = null;
+}
+
+/** Per-feed funnel collected during the latest buildDiscoverStorySteps call. */
+export type DiscoverFeedFunnel = {
+  generated: number;
+  qualified: number;
+  assessed: number;
+  kept: number;
+  qualifyDrops: Record<string, number>;
+  assessDrops: Record<string, number>;
+};
+
+const lastBuildFunnel = new Map<string, DiscoverFeedFunnel>();
+export function getLastBuildFunnels(): Record<string, DiscoverFeedFunnel> {
+  return Object.fromEntries(lastBuildFunnel);
+}
+
+function emptyFunnel(): DiscoverFeedFunnel {
+  return { generated: 0, qualified: 0, assessed: 0, kept: 0, qualifyDrops: {}, assessDrops: {} };
 }
 
 /** Sample for a chart’s Time window — hooks should match what the chart will show. */
@@ -326,6 +347,215 @@ async function waitForSourceRows(
   return null;
 }
 
+const APPEND_FEEDS = new Set<string>(["iss", "opensky", "github_events", "bluesky", "bgp"]);
+
+const DISCOVER_TIMEOUT_MS: Partial<Record<SourceKind, number>> = {
+  opensky: 18_000,
+  firms: 18_000,
+  aurora: 15_000,
+  fema: 15_000,
+  world_bank: 15_000,
+  usafacts_states: 20_000,
+  usafacts_nation: 18_000,
+  usafacts_state_jobs: 18_000,
+  usafacts_budget: 18_000,
+  usafacts_budget_lines: 18_000,
+  usafacts_household: 18_000,
+};
+
+/** Minute-precision stamps. A single snapshot of many rows counts as one moment. */
+function distinctTimestamps(sample: QueryResult): number {
+  const i = sample.columns.findIndex((c) => /^(ts|time|timestamp|created_at|date_utc|acq_ts)$/i.test(c));
+  if (i < 0) return 99;
+  const seen = new Set<string>();
+  for (const row of sample.rows) {
+    const v = row[i];
+    if (v == null || v === "") continue;
+    seen.add(String(v).slice(0, 16));
+    if (seen.size >= 3) return 3;
+  }
+  return seen.size;
+}
+
+function metricChart(
+  id: string,
+  kind: ChartRecommendation["kind"],
+  title: string,
+  xField: string,
+  yField: string,
+): ChartRecommendation {
+  return { id, kind, title, subtitle: title, score: 76, spec: {}, xField, yField, colorField: null };
+}
+
+function metricColumnStats(columns: string[], types: string[], rows: QueryResult["rows"]): ColumnInfo[] {
+  return columns.map((name, idx) => {
+    let nullCount = 0;
+    const seen = new Set<string>();
+    let minVal: string | null = null;
+    let maxVal: string | null = null;
+    let minNum = Infinity;
+    let maxNum = -Infinity;
+    const isNum = /DOUBLE|INT|FLOAT|DECIMAL|NUMERIC/i.test(types[idx] ?? "");
+    for (const row of rows) {
+      const v = row[idx];
+      if (v == null || v === "") {
+        nullCount++;
+        continue;
+      }
+      const s = String(v);
+      seen.add(s);
+      if (isNum) {
+        const n = Number(v);
+        if (Number.isFinite(n)) {
+          if (n < minNum) minNum = n;
+          if (n > maxNum) maxNum = n;
+        }
+      } else {
+        if (minVal == null || s < minVal) minVal = s;
+        if (maxVal == null || s > maxVal) maxVal = s;
+      }
+    }
+    return {
+      name,
+      data_type: types[idx] ?? "VARCHAR",
+      null_count: nullCount,
+      distinct_count: seen.size,
+      min_value: isNum ? (Number.isFinite(minNum) ? String(minNum) : null) : minVal,
+      max_value: isNum ? (Number.isFinite(maxNum) ? String(maxNum) : null) : maxVal,
+    };
+  });
+}
+
+function metricStory(
+  donor: DiscoverStory,
+  id: string,
+  hook: string,
+  blurb: string,
+  chart: ChartRecommendation,
+  columns: string[],
+  types: string[],
+  rows: QueryResult["rows"],
+): DiscoverStory {
+  return {
+    ...donor,
+    id,
+    streamPath: `metric://${id}`,
+    fileName: `${chart.title}.csv`,
+    hook,
+    blurb,
+    chartKind: chart.kind,
+    chart,
+    headline: true,
+    quality: 76,
+    score: Math.max(donor.score, 82),
+    stats: metricColumnStats(columns, types, rows),
+    sample: { columns, types, rows, total_rows: rows.length },
+  };
+}
+
+/**
+ * Cross-feed charts. Each one is a count or a pairing, and the blurb says so
+ * when a shared trend would be easy to misread as a cause.
+ */
+export function discoverMetricStories(stories: DiscoverStory[]): DiscoverStory[] {
+  const first = (kind: string) => stories.find((s) => s.kind === kind);
+  const out: DiscoverStory[] = [];
+  const fema = first("fema");
+  const states = first("usafacts_states");
+  if (fema && states) {
+    const joined = disastersPerCapita(fema.sample, states.sample);
+    const latest = joined.rows.reduce((m, r) => Math.max(m, r.year), 0);
+    const rows = joined.rows
+      .filter((r) => r.year === latest && r.population > 0)
+      .sort((a, b) => b.perMillion - a.perMillion)
+      .slice(0, 40)
+      .map((r) => [r.stateFips, Math.round(r.perMillion * 10) / 10]);
+    if (joined.matchRate >= 0.35 && rows.length >= 5) {
+      out.push(metricStory(
+        fema,
+        "discover-metric-fema-capita",
+        `Disaster declarations per million residents (${latest})`,
+        "FEMA declarations joined to state population. A higher bar is more declarations for the number of people, not a more dangerous state.",
+        metricChart("metric-fema-capita", "bar", "Declarations per million", "state_fips", "per_million"),
+        ["state_fips", "per_million"],
+        ["VARCHAR", "DOUBLE"],
+        rows,
+      ));
+    }
+  }
+  const climate = first("climate");
+  const nation = first("usafacts_nation");
+  if (climate && nation) {
+    const joined = climateVsEconomy(climate.sample, nation.sample);
+    const rows = joined.rows
+      .filter((r) => Number.isFinite(r.year))
+      .sort((a, b) => a.year - b.year)
+      .map((r) => [r.year, Math.round(r.anomalyC * 100) / 100, Math.round(r.unemploymentRate * 100) / 100]);
+    if (joined.matchRate >= 0.35 && rows.length >= 8) {
+      out.push(metricStory(
+        climate,
+        "discover-metric-climate-economy",
+        "Temperature anomaly and US unemployment, same years",
+        `${joined.note} Each point is one year.`,
+        metricChart("metric-climate-economy", "scatter", "Anomaly vs unemployment", "anomaly_c", "unemployment_rate"),
+        ["year", "anomaly_c", "unemployment_rate"],
+        ["INTEGER", "DOUBLE", "DOUBLE"],
+        rows,
+      ));
+    }
+  }
+  const gdacs = first("gdacs");
+  const world = first("world_bank");
+  if (gdacs && world) {
+    const joined = countryPerMillion(gdacs.sample, "country", null, "count", world.sample, "country_code", "population");
+    const rows = joined.rows
+      .filter((r) => r.population > 0 && r.perMillion > 0)
+      .sort((a, b) => b.perMillion - a.perMillion)
+      .slice(0, 40)
+      .map((r) => [r.countryIso3, Math.round(r.perMillion * 10) / 10]);
+    if (joined.matchRate >= 0.3 && rows.length >= 5) {
+      out.push(metricStory(
+        gdacs,
+        "discover-metric-gdacs-per-million",
+        "Disaster alerts per million people",
+        "GDACS alerts joined to World Bank population. A country with more people can have more alerts without being hit harder.",
+        metricChart("metric-gdacs-per-million", "bar", "Alerts per million", "country", "per_million"),
+        ["country", "per_million"],
+        ["VARCHAR", "DOUBLE"],
+        rows,
+      ));
+    }
+  }
+  const budget = first("usafacts_budget");
+  const household = first("usafacts_household");
+  if (nation && budget && household) {
+    const joined = moneyDashboard(nation.sample, budget.sample, household.sample);
+    const rows = joined.rows
+      .filter((r) => r.cardDelinquencyPct != null)
+      .map((r) => [r.month, r.cardDelinquencyPct, r.unemploymentRate, r.netInterestB]);
+    const latest = [...joined.rows].reverse().find((r) => r.unemploymentRate != null || r.netInterestB != null);
+    if (rows.length >= 6) {
+      const aside = [
+        latest?.unemploymentRate != null ? `unemployment ${latest.unemploymentRate.toFixed(1)}%` : "",
+        latest?.netInterestB != null ? `debt interest $${latest.netInterestB.toFixed(0)}B` : "",
+      ].filter(Boolean).join(" · ");
+      out.push(metricStory(
+        household,
+        "discover-metric-money",
+        "Card delinquency over the same months as jobs and interest",
+        aside
+          ? `Household card delinquency. Latest alongside it: ${aside}. These move together on a calendar, not because one causes the next.`
+          : "Household card delinquency on the months shared with the jobs and budget series.",
+        metricChart("metric-money", "line", "Card delinquency", "month", "card_delinquency_pct"),
+        ["month", "card_delinquency_pct", "unemployment_rate", "net_interest_b"],
+        ["VARCHAR", "DOUBLE", "DOUBLE", "DOUBLE"],
+        rows,
+      ));
+    }
+  }
+  return out;
+}
+
 /** Build hooks and variants against the exact snapshot that opens on click. */
 function* buildDiscoverStorySteps(
   kind: DiscoverKind,
@@ -348,16 +578,31 @@ function* buildDiscoverStorySteps(
     if (!windowHasRows.has(key)) windowHasRows.set(key, chartHasRowsInWindow(chart, sample));
     return windowHasRows.get(key)!;
   };
-  const charts = candidates.map((chart) => qualifyDiscoverChart(kind, chart)).filter((chart): chart is ChartRecommendation => !!chart).filter((chart) => {
+  const funnel = emptyFunnel();
+  funnel.generated = candidates.length;
+  const charts = candidates.map((chart) => {
+    const q = qualifyDiscoverChart(kind, chart, funnel.qualifyDrops);
+    return q;
+  }).filter((chart): chart is ChartRecommendation => !!chart).filter((chart) => {
     const fields = [chart.xField, chart.yField, chart.colorField, chart.sizeField,
       chart.rowField, chart.y2Field, chart.timeWindowField, chart.zField, chart.timeField,
       chart.trailId, chart.shapeField, chart.emojiField, chart.opacityField, chart.glowField, chart.outlineField];
-    return fields.every((field) => !field || sample.columns.includes(field))
-      && hasRows(chart);
+    const ok = fields.every((field) => !field || sample.columns.includes(field)) && hasRows(chart);
+    if (!ok) funnel.qualifyDrops["missing_field_or_empty_window"] = (funnel.qualifyDrops["missing_field_or_empty_window"] ?? 0) + 1;
+    return ok;
   });
-  if (!sample.rows.length || !charts.length || maxVariants <= 0) return [];
+  funnel.qualified = charts.length;
+  if (!sample.rows.length || !charts.length || maxVariants <= 0) {
+    lastBuildFunnel.set(kind, funnel);
+    return [];
+  }
   const seed = discoverHookFor(kind, sample, charts[0]!);
-  const primaryChart = pickPreferredChart(charts, seed.preferKind, seed.preferField)!;
+  const preferKinds = seed.preferKinds?.length
+    ? seed.preferKinds
+    : seed.preferKind
+      ? [seed.preferKind]
+      : [];
+  let primaryChart = pickPreferredChart(charts, preferKinds[0], seed.preferField)!;
   const primary = discoverHookFor(kind, sampleForChart(primaryChart, sample), primaryChart);
   const makeStory = (chart: ChartRecommendation, index: number): DiscoverStory => editorialDiscoverStory({
     id: `discover-${kind}${index ? `-alt${index}` : ""}`,
@@ -378,13 +623,48 @@ function* buildDiscoverStorySteps(
     ...snapshot,
   });
   const assess = createDiscoverAssessor(stats, sample, kind);
+  const noteDrop = (why: string) => {
+    const key = why || "rejected";
+    funnel.assessDrops[key] = (funnel.assessDrops[key] ?? 0) + 1;
+  };
+  /** A heavy tail on a linear axis is a wall. Try log once before giving up. */
+  const rescueLog = (chart: ChartRecommendation, evidence: ReturnType<typeof assess>) => {
+    if (evidence) return { chart, evidence };
+    const why = assess.dropReason() || "rejected";
+    if ((why === "squashed" || why === "cornered") && chart.yScale !== "log" && chart.yField) {
+      const retry = { ...chart, id: `${chart.id}:log`, yScale: "log" as const };
+      const next = assess(retry);
+      if (next) return { chart: retry, evidence: next };
+    }
+    return { chart, evidence, why };
+  };
   const used = new Set<string>();
   const unwindowed = new Set(
     charts.filter((c) => !c.timeWindow || c.timeWindow === "all").map((c) => discoverRecipeKey({ ...c, timeWindow: undefined, timeWindowField: undefined })),
   );
   const all: DiscoverStory[] = [];
   let considered = 0;
-  for (const chart of [primaryChart, ...charts.filter((c) => c !== primaryChart)]) {
+  const primaryRescued = rescueLog(primaryChart, assess(primaryChart));
+  primaryChart = primaryRescued.chart;
+  let primaryEvidence = primaryRescued.evidence;
+  funnel.assessed += 1;
+  // Item 7: if the preferred chart fails the assessor, try another of the same kind.
+  if (!primaryEvidence && primaryChart.kind) {
+    noteDrop(assess.dropReason() || "primary_rejected");
+    for (const alt of charts) {
+      if (alt.kind !== primaryChart.kind) continue;
+      if (alt.id === primaryChart.id || alt === primaryChart) continue;
+      const pair = rescueLog(alt, assess(alt));
+      funnel.assessed += 1;
+      if (pair.evidence) {
+        primaryChart = pair.chart;
+        primaryEvidence = pair.evidence;
+        break;
+      }
+      noteDrop(assess.dropReason() || "same_kind_rejected");
+    }
+  }
+  for (const chart of [primaryChart, ...charts.filter((c) => c !== primaryChart && c.id !== primaryChart.id)]) {
     if (considered++ % 24 === 0) yield;
     const key = discoverRecipeKey(chart);
     if (used.has(key)) continue;
@@ -398,20 +678,69 @@ function* buildDiscoverStorySteps(
       applyChartTimeWindow(sample.rows, sample.columns, chart).rows.length === sample.rows.length
     )
       continue;
-    const evidence = assess(chart);
+    const isPrimary = chart === primaryChart || chart.id === primaryChart.id;
+    let drawn = chart;
+    let evidence = isPrimary ? primaryEvidence : assess(chart);
+    if (!isPrimary) {
+      funnel.assessed += 1;
+      if (!evidence) {
+        const why = assess.dropReason() || "rejected";
+        const pair = rescueLog(chart, evidence);
+        if (!pair.evidence) {
+          noteDrop(why);
+          continue;
+        }
+        drawn = pair.chart;
+        evidence = pair.evidence;
+      }
+    } else if (!evidence) {
+      continue;
+    }
     if (!evidence) continue;
-    const story = makeStory(chart, chart === primaryChart ? 0 : 1);
+    const story = makeStory(drawn, isPrimary ? 0 : 1);
     story.quality = evidence.quality;
     story.insight = evidence.insight;
-    story.score = Math.round(primary.score * 0.3 + chart.score * 0.3
+    story.score = Math.round(primary.score * 0.3 + drawn.score * 0.3
       + evidence.quality * 0.25 + evidence.insight.strength * 15);
-    if (chart === primaryChart) {
+    if (isPrimary) {
       story.headline = true;
       story.score += 5;
     }
     // IDs depend on the recipe, not a changing rank or completion order.
-    story.id = `discover-${kind}-${chart.id}-${discoverRecipeId(chart)}`;
+    story.id = `discover-${kind}-${drawn.id}-${discoverRecipeId(drawn)}`;
     all.push(story);
+  }
+  // Item 8: ensure each preferred kind keeps at least one story when possible.
+  for (const pk of preferKinds.slice(1)) {
+    if (all.some((s) => s.chartKind === pk)) continue;
+    const candidate = charts.find((c) => c.kind === pk && !used.has(discoverRecipeKey(c)));
+    if (!candidate) continue;
+    const pair = rescueLog(candidate, assess(candidate));
+    funnel.assessed += 1;
+    if (!pair.evidence) {
+      noteDrop(assess.dropReason() || "rejected");
+      continue;
+    }
+    const evidence = pair.evidence;
+    const story = makeStory(pair.chart, 1);
+    story.quality = evidence.quality;
+    story.insight = evidence.insight;
+    story.score = Math.round(primary.score * 0.3 + pair.chart.score * 0.3
+      + evidence.quality * 0.25 + evidence.insight.strength * 15) + 2;
+    story.id = `discover-${kind}-${pair.chart.id}-${discoverRecipeId(pair.chart)}`;
+    all.push(story);
+  }
+  // A brand-new append feed has one timestamp. A line of that is a dot, so a map or bar leads.
+  if (APPEND_FEEDS.has(kind) && distinctTimestamps(sample) < 3) {
+    const head = all.find((s) => s.headline);
+    if (head && (head.chartKind === "line" || head.chartKind === "area")) {
+      const alt = all.find((s) => s !== head && s.chartKind !== "line" && s.chartKind !== "area");
+      if (alt) {
+        head.headline = false;
+        alt.headline = true;
+        alt.score += 8;
+      }
+    }
   }
   const ranked = [...all].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   // Lead with the finding, not the chart recipe: the best story for each finding takes it
@@ -442,14 +771,18 @@ function* buildDiscoverStorySteps(
     else representatives.unshift(head);
   }
   const represented = new Set(representatives.map((s) => s.id));
+  let kept: DiscoverStory[];
   if (representatives.length <= maxVariants) {
-    return [...representatives, ...orderDiscoverStories(all.filter((s) => !represented.has(s.id)), (s) => s.score, maxVariants - representatives.length)]
+    kept = [...representatives, ...orderDiscoverStories(all.filter((s) => !represented.has(s.id)), (s) => s.score, maxVariants - representatives.length)]
       .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  } else {
+    // More kinds than slots: rank everything — but the headline still keeps a slot.
+    kept = orderDiscoverStories(all, (s) => s.score, maxVariants);
+    if (head && kept.length && !kept.some((s) => s.id === head.id)) kept[kept.length - 1] = head;
   }
-  // More kinds than slots: rank everything — but the headline still keeps a slot.
-  const picked = orderDiscoverStories(all, (s) => s.score, maxVariants);
-  if (head && picked.length && !picked.some((s) => s.id === head.id)) picked[picked.length - 1] = head;
-  return picked;
+  funnel.kept = kept.length;
+  lastBuildFunnel.set(kind, funnel);
+  return kept;
 }
 
 export function buildDiscoverStories(...args: Parameters<typeof buildDiscoverStorySteps>): DiscoverStory[] {
@@ -607,6 +940,10 @@ export interface DiscoverScanSummary {
   restingKinds: SourceKind[];
   wikiFailed: boolean;
   wikiTimedOut: boolean;
+  /** Per-feed chart funnel from the latest build (generated → kept). */
+  feedFunnels: Record<string, DiscoverFeedFunnel>;
+  /** Slowest probes in the latest scan. */
+  slowestFeeds: { kind: string; ms: number }[];
 }
 
 let lastDiscoverScanSummary: DiscoverScanSummary = {
@@ -616,6 +953,8 @@ let lastDiscoverScanSummary: DiscoverScanSummary = {
   restingKinds: [],
   wikiFailed: false,
   wikiTimedOut: false,
+  feedFunnels: {},
+  slowestFeeds: [],
 };
 
 export function getDiscoverScanSummary(): DiscoverScanSummary {
@@ -657,7 +996,10 @@ export async function scanDiscoverStories(
     restingKinds: [],
     wikiFailed: false,
     wikiTimedOut: false,
+    feedFunnels: {},
+    slowestFeeds: [],
   };
+  lastBuildFunnel.clear();
 
   // Loved feeds survive the mobile cap and are probed first; hidden ones go last.
   const packList = typeof window === "undefined" ? [] : discoverPacksForScan(opts.kinds);
@@ -696,16 +1038,28 @@ export async function scanDiscoverStories(
     if (opts.kinds && !opts.kinds.includes(kind)) return false;
     if (isFeedResting(kind, health)) {
       summary.restingKinds.push(kind);
+      const earlier = (getDiscoverStoryCache() ?? []).filter((story) => story.kind === kind);
+      if (earlier.length) {
+        pushMany(earlier.map((story) => ({
+          ...story,
+          blurb: story.blurb.startsWith("From earlier") ? story.blurb : `From earlier · ${story.blurb}`,
+        })));
+      }
       return false;
     }
     return true;
   }).sort((a, b) => {
     const order = (kind: SourceKind) => { const index = priority.indexOf(kind); return index < 0 ? priority.length : index; };
-    return (affinity[b] ?? 0) - (affinity[a] ?? 0) || order(a) - order(b);
+    const slow = lastDiscoverScanSummary.timedOutKinds;
+    const late = (kind: SourceKind) => (slow.includes(kind) ? 1 : 0);
+    return late(a) - late(b) || (affinity[b] ?? 0) - (affinity[a] ?? 0) || order(a) - order(b);
   });
+  const feedTimings: { kind: string; ms: number }[] = [];
   const jobs: (() => Promise<void>)[] = orderedKinds.map((k) => async () => {
     if (isAborted()) return;
-    const result = await withTimeout(probeKindWithStatus(k, controller.signal, owner), 10_000);
+    const t0 = Date.now();
+    const result = await withTimeout(probeKindWithStatus(k, controller.signal, owner), DISCOVER_TIMEOUT_MS[k] ?? 10_000);
+    feedTimings.push({ kind: k, ms: Date.now() - t0 });
     if (isAborted()) return;
     if (result === null) {
       summary.timedOutKinds.push(k);
@@ -767,8 +1121,13 @@ export async function scanDiscoverStories(
     return [];
   }
   flushPending();
+  if (!isAborted()) {
+    for (const story of discoverMetricStories(collected)) collected.push(story);
+  }
   controller.abort();
   await finishDiscoverProbes(owner);
+  summary.feedFunnels = { ...getLastBuildFunnels() };
+  summary.slowestFeeds = [...feedTimings].sort((a, b) => b.ms - a.ms).slice(0, 10);
   lastDiscoverScanSummary = summary;
 
   // Apply diversity filters before picking top stories (scores stay preference-free for the cache)
@@ -817,7 +1176,23 @@ export function applyDiversityFilters(
   if (stories.length <= limit) return balanceDiscoverPacks(sorted, sorted, limit).sort(byScore);
 
   const maxPerSource = Math.max(2, Math.ceil(limit * 0.2));
-  const selected = orderDiscoverStories(sorted, rank, limit, maxPerSource);
+  // Item 10: keep up to 4 chart families per feed before the soft source cap trims.
+  const familySeed: DiscoverStory[] = [];
+  const familiesBySource = new Map<string, Set<string>>();
+  for (const story of sorted) {
+    const fam = discoverFamily(story.chartKind);
+    const seen = familiesBySource.get(story.kind) ?? new Set<string>();
+    if (seen.size >= 4 || seen.has(fam)) continue;
+    seen.add(fam);
+    familiesBySource.set(story.kind, seen);
+    familySeed.push(story);
+  }
+  const selected = orderDiscoverStories(
+    [...familySeed, ...sorted.filter((s) => !familySeed.some((f) => f.id === s.id))],
+    rank,
+    limit,
+    maxPerSource,
+  );
   if (selected.length < limit) {
     const used = new Set(selected.map((s) => s.id));
     selected.push(...orderDiscoverStories(sorted.filter((s) => !used.has(s.id)), rank, limit - selected.length));

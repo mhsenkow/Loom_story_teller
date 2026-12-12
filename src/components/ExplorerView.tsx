@@ -16,6 +16,8 @@ import { formatNumber } from "@/lib/format";
 import {
   applyVisibleColumnOrder,
   cellMatchesExplorerNumericFilter,
+  EXPLORER_EMPTY_GLYPH,
+  formatExplorerCellValue,
   formatExplorerColumnNumber,
   numericMinMaxForColumn,
   parseExplorerNumericFilter,
@@ -23,14 +25,21 @@ import {
 } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
 import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
-import { isDateColumn, formatDateCell } from "@/lib/dateFormat";
+import { formatUnitValue } from "@/lib/chartAxes";
 import { TableSkeleton } from "@/components/Skeleton";
 import { StartHere } from "@/components/StartHere";
 import { useIsMobile } from "@/lib/useMediaQuery";
 import { Dialog } from "@/components/ui/Dialog";
 import { encodingChannelLabels } from "@/lib/chartSupport";
 import { ViewCohortBar } from "@/components/ViewCohortBar";
-import { applyChartTimeWindow } from "@/lib/chartTime";
+import { applyChartTimeWindow, columnLooksTemporal } from "@/lib/chartTime";
+import { chartNumber } from "@/lib/chartNumbers";
+import { detectWideTimeColumns, unpivotWideTable, statsFromData } from "@/lib/mock-data";
+import { applyDerivedColumns } from "@/lib/diveExpr";
+import { createChartRec } from "@/lib/recommendations";
+import { activateDataset } from "@/lib/datasetPipeline";
+import { isDesktop, inspectFile } from "@/lib/tauri";
+import { getXlsxWorkbookMeta, switchXlsxWorkbookSheet } from "@/lib/webIngest";
 
 function colWidthStorageKey(filePath: string): string {
   return `loom-col-widths:${filePath}`;
@@ -168,7 +177,7 @@ const DEFAULT_TABLE_ENHANCE = {
   showHeat: true,
   showTrendCue: true,
   showNullRate: true,
-  sparklineViz: "line" as SparklineViz,
+  sparklineViz: "histogram" as SparklineViz,
 };
 
 export function ExplorerView() {
@@ -368,6 +377,7 @@ export function ExplorerView() {
     : tableEnhance;
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; rowIndex: number; colIndex: number } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const columnsToggleRef = useRef<HTMLButtonElement>(null);
   const [viewsOpen, setViewsOpen] = useState(false);
   const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
   const [filterInputValues, setFilterInputValues] = useState<Record<string, string>>({});
@@ -375,7 +385,7 @@ export function ExplorerView() {
 
   useEffect(() => {
     setFilterInputValues(tableColumnFilters ?? {});
-  }, [selectedFile?.path]);
+  }, [selectedFile?.path, tableColumnFilters]);
 
   /** Undo/redo restore filters in the store; mirror them into the filter boxes. */
   const syncFilterInputs = useCallback(() => {
@@ -416,7 +426,10 @@ export function ExplorerView() {
   useEffect(() => {
     if (!columnsOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setColumnsOpen(false);
+      if (e.key === "Escape") {
+        setColumnsOpen(false);
+        columnsToggleRef.current?.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -493,12 +506,37 @@ export function ExplorerView() {
             }
             continue;
           }
+          if (f === "not null" || f === "is not null" || f === "!null") {
+            if (cell == null || cell === "") {
+              ok = false;
+              break;
+            }
+            continue;
+          }
           const stat = columnStats.find((s) => s.name === col);
           const isNum = stat && (NUMERIC_TYPES.has(stat.data_type.toUpperCase()) || /int|float|double|decimal|real/i.test(stat.data_type));
           if (isNum) {
             const parsed = parseExplorerNumericFilter(filterVal);
             if (parsed) {
               if (!cellMatchesExplorerNumericFilter(cell, parsed)) {
+                ok = false;
+                break;
+              }
+              continue;
+            }
+          }
+          if (f.startsWith("!") && f.length > 1) {
+            const excl = f.slice(1).trim();
+            if (excl && str.includes(excl)) {
+              ok = false;
+              break;
+            }
+            continue;
+          }
+          if (f.includes(",")) {
+            const terms = f.split(",").map((t) => t.trim()).filter(Boolean);
+            if (terms.length > 1) {
+              if (!terms.some((term) => str.includes(term))) {
                 ok = false;
                 break;
               }
@@ -574,6 +612,70 @@ export function ExplorerView() {
     void navigator.clipboard.writeText(text).then(() => setToast("Row copied"));
     setContextMenu(null);
   }, [displayRows]);
+
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcName, setCalcName] = useState("");
+  const [calcExpr, setCalcExpr] = useState("");
+  const [calcError, setCalcError] = useState<string | null>(null);
+  const [unpivotDismissedPath, setUnpivotDismissedPath] = useState<string | null>(null);
+
+  const wideTimeCandidate = useMemo(() => {
+    if (!sampleRows || !selectedFile || unpivotDismissedPath === selectedFile.path) return null;
+    return detectWideTimeColumns(sampleRows.columns, sampleRows.types);
+  }, [sampleRows, selectedFile, unpivotDismissedPath]);
+
+  const sortedByTemporal = useMemo(() => {
+    if (!tableSortColumn || !tableSortDir) return false;
+    const st = columnStats.find((c) => c.name === tableSortColumn);
+    return columnLooksTemporal(st?.data_type ?? "", tableSortColumn);
+  }, [tableSortColumn, tableSortDir, columnStats]);
+
+  const handleApplyCalculatedColumn = useCallback(() => {
+    if (!sampleRows || !selectedFile) return;
+    const name = calcName.trim();
+    const expr = calcExpr.trim();
+    if (!name || !expr) {
+      setCalcError("Enter a column name and expression.");
+      return;
+    }
+    if (sampleRows.columns.includes(name)) {
+      setCalcError(`Column "${name}" already exists.`);
+      return;
+    }
+    try {
+      const derived = applyDerivedColumns(
+        sampleRows.columns,
+        sampleRows.rows as (string | number | boolean | null)[][],
+        [{ name, expr, enabled: true }],
+      );
+      if (derived.errors[0]) {
+        setCalcError(derived.errors[0]);
+        return;
+      }
+      const nextTypes = [...sampleRows.types, "DOUBLE"];
+      const nextSample = {
+        ...sampleRows,
+        columns: derived.columns,
+        types: nextTypes,
+        rows: derived.rows,
+      };
+      const nextStats = statsFromData({
+        columns: derived.columns,
+        types: nextTypes,
+        rows: derived.rows,
+        units: derived.columns.map((c) => columnStats.find((s) => s.name === c)?.unit ?? null),
+      });
+      useLoomStore.getState().setSampleRows(nextSample);
+      useLoomStore.getState().setColumnStats(nextStats);
+      setCalcOpen(false);
+      setCalcName("");
+      setCalcExpr("");
+      setCalcError(null);
+      setToast(`Added column “${name}”`);
+    } catch (e) {
+      setCalcError(e instanceof Error ? e.message : "Invalid expression");
+    }
+  }, [sampleRows, selectedFile, calcName, calcExpr, columnStats, setToast]);
 
   const numericData = useNumericColumnData(displayRows, columns, allColumns);
 
@@ -665,13 +767,13 @@ export function ExplorerView() {
       const rawIdx = allColumns.indexOf(col);
       const cell = rawIdx >= 0 ? row[rawIdx] : null;
       const stat = columnStats.find((s) => s.name === col);
-      const isDateCol = stat ? isDateColumn(stat.data_type) : false;
       const isNum = numericColSet.has(ci);
       const isIntegerCol = stat ? NUMERIC_TYPES.has(stat.data_type.toUpperCase()) && /int/i.test(stat.data_type) : false;
       const colData = numericData?.[ci];
       const numVal = typeof cell === "number" ? cell : Number(cell);
       const isNumCell = !(cell === null || cell === "") && !Number.isNaN(numVal);
-      const numDisplay = isNumCell ? formatExplorerColumnNumber(col, numVal, isIntegerCol) : "";
+      const formatted = formatExplorerCellValue(col, cell, stat, isIntegerCol);
+      const numDisplay = isNumCell ? formatExplorerColumnNumber(col, numVal, isIntegerCol, stat) : "";
       const pct = isNumCell && colData && colData.max > colData.min ? (numVal - colData.min) / (colData.max - colData.min) : 0;
       const heatOpacity = enhance.showHeat && isNumCell && colData ? pct * 0.12 : 0;
       const showBar = enhance.showValueBars && isNum;
@@ -679,11 +781,7 @@ export function ExplorerView() {
         heatOpacity > 0 && typeof document !== "undefined"
           ? { background: `color-mix(in srgb, var(--loom-accent) ${Math.round(heatOpacity * 100)}%, transparent)` }
           : undefined;
-      const displayStr = isDateCol
-        ? formatDateCell(cell, stat?.data_type)
-        : cell == null || cell === ""
-          ? "—"
-          : String(cell);
+      const displayStr = formatted;
       const colW = columnWidths[col] ?? 200;
       return (
         <td
@@ -705,24 +803,15 @@ export function ExplorerView() {
           }}
         >
           {cell === null || cell === "" ? (
-            <span className="text-loom-muted/60 italic">null</span>
-          ) : typeof cell === "number" ? (
+            <span className="text-loom-muted/60">{EXPLORER_EMPTY_GLYPH}</span>
+          ) : typeof cell === "number" || (isNumCell && isNum) ? (
             <span className="flex items-center gap-2">
               {showBar && (
                 <span className="inline-block w-10 h-1.5 rounded-full bg-loom-border overflow-hidden shrink-0" aria-hidden>
                   <span className="block h-full rounded-full bg-loom-accent/80" style={{ width: `${Math.min(100, pct * 100)}%` }} />
                 </span>
               )}
-              <span className="text-loom-accent">{formatExplorerColumnNumber(col, cell, isIntegerCol)}</span>
-            </span>
-          ) : isNumCell && isNum ? (
-            <span className="flex items-center gap-2">
-              {showBar && (
-                <span className="inline-block w-10 h-1.5 rounded-full bg-loom-border overflow-hidden shrink-0" aria-hidden>
-                  <span className="block h-full rounded-full bg-loom-accent/80" style={{ width: `${Math.min(100, pct * 100)}%` }} />
-                </span>
-              )}
-              <span className="text-loom-accent">{numDisplay}</span>
+              <span className="text-loom-accent">{typeof cell === "number" ? formatExplorerColumnNumber(col, cell, isIntegerCol, stat) : numDisplay}</span>
             </span>
           ) : (
             <span className="truncate block">{displayStr}</span>
@@ -734,7 +823,7 @@ export function ExplorerView() {
   );
 
   if (!selectedFile) {
-    return <EmptyState />;
+    return <ExplorerTableEmpty />;
   }
 
   return (
@@ -779,23 +868,53 @@ export function ExplorerView() {
           >
             Copy row
           </button>
-          {columns[contextMenu.colIndex] && (
-            <button
-              type="button"
-              role="menuitem"
-              className="w-full px-3 py-1.5 text-left text-loom-accent hover:bg-loom-elevated"
-              onClick={() => {
-                const col = columns[contextMenu.colIndex]!;
-                setStatsFocusColumn(col);
-                setPanelTab("stats");
-                setPanelOpen(true);
-                setContextMenu(null);
-                setToast(`Explain · ${col}`);
-              }}
-            >
-              Explain column
-            </button>
-          )}
+          {columns[contextMenu.colIndex] && (() => {
+            const col = columns[contextMenu.colIndex]!;
+            const rawIdx = allColumns.indexOf(col);
+            const rawVal = rawIdx >= 0 ? displayRows[contextMenu.rowIndex]?.[rawIdx] : null;
+            const hasVal = rawVal != null && String(rawVal).trim() !== "";
+            const strVal = hasVal ? String(rawVal) : "null";
+            return (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="w-full px-3 py-1.5 text-left text-loom-text hover:bg-loom-elevated"
+                  onClick={() => {
+                    setFilterInputAndDebounce(col, strVal);
+                    setContextMenu(null);
+                  }}
+                >
+                  Filter: {strVal.slice(0, 22)}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="w-full px-3 py-1.5 text-left text-loom-text hover:bg-loom-elevated"
+                  onClick={() => {
+                    setFilterInputAndDebounce(col, hasVal ? `!${strVal}` : "not null");
+                    setContextMenu(null);
+                  }}
+                >
+                  Exclude: {strVal.slice(0, 20)}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="w-full px-3 py-1.5 text-left text-loom-accent hover:bg-loom-elevated"
+                  onClick={() => {
+                    setStatsFocusColumn(col);
+                    setPanelTab("stats");
+                    setPanelOpen(true);
+                    setContextMenu(null);
+                    setToast(`Explain · ${col}`);
+                  }}
+                >
+                  Explain column
+                </button>
+              </>
+            );
+          })()}
         </div>
       )}
       <ViewCohortBar surface="explorer" />
@@ -808,7 +927,11 @@ export function ExplorerView() {
         >
           {rawRows.length > 0 && rawRows.length < totalRowCount ? (
             <>
-              Showing {formatNumber(rawRows.length)} of {formatNumber(totalRowCount)}<span className="hidden sm:inline"> rows (sample)</span>
+              Showing {formatNumber(rawRows.length)} of {formatNumber(totalRowCount)} rows ({sampleRows?.truncated ? "first N capped" : "sample"})
+            </>
+          ) : sampleRows?.truncated ? (
+            <>
+              {formatNumber(rawRows.length)} rows (truncated)
             </>
           ) : (
             <>
@@ -817,7 +940,77 @@ export function ExplorerView() {
           )}
           {" "}&middot; {columnStats.length} cols
         </span>
+        {(() => {
+          const xlsxMeta = selectedFile.path.startsWith("web://")
+            ? getXlsxWorkbookMeta(selectedFile.path)
+            : null;
+          if (!xlsxMeta || xlsxMeta.sheets.length <= 1) return null;
+          return (
+            <label className="flex items-center gap-1 text-2xs text-loom-muted shrink-0">
+              <span className="sr-only">Excel sheet</span>
+              <select
+                className="loom-input py-0 px-1 text-2xs min-h-7 max-w-[9rem]"
+                aria-label="Excel sheet"
+                value={xlsxMeta.activeSheet}
+                onChange={async (e) => {
+                  const sheet = e.target.value;
+                  const next = await switchXlsxWorkbookSheet(selectedFile.path, sheet);
+                  if (!next) {
+                    useLoomStore.getState().setToast("Couldn’t switch sheets");
+                    return;
+                  }
+                  useLoomStore.getState().setWebFileCache({
+                    ...useLoomStore.getState().webFileCache,
+                    [selectedFile.path]: next,
+                  });
+                  activateDataset({
+                    file: { ...selectedFile, row_count: next.sample.total_rows ?? next.sample.rows.length },
+                    stats: next.stats,
+                    sample: next.sample,
+                  });
+                  useLoomStore.getState().setToast(`Sheet “${sheet}”`);
+                }}
+              >
+                {xlsxMeta.sheets.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          );
+        })()}
+        {isDesktop() && rawRows.length > 0 && rawRows.length < totalRowCount && (
+          <button
+            type="button"
+            className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
+            title="Load a larger sample from DuckDB"
+            onClick={async () => {
+              try {
+                const nextLimit = Math.min(Math.max(rawRows.length * 2, 50_000), 250_000);
+                const { stats, sample } = await inspectFile(selectedFile.path, nextLimit);
+                activateDataset({
+                  file: { ...selectedFile, row_count: sample.total_rows ?? selectedFile.row_count },
+                  stats,
+                  sample,
+                });
+                useLoomStore.getState().setToast(`Loaded ${sample.rows.length.toLocaleString()} rows`);
+              } catch (err) {
+                useLoomStore.getState().setToast(err instanceof Error ? err.message : "Couldn’t load more rows");
+              }
+            }}
+          >
+            Load more rows
+          </button>
+        )}
         <div className="flex-1 min-w-0" />
+        <button
+          type="button"
+          onClick={() => { setCalcOpen((o) => !o); setCalcError(null); }}
+          className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
+          aria-label="Add calculated column"
+          title="Add a calculated column using expressions (e.g. a / b, round(x, 2))"
+        >
+          + Column
+        </button>
         {selectedRowIndices.length > 0 && (
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-loom-muted">{selectedRowIndices.length} selected</span>
@@ -871,9 +1064,75 @@ export function ExplorerView() {
           onClick={() => { setViewMode("chart"); if (!panelOpen) togglePanel(); setPanelTab("chart"); }}
           className="loom-btn-primary min-h-9 sm:min-h-0 py-1 sm:py-0.5 px-3 sm:px-2 shrink-0 text-xs"
         >
-          Chart
+          {displayRows.length < rawRows.length ? `Chart (${formatNumber(displayRows.length)})` : "Chart"}
         </button>
       </div>
+
+      {wideTimeCandidate && sampleRows && selectedFile && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-loom-accent/30 bg-loom-accent/5 text-2xs">
+          <span className="text-loom-text">
+            Wide {wideTimeCandidate.label} table detected ({wideTimeCandidate.periodColumns.length} columns: {wideTimeCandidate.periodColumns[0]}–{wideTimeCandidate.periodColumns.at(-1)}).
+          </span>
+          <button
+            type="button"
+            className="loom-btn-primary py-0 px-2 text-2xs"
+            onClick={() => {
+              const tidy = unpivotWideTable(sampleRows, wideTimeCandidate.periodColumns, wideTimeCandidate.label, "value");
+              activateDataset({
+                file: { ...selectedFile, row_count: tidy.sample.rows.length },
+                stats: tidy.stats,
+                sample: tidy.sample,
+                extra: { viewMode: "explorer" },
+              });
+              setUnpivotDismissedPath(selectedFile.path);
+              setToast(`Unpivoted ${wideTimeCandidate.periodColumns.length} ${wideTimeCandidate.label} columns into ${tidy.sample.rows.length.toLocaleString()} tidy rows`);
+            }}
+          >
+            Unpivot to tidy table
+          </button>
+          <button
+            type="button"
+            className="loom-btn-ghost py-0 px-1.5 text-2xs text-loom-muted"
+            onClick={() => setUnpivotDismissedPath(selectedFile.path)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {calcOpen && sampleRows && (
+        <div className="px-3 py-2 border-b border-loom-border bg-loom-surface/90 text-2xs space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={calcName}
+              onChange={(e) => setCalcName(e.target.value)}
+              placeholder="New column name"
+              aria-label="New column name"
+              className="loom-input text-2xs py-1 px-2 w-36"
+            />
+            <input
+              type="text"
+              value={calcExpr}
+              onChange={(e) => setCalcExpr(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleApplyCalculatedColumn(); }}
+              placeholder="Expression, e.g. revenue / population * 100000"
+              aria-label="Column expression"
+              className="loom-input font-mono text-2xs py-1 px-2 flex-1 min-w-[200px]"
+            />
+            <button type="button" onClick={handleApplyCalculatedColumn} className="loom-btn-primary text-2xs py-1 px-2.5">
+              Add
+            </button>
+            <button type="button" onClick={() => setCalcOpen(false)} className="loom-btn-ghost text-2xs py-1 px-1.5">
+              Cancel
+            </button>
+          </div>
+          {calcError && <p className="text-loom-error text-2xs">{calcError}</p>}
+          <p className="text-loom-muted">
+            Supports arithmetic (`+ - * /`), `round(x, 2)`, `abs(x)`, `coalesce(a, 0)`, `date_trunc(&apos;month&apos;, dt)`, `CASE WHEN ... THEN ... ELSE ... END`.
+          </p>
+        </div>
+      )}
 
       {/* Compact toolbar row */}
       {tableFilterRowIndices != null && tableFilterRowIndices.length > 0 && (
@@ -942,6 +1201,7 @@ export function ExplorerView() {
           {!isMobile && <span className="text-loom-muted" aria-hidden>|</span>}
           <div className="relative">
             <button
+              ref={columnsToggleRef}
               type="button"
               onClick={() => setColumnsOpen((o) => !o)}
               aria-expanded={columnsOpen}
@@ -1066,34 +1326,116 @@ export function ExplorerView() {
         const stat = columnStats.find((s) => s.name === profilingCol);
         const rawIdx = allColumns.indexOf(profilingCol);
         const vals = rawIdx >= 0 ? rawRows.map((r) => r[rawIdx]) : [];
-        const numericVals = vals.map(Number).filter((v) => !isNaN(v));
+        const numericVals = vals.map((v) => chartNumber(v)).filter((v) => !Number.isNaN(v));
         const sorted = [...numericVals].sort((a, b) => a - b);
-        const isNum = numericVals.length > vals.length * 0.5;
+        const isNum = numericVals.length > Math.max(0, vals.filter((v) => v != null && v !== "").length) * 0.5 && sorted.length > 0;
         const nullCount = vals.filter((v) => v == null || v === "").length;
-        const unique = new Set(vals.map(String)).size;
+        const nonNullVals = vals.filter((v) => v != null && v !== "");
+        const unique = new Set(nonNullVals.map(String)).size;
+        const mean = isNum ? sorted.reduce((a, b) => a + b, 0) / sorted.length : 0;
+        const std = isNum && sorted.length > 1
+          ? Math.sqrt(sorted.reduce((a, v) => a + (v - mean) ** 2, 0) / (sorted.length - 1))
+          : 0;
+        const qAt = (p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)))]!;
         const topVals = isNum ? null : (() => {
           const freq: Record<string, number> = {};
-          for (const v of vals) freq[String(v ?? "null")] = (freq[String(v ?? "null")] ?? 0) + 1;
-          return Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 5);
+          for (const v of nonNullVals) freq[String(v)] = (freq[String(v)] ?? 0) + 1;
+          return Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 6);
         })();
         return (
-          <div className="px-3 py-2 border-b border-loom-border bg-loom-surface/80 text-2xs space-y-1 animate-enter">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-loom-text truncate min-w-0" title={profilingCol}>{profilingCol} <span className="font-normal text-loom-muted">{stat?.data_type ?? ""}</span></span>
-              <button type="button" onClick={() => setProfilingCol(null)} className="text-loom-muted hover:text-loom-text min-w-6 min-h-6 shrink-0" aria-label={`Close ${profilingCol} profile`}>×</button>
+          <div className="px-3 py-2 border-b border-loom-border bg-loom-surface/80 text-2xs space-y-1.5 animate-enter">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-loom-text truncate min-w-0" title={profilingCol}>
+                {profilingCol}{" "}
+                <span className="font-normal text-loom-muted">
+                  {stat?.data_type ?? ""}{stat?.unit ? ` · ${stat.unit}` : ""}
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isNum && (
+                  <select
+                    aria-label={`Unit for ${profilingCol}`}
+                    value={stat?.unit ?? ""}
+                    onChange={(e) => {
+                      const nextUnit = e.target.value || undefined;
+                      const nextStats = columnStats.map((c) =>
+                        c.name === profilingCol ? { ...c, unit: nextUnit } : c,
+                      );
+                      useLoomStore.getState().setColumnStats(nextStats);
+                    }}
+                    className="loom-input text-2xs py-0 px-1 h-6"
+                  >
+                    <option value="">Unit: auto</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="EUR">EUR (€)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="%">Percent (%)</option>
+                    <option value="°C">°C</option>
+                    <option value="year">Year</option>
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rec = createChartRec(
+                      isNum ? "histogram" : "bar",
+                      columnStats,
+                      profilingCol,
+                      null,
+                      null,
+                      selectedFile.name,
+                      { yAggregate: "count" },
+                    );
+                    if (rec) {
+                      useLoomStore.getState().setActiveChart(rec);
+                      setViewMode("chart");
+                      setPanelTab("chart");
+                    }
+                  }}
+                  className="loom-btn-primary py-0 px-2 text-2xs h-6"
+                >
+                  Chart this column
+                </button>
+                <button type="button" onClick={() => setProfilingCol(null)} className="text-loom-muted hover:text-loom-text min-w-6 min-h-6 shrink-0" aria-label={`Close ${profilingCol} profile`}>×</button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-loom-muted">
+              <span>n={nonNullVals.length.toLocaleString()}</span>
               <span>Null: {nullCount} ({vals.length > 0 ? ((nullCount / vals.length) * 100).toFixed(1) : 0}%)</span>
-              <span>Unique: {unique}</span>
-              {stat?.min_value != null && <span>Min: {stat.min_value}</span>}
-              {stat?.max_value != null && <span>Max: {stat.max_value}</span>}
-              {isNum && sorted.length > 0 && <span>Median: {sorted[Math.floor(sorted.length / 2)].toLocaleString()}</span>}
+              <span>Unique: {unique.toLocaleString()}</span>
+              {isNum && sorted.length > 0 && (
+                <>
+                  {(() => {
+                    const fmt = (v: number) =>
+                      stat?.unit || stat?.displayFormat
+                        ? formatUnitValue(v, {
+                            unit: stat.unit,
+                            compact: false,
+                            isYear: stat.displayFormat === "year",
+                          })
+                        : v.toLocaleString();
+                    return (
+                      <>
+                        <span>Min: {fmt(sorted[0]!)}</span>
+                        <span>P25: {fmt(qAt(0.25))}</span>
+                        <span>Median: {fmt(qAt(0.5))}</span>
+                        <span>Mean: {fmt(mean)}</span>
+                        <span>P75: {fmt(qAt(0.75))}</span>
+                        <span>Max: {fmt(sorted.at(-1)!)}</span>
+                        {sorted.length > 1 && <span>SD: {fmt(std)}</span>}
+                      </>
+                    );
+                  })()}
+                </>
+              )}
+              {!isNum && stat?.min_value != null && <span>Min: {stat.min_value}</span>}
+              {!isNum && stat?.max_value != null && <span>Max: {stat.max_value}</span>}
             </div>
             {isNum && sorted.length > 2 && (
               <div className="flex items-end gap-px h-6 mt-1">
                 {(() => {
                   const buckets = 20;
-                  const min = sorted[0], max = sorted[sorted.length - 1];
+                  const min = sorted[0]!, max = sorted[sorted.length - 1]!;
                   const range = max - min || 1;
                   const counts = new Array(buckets).fill(0);
                   for (const v of sorted) counts[Math.min(buckets - 1, Math.floor(((v - min) / range) * buckets))]++;
@@ -1104,9 +1446,19 @@ export function ExplorerView() {
                 })()}
               </div>
             )}
-            {topVals && (
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
-                {topVals.map(([v, c]) => <span key={v} className="text-loom-text">{v} <span className="text-loom-muted">({c})</span></span>)}
+            {topVals && topVals.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {topVals.map(([v, c]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setFilterInputAndDebounce(profilingCol, v)}
+                    className="px-1.5 py-0.5 rounded border border-loom-border bg-loom-elevated/60 hover:border-loom-accent text-loom-text"
+                    title={`Filter ${profilingCol} to "${v}"`}
+                  >
+                    {v} <span className="text-loom-muted">({c})</span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -1138,7 +1490,7 @@ export function ExplorerView() {
       >
         {sampleRows && sampleRows.rows.length > 0 ? (
           <table className="text-xs font-mono border-collapse" style={{ minWidth: "100%" }}>
-            <thead>
+            <thead className="sticky top-0 z-20 bg-loom-bg">
               <tr>
                 <th className="px-1 py-1 text-left text-2xs font-semibold text-loom-muted whitespace-nowrap sticky top-0 left-0 z-20 bg-loom-bg border-b border-loom-border border-r border-loom-border/50 w-8 min-w-8 max-w-8">
                   <label className="flex items-center gap-1 cursor-pointer">
@@ -1163,9 +1515,10 @@ export function ExplorerView() {
                 {columns.map((col, ci) => {
                   const isNum = numericColSet.has(ci);
                   const colData = numericData?.[ci];
+                  const colStat = columnStats.find((s) => s.name === col);
                   const isSorted = sortCol === ci;
                   const nullP = enhance.showNullRate ? nullPct(col) : null;
-                  const trend = isNum && colData && enhance.showTrendCue ? trendDirection(colData.values) : null;
+                  const trend = isNum && colData && enhance.showTrendCue && sortedByTemporal ? trendDirection(colData.values) : null;
                   const chartRole = chartRoleByCol.get(col);
                   return (
                     <th
@@ -1218,6 +1571,14 @@ export function ExplorerView() {
                       <div className="flex flex-col gap-0.5">
                         <span className="inline-flex items-center gap-1">
                           {col}
+                          {colStat?.unit && (
+                            <span
+                              className="text-[9px] font-normal normal-case tracking-normal text-loom-muted border border-loom-border/80 rounded px-0.5"
+                              title={`Unit: ${colStat.unit}`}
+                            >
+                              {colStat.unit}
+                            </span>
+                          )}
                           {chartRole && (
                             <span className="text-[9px] font-medium normal-case tracking-normal text-loom-accent" aria-label={`Chart ${chartRole}`}>
                               {chartRole}
@@ -1231,10 +1592,30 @@ export function ExplorerView() {
                           {trend === 1 && <span className="text-loom-success font-normal" aria-label="trend up">↑</span>}
                           {trend === -1 && <span className="text-loom-warning font-normal" aria-label="trend down">↓</span>}
                           {nullP != null && (
-                            <span className="text-loom-muted/80 font-normal normal-case" title={`${nullP.toFixed(1)}% null`}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFilterInputAndDebounce(col, filterInputValues[col] === "null" ? "" : "null");
+                              }}
+                              className="text-loom-muted/80 hover:text-loom-accent font-normal normal-case"
+                              title={`${nullP.toFixed(1)}% null — click to filter null rows`}
+                            >
                               {nullP >= 1 ? `${nullP.toFixed(0)}%∅` : "<1%∅"}
-                            </span>
+                            </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setProfilingCol(profilingCol === col ? null : col);
+                            }}
+                            aria-label={`Profile ${col}`}
+                            title={`Inspect ${col} distribution & unit`}
+                            className="ml-auto text-loom-muted/70 hover:text-loom-text font-normal px-0.5 rounded"
+                          >
+                            ⓘ
+                          </button>
                         </span>
                         {isNum && colData && enhance.showSparklines && (
                           <>
@@ -1272,7 +1653,7 @@ export function ExplorerView() {
                 })}
               </tr>
               {(!isMobile || showColumnFilters) && (
-              <tr className="bg-loom-surface/50 sticky top-7 z-10">
+              <tr className="bg-loom-surface">
                 <th aria-hidden className="px-2 py-1 border-b border-loom-border border-r border-loom-border/50 sticky left-0 z-10 bg-loom-surface w-8 min-w-8 max-w-8" />
                 <th aria-hidden className="px-2 py-1 border-b border-loom-border border-r border-loom-border/50 sticky left-8 z-10 bg-loom-surface w-10 min-w-10" />
                 {columns.map((col) => (
@@ -1281,7 +1662,8 @@ export function ExplorerView() {
                       type="text"
                       value={filterInputValues[col] ?? ""}
                       onChange={(e) => setFilterInputAndDebounce(col, e.target.value)}
-                      placeholder="Filter..."
+                      placeholder=">10, 1..5, !x, a,b"
+                      title="Filter: substring, a,b (OR), !exclude, null, not null, >10, >=10, 10..50"
                       className="loom-input w-full text-2xs py-0.5 px-1 min-w-0 min-h-8 sm:min-h-0"
                       aria-label={`Filter ${col}`}
                     />
@@ -1397,6 +1779,7 @@ export function ExplorerView() {
   );
 }
 
-function EmptyState() {
+/** Explorer empty table — uses shared StartHere copy. */
+function ExplorerTableEmpty() {
   return <StartHere />;
 }

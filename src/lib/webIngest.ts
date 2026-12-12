@@ -6,11 +6,7 @@
 // Parquet / Excel load via hyparquet and SheetJS.
 // =================================================================
 
-import {
-  inspectFromTabular,
-  parseCsvRecords,
-  type TabularInspectDiagnostics,
-} from "./mock-data";
+import { inspectFromTabular, type TabularInspectDiagnostics } from "./mock-data";
 import { parseCsvToInspectResultAsync } from "./parseCsvAsync";
 import type { ColumnInfo, QueryResult } from "./store";
 import {
@@ -73,7 +69,13 @@ export function assertWebIngestByteBudget(sizeBytes: number, fileName: string): 
 function cellScalar(v: unknown): string | number | boolean | null {
   if (v == null) return null;
   if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") return v;
-  if (typeof v === "bigint") return Number(v);
+  // Keep BigInt as string past MAX_SAFE_INTEGER so identifiers stay lossless.
+  if (typeof v === "bigint") {
+    if (v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      return Number(v);
+    }
+    return v.toString();
+  }
   if (v instanceof Date) return v.toISOString();
   if (typeof v === "object") {
     try {
@@ -104,25 +106,7 @@ function wrapInspect(result: ReturnType<typeof inspectFromTabular>): WebInspect 
   return { ...rest, tabularDiagnostics: diagnostics };
 }
 
-function parseJsonTextInner(text: string): WebInspect {
-  const trimmed = text.replace(/^\uFEFF/, "").trim();
-  if (!trimmed) {
-    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
-  }
-
-  // NDJSON / JSONL: one object per line
-  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
-    return parseNdjsonText(trimmed);
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    // Some “.json” dumps are actually newline-delimited
-    return parseNdjsonText(trimmed);
-  }
-
+function parseJsonValue(parsed: unknown, depth = 0): WebInspect {
   if (Array.isArray(parsed)) {
     if (parsed.length === 0) {
       return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
@@ -155,18 +139,42 @@ function parseJsonTextInner(text: string): WebInspect {
     const keys = Object.keys(obj);
     if (keys.length > 0 && keys.every((k) => Array.isArray(obj[k]))) {
       const columns = keys;
-      const len = Math.max(...columns.map((k) => (obj[k] as unknown[]).length), 0);
+      const lengths = columns.map((k) => (obj[k] as unknown[]).length);
+      const len = Math.max(...lengths, 0);
+      const ragged = lengths.some((n) => n !== len);
       const rows: (string | number | boolean | null)[][] = [];
       for (let i = 0; i < len; i++) {
         rows.push(columns.map((k) => cellScalar((obj[k] as unknown[])[i])));
       }
-      return wrapInspect(inspectFromTabular(columns, rows));
+      const wrapped = wrapInspect(inspectFromTabular(columns, rows));
+      if (ragged) {
+        const diag = wrapped.tabularDiagnostics ?? {
+          incompatible_cells: [],
+          incompatible_count: 0,
+        };
+        wrapped.tabularDiagnostics = {
+          ...diag,
+          incompatible_count: diag.incompatible_count + 1,
+          incompatible_cells: [
+            ...diag.incompatible_cells,
+            {
+              row: 0,
+              column: columns[0] ?? "columns",
+              value: `ragged columnar lengths: ${lengths.join(",")}`,
+              inferred_type: "DOUBLE" as const,
+            },
+          ].slice(0, 40),
+        };
+      }
+      return wrapped;
     }
     // Nested { data: [...] } / { records: [...] } / { rows: [...] }
-    for (const nest of ["data", "records", "rows", "results", "items"]) {
-      const inner = obj[nest];
-      if (Array.isArray(inner) && inner.length > 0) {
-        return parseJsonTextInner(JSON.stringify(inner));
+    if (depth < 4) {
+      for (const nest of ["data", "records", "rows", "results", "items"]) {
+        const inner = obj[nest];
+        if (Array.isArray(inner) && inner.length > 0) {
+          return parseJsonValue(inner, depth + 1);
+        }
       }
     }
     const { columns, rows } = objectsToTabular([obj]);
@@ -174,6 +182,28 @@ function parseJsonTextInner(text: string): WebInspect {
   }
 
   throw new Error("JSON did not contain a table (array of objects or columnar map).");
+}
+
+function parseJsonTextInner(text: string): WebInspect {
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (!trimmed) {
+    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
+  }
+
+  // NDJSON / JSONL: one object per line
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
+    return parseNdjsonText(trimmed);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    // Some “.json” dumps are actually newline-delimited
+    return parseNdjsonText(trimmed);
+  }
+
+  return parseJsonValue(parsed);
 }
 
 const NDJSON_EXAMPLE_CAP = 5;
@@ -188,12 +218,17 @@ export function parseNdjsonText(
   let lines_skipped_malformed = 0;
   let lines_skipped_non_object = 0;
   let lines_accepted = 0;
-  let incomplete_final_line = false;
+  let lines_total = 0;
+  let lastNonEmptyText: string | null = null;
+  let lastNonEmptyMalformed = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const t = line.trim();
     if (!t) continue;
+    lines_total += 1;
+    lastNonEmptyText = t;
+    lastNonEmptyMalformed = false;
     const lineNo = i + 1;
     try {
       const v = JSON.parse(t) as unknown;
@@ -215,6 +250,7 @@ export function parseNdjsonText(
       lines_accepted += 1;
     } catch (e) {
       lines_skipped_malformed += 1;
+      lastNonEmptyMalformed = true;
       if (examples.length < NDJSON_EXAMPLE_CAP) {
         examples.push({
           line: lineNo,
@@ -228,21 +264,11 @@ export function parseNdjsonText(
     }
   }
 
-  const lastNonEmpty = [...lines].reverse().find((l) => l.trim());
-  if (lastNonEmpty != null) {
-    try {
-      JSON.parse(lastNonEmpty.trim());
-    } catch {
-      const lastLineNo = lines.findIndex((l) => l === lastNonEmpty) + 1;
-      const failedLast = examples.some((e) => e.line === lastLineNo);
-      if (failedLast && !lastNonEmpty.trim().endsWith("}")) {
-        incomplete_final_line = true;
-      }
-    }
-  }
+  const incomplete_final_line =
+    lastNonEmptyMalformed && lastNonEmptyText != null && !lastNonEmptyText.endsWith("}");
 
   const ndjsonDiagnostics: NdjsonParseDiagnostics = {
-    lines_total: lines.filter((l) => l.trim()).length,
+    lines_total,
     lines_accepted,
     lines_skipped_malformed,
     lines_skipped_non_object,
@@ -274,13 +300,62 @@ async function parseParquetBuffer(buf: ArrayBuffer, signal?: AbortSignal): Promi
     byteLength: buf.byteLength,
     slice: (start: number, end?: number) => buf.slice(start, end),
   };
-  const objects = await parquetReadObjects({ file });
+  // Cap decode work: hyparquet still reads metadata for the whole file, but we
+  // only materialize up to the browser row/cell budget.
+  const { WEB_CSV_MAX_ROWS } = await import("./mock-data");
+  const objects = await parquetReadObjects({ file, rowStart: 0, rowEnd: WEB_CSV_MAX_ROWS });
   throwIfAborted(signal);
   if (!objects.length) {
     return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
   }
   const { columns, rows } = objectsToTabular(objects as Record<string, unknown>[]);
-  return wrapInspect(inspectFromTabular(columns, rows));
+  const truncated = objects.length >= WEB_CSV_MAX_ROWS;
+  return wrapInspect(
+    inspectFromTabular(columns, rows, undefined, {
+      truncated,
+      totalRows: truncated ? objects.length + 1 : objects.length,
+    }),
+  );
+}
+
+interface StoredXlsxWorkbook {
+  buf: ArrayBuffer;
+  sheets: string[];
+  activeSheet: string;
+}
+
+const xlsxWorkbookRegistry = new Map<string, StoredXlsxWorkbook>();
+
+/** Cache multi-sheet Excel buffers in session memory so Explorer can switch sheets cleanly. */
+export function rememberXlsxWorkbook(path: string, buf: ArrayBuffer, sheets: string[], activeSheet: string): void {
+  if (sheets.length <= 1) return;
+  if (xlsxWorkbookRegistry.size >= 6) {
+    const oldest = xlsxWorkbookRegistry.keys().next().value;
+    if (oldest) xlsxWorkbookRegistry.delete(oldest);
+  }
+  xlsxWorkbookRegistry.set(path, { buf, sheets, activeSheet });
+}
+
+export function getXlsxWorkbookMeta(path: string): { sheets: string[]; activeSheet: string } | null {
+  const entry = xlsxWorkbookRegistry.get(path);
+  return entry ? { sheets: entry.sheets, activeSheet: entry.activeSheet } : null;
+}
+
+/** Remap a provisional `__file__:name:size` registry key onto the stable `web://` path. */
+export function rekeyXlsxWorkbook(fromKey: string, toPath: string): void {
+  if (fromKey === toPath) return;
+  const entry = xlsxWorkbookRegistry.get(fromKey);
+  if (!entry) return;
+  xlsxWorkbookRegistry.set(toPath, entry);
+  xlsxWorkbookRegistry.delete(fromKey);
+}
+
+export async function switchXlsxWorkbookSheet(path: string, sheetName: string): Promise<WebInspect | null> {
+  const entry = xlsxWorkbookRegistry.get(path);
+  if (!entry || !entry.sheets.includes(sheetName)) return null;
+  const inspect = await parseXlsxBuffer(entry.buf, undefined, sheetName);
+  entry.activeSheet = sheetName;
+  return inspect;
 }
 
 export async function listXlsxSheetNames(buf: ArrayBuffer): Promise<string[]> {
@@ -320,8 +395,37 @@ async function parseXlsxBuffer(
     const h = headerRow[i];
     return h == null ? "" : String(h);
   });
+  // Extract Excel cell format codes (.z) from the first 40 data rows for currency/% units.
+  const refRange = sheet["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]) : null;
+  const columnUnits: (string | null)[] = header.map((_, c) => {
+    if (!refRange) return null;
+    let usd = 0;
+    let eur = 0;
+    let gbp = 0;
+    let pct = 0;
+    let checked = 0;
+    const maxR = Math.min(refRange.e.r, refRange.s.r + 40);
+    for (let r = refRange.s.r + 1; r <= maxR; r++) {
+      const addr = XLSX.utils.encode_cell({ r, c: refRange.s.c + c });
+      const cell = sheet[addr];
+      const fmt = typeof cell?.z === "string" ? cell.z : "";
+      if (!fmt) continue;
+      checked++;
+      if (fmt.includes("%")) pct++;
+      else if (fmt.includes("$")) usd++;
+      else if (fmt.includes("€")) eur++;
+      else if (fmt.includes("£")) gbp++;
+    }
+    if (checked === 0) return null;
+    const half = Math.max(1, Math.ceil(checked * 0.5));
+    if (pct >= half) return "%";
+    if (usd >= half) return "USD";
+    if (eur >= half) return "EUR";
+    if (gbp >= half) return "GBP";
+    return null;
+  });
   const body = matrix.slice(1).map((r) => header.map((_, i) => cellScalar(r[i])));
-  const inspect = wrapInspect(inspectFromTabular(header, body));
+  const inspect = wrapInspect(inspectFromTabular(header, body, undefined, { columnUnits }));
   return {
     ...inspect,
     xlsxMeta: { sheet: sheetNameResolved, date1904: use1904, sheets: wb.SheetNames },
@@ -329,15 +433,8 @@ async function parseXlsxBuffer(
 }
 
 async function parseDelimitedText(text: string, formatId: WebFormatId): Promise<WebInspect> {
-  if (formatId === "tsv") {
-    const records = parseCsvRecords(text, "\t");
-    if (!records.length) {
-      return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
-    }
-    const columns = records[0]!.map((c) => c.trim());
-    return wrapInspect(inspectFromTabular(columns, records.slice(1)));
-  }
-  const { stats, sample, diagnostics } = await parseCsvToInspectResultAsync("data.csv", text);
+  const filename = formatId === "tsv" ? "data.tsv" : "data.csv";
+  const { stats, sample, diagnostics } = await parseCsvToInspectResultAsync(filename, text);
   return { stats, sample, tabularDiagnostics: diagnostics };
 }
 
@@ -369,8 +466,12 @@ export async function ingestWebFile(
   if (fmt.id === "xlsx") {
     const buf = await file.arrayBuffer();
     throwIfAborted(signal, importId, isImportCurrent);
+    const inspect = await parseXlsxBuffer(buf, signal, options?.xlsxSheetName);
+    if (inspect.xlsxMeta && inspect.xlsxMeta.sheets.length > 1) {
+      rememberXlsxWorkbook(`__file__:${file.name}:${file.size}`, buf, inspect.xlsxMeta.sheets, inspect.xlsxMeta.sheet);
+    }
     return {
-      inspect: await parseXlsxBuffer(buf, signal, options?.xlsxSheetName),
+      inspect,
       extension: "xlsx",
       formatId: "xlsx",
     };

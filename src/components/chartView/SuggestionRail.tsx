@@ -1,9 +1,25 @@
 // Ideas / suggestions rail UI (LOOM-141).
 "use client";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChartCard } from "@/components/ChartCard";
-import type { ChartRecommendation } from "@/lib/recommendations";
-import type { QueryResult } from "@/lib/store";
+import { isOllamaConfigured } from "@/lib/ollama";
+import { type ChartKind, type ChartRecommendation } from "@/lib/recommendations";
+import { getDataBackedRecommendationReason } from "@/lib/recommendationEvidence";
+import type { ColumnInfo, QueryResult } from "@/lib/store";
+import EmptyState from "@/components/EmptyState";
+
+type QuestionFamily = "all" | "trend" | "rank" | "compare" | "spread" | "parts" | "map" | "dual";
+
+const QUESTION_FAMILIES: { id: QuestionFamily; label: string; kinds?: Set<string> }[] = [
+  { id: "all", label: "All" },
+  { id: "trend", label: "Trend", kinds: new Set(["line", "area", "slope", "sparkGrid", "stripes", "connectedScatter", "calendar", "horizon", "bump"]) },
+  { id: "rank", label: "Rank", kinds: new Set(["bar", "lollipop", "pareto", "funnel", "waterfall", "radialBar", "isoBars"]) },
+  { id: "compare", label: "Compare", kinds: new Set(["scatter", "bubble", "dumbbell", "pyramid", "heatmap", "hexbin", "corrMatrix", "radar", "parallel"]) },
+  { id: "spread", label: "Spread", kinds: new Set(["histogram", "box", "violin", "strip", "ridgeline", "density", "ecdf", "qq", "errorBars"]) },
+  { id: "parts", label: "Parts", kinds: new Set(["pie", "treemap", "sunburst", "waffle", "isotype", "forceBubble", "sankey", "alluvial"]) },
+  { id: "map", label: "Map", kinds: new Set(["choropleth", "quakeTerrain", "geoWorld", "geoUs", "geoPoint", "geoFlow"]) },
+  { id: "dual", label: "Dual", kinds: new Set(["line", "area", "scatter", "bubble", "bar"]) },
+];
 
 export type SuggestionRailHeaderProps = {
   isMobile: boolean;
@@ -22,6 +38,7 @@ export type SuggestionRailHeaderProps = {
   onSuggestChart: () => void;
   onTellStory: () => void;
   onSuggestWithAI: () => void;
+  onCancelSuggestWithAI?: () => void;
 };
 
 export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNode {
@@ -42,6 +59,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
     onSuggestChart,
     onTellStory,
     onSuggestWithAI,
+    onCancelSuggestWithAI,
   } = props;
 
   const ideasCountLabel = chartRecsCount === 1 ? "1 idea" : `${chartRecsCount} ideas`;
@@ -60,7 +78,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
                 type="button"
                 onClick={onStartDeepScan}
                 disabled={columnStatsLength === 0 || !hasSampleRows}
-                className="text-xs px-3 rounded-md border border-loom-border text-loom-text font-medium min-h-10 disabled:opacity-45"
+                className="text-xs px-3 rounded-md border border-loom-border text-loom-text font-medium min-h-11 disabled:opacity-45"
                 title="Swipe through more chart ideas · Keep / Skip"
               >
                 ✦ Swipe ideas
@@ -68,7 +86,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
               <button
                 type="button"
                 onClick={onOpenChartEditor}
-                className="text-xs px-3 rounded-md border border-loom-accent/50 bg-loom-accent/10 text-loom-accent font-medium min-h-10"
+                className="text-xs px-3 rounded-md border border-loom-accent/50 bg-loom-accent/10 text-loom-accent font-medium min-h-11"
               >
                 Edit
               </button>
@@ -78,7 +96,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
             type="button"
             onClick={onToggleExpanded}
             className={`
-              loom-btn-ghost p-1.5 rounded border transition-colors min-h-10 min-w-10 md:min-h-9 md:min-w-9 flex items-center justify-center
+              loom-btn-ghost p-1.5 rounded border transition-colors min-h-11 min-w-11 md:min-h-9 md:min-w-9 flex items-center justify-center
               ${suggestionsExpanded
                 ? "border-loom-accent bg-loom-accent/10 text-loom-accent"
                 : "border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-accent hover:bg-loom-accent/10"}
@@ -103,7 +121,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
           <button
             type="button"
             onClick={onHideRail}
-            className="loom-btn-ghost p-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-accent hover:bg-loom-accent/10 transition-colors min-h-10 min-w-10 md:min-h-9 md:min-w-9 flex items-center justify-center"
+            className="loom-btn-ghost p-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-accent hover:bg-loom-accent/10 transition-colors min-h-11 min-w-11 md:min-h-9 md:min-w-9 flex items-center justify-center"
             title="Hide ideas — more room for the chart"
             aria-label="Hide ideas"
           >
@@ -171,15 +189,17 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
             >
               Tell a story
             </button>
-            <button
-              type="button"
-              onClick={() => void onSuggestWithAI()}
-              disabled={aiSuggesting || columnStatsLength === 0}
-              className="text-2xs py-1.5 px-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-text hover:bg-loom-accent/10 transition-colors font-medium text-center disabled:opacity-45 disabled:cursor-not-allowed"
-              title="Local Ollama chart idea (requires ollama serve)"
-            >
-              {aiSuggesting ? "Asking…" : "Ask AI"}
-            </button>
+            {isOllamaConfigured() && (
+              <button
+                type="button"
+                onClick={() => (aiSuggesting ? onCancelSuggestWithAI?.() : void onSuggestWithAI())}
+                disabled={!aiSuggesting && columnStatsLength === 0}
+                className="text-2xs py-1.5 px-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-text hover:bg-loom-accent/10 transition-colors font-medium text-center disabled:opacity-45 disabled:cursor-not-allowed"
+                title={aiSuggesting ? "Stop the in-flight ask" : "Local Ollama chart idea (requires ollama serve)"}
+              >
+                {aiSuggesting ? "Cancel" : "Ask AI"}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -243,10 +263,9 @@ export function SuggestionsEmptyRail({ suggestionsRailOpen, restoreTab, header }
       <div className="loom-ideas-rail hidden md:flex w-[220px] flex-shrink-0 border-r border-loom-border bg-loom-surface flex-col overflow-hidden">
         {header}
         <div className="flex-1 flex items-center justify-center p-4">
-          <div className="text-center">
-            <p className="text-sm text-loom-muted">No ideas yet</p>
-            <p className="text-xs text-loom-muted mt-1">Ideas need a column of numbers or dates. Try another dataset, or pick fields in the Chart panel.</p>
-          </div>
+          <EmptyState compact variant="quiet" title="No ideas yet">
+            Ideas need a column of numbers or dates. Try another dataset, or pick fields in the Chart panel.
+          </EmptyState>
         </div>
       </div>
     );
@@ -259,13 +278,28 @@ export type SuggestionRailPanelProps = {
   mobileRail: boolean;
   chartRecs: ChartRecommendation[];
   sampleRows: QueryResult | null | undefined;
+  columnStats: ColumnInfo[];
   activeChartId: string | undefined;
   header: ReactNode;
   onSelectRec: (rec: ChartRecommendation) => void;
 };
 
 export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode {
-  const { suggestionsExpanded, mobileRail, chartRecs, sampleRows, activeChartId, header, onSelectRec } = props;
+  const { suggestionsExpanded, mobileRail, chartRecs, sampleRows, columnStats, activeChartId, header, onSelectRec } = props;
+  const [family, setFamily] = useState<QuestionFamily>("all");
+  const availableFamilies = QUESTION_FAMILIES.filter(
+    (f) => f.id === "all" || chartRecs.some((r) => f.kinds?.has(r.kind)),
+  );
+  const activeFamily = availableFamilies.some((f) => f.id === family) ? family : "all";
+  const activeDef = QUESTION_FAMILIES.find((f) => f.id === activeFamily);
+  const visibleRecs = (activeDef?.kinds
+    ? chartRecs.filter((r) => {
+        if (!activeDef.kinds!.has(r.kind)) return false;
+        if (activeFamily === "dual") return !!r.y2Field || r.comparePrevious || !!r.seriesNormalize;
+        return true;
+      })
+    : chartRecs);
+
   return (
     <div
       className={`
@@ -278,6 +312,25 @@ export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode 
         `}
     >
       {header}
+      {availableFamilies.length > 2 && (
+        <div className="flex flex-wrap gap-1 px-2 py-1.5 border-b border-loom-border/60 shrink-0" role="group" aria-label="Filter ideas by question">
+          {availableFamilies.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFamily(f.id)}
+              aria-pressed={activeFamily === f.id}
+              className={`text-2xs px-1.5 py-0.5 rounded border transition-colors ${
+                activeFamily === f.id
+                  ? "border-loom-accent bg-loom-accent/15 text-loom-accent font-medium"
+                  : "border-loom-border/70 text-loom-muted hover:text-loom-text"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className={`
             loom-ideas-previews loom-stagger flex-1 min-h-0
@@ -288,16 +341,20 @@ export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode 
               : "overflow-y-auto p-2 grid grid-cols-1 gap-2"}
           `}
       >
-        {chartRecs.map((rec) => (
-          <ChartCard
-            key={rec.id}
-            rec={rec}
-            data={sampleRows ?? null}
-            isActive={activeChartId === rec.id}
-            compact={mobileRail}
-            micro={!mobileRail && !suggestionsExpanded}
-            onClick={() => onSelectRec(rec)}
-          />
+        {visibleRecs.map((rec) => (
+          <div key={rec.id} className={`flex flex-col min-w-0 ${mobileRail ? "snap-start shrink-0 w-[9.5rem]" : ""}`}>
+            <ChartCard
+              rec={rec}
+              data={sampleRows ?? null}
+              isActive={activeChartId === rec.id}
+              compact={mobileRail}
+              micro={!mobileRail && !suggestionsExpanded}
+              onClick={() => onSelectRec(rec)}
+            />
+            <p className="text-[10px] leading-snug text-loom-muted line-clamp-2 mt-0.5 px-0.5" title={getDataBackedRecommendationReason(rec, sampleRows, columnStats)}>
+              {getDataBackedRecommendationReason(rec, sampleRows, columnStats)}
+            </p>
+          </div>
         ))}
       </div>
     </div>

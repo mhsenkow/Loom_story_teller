@@ -30,11 +30,12 @@ import { resolveChartFontFamily } from "@/lib/fontCatalog";
 import { ChartTypographyControls } from "@/components/ChartTypographyControls";
 import { WordCloudControls } from "@/components/WordCloudControls";
 
-import { createChartRec, fitEncodingToKind, PART_TO_WHOLE_KINDS, Y_AGGREGATE_OPTIONS, getRecommendationReason, getRandomEncoding, applyEncodingLocks, chartKindDataSupport, tryBuildRandomChartRec, randomEncodingToExtra, type ChartKind, type ChartRecommendation, type YAggregateOption, type EncodingShuffleLocks } from "@/lib/recommendations";
+import { createChartRec, fitEncodingToKind, PART_TO_WHOLE_KINDS, Y_AGGREGATE_OPTIONS, getRandomEncoding, applyEncodingLocks, chartKindDataSupport, tryBuildRandomChartRec, randomEncodingToExtra, type ChartKind, type ChartRecommendation, type YAggregateOption, type EncodingShuffleLocks } from "@/lib/recommendations";
+import { getDataBackedRecommendationReason } from "@/lib/recommendationEvidence";
 import { formatChartAggregationSummary, chartCapabilities, defaultYAggregate, encodingChannelLabels, encodingDirectionTip, encodingDirectionTitle, encodingKindBlurb, encodingPanelHints, encodingDropAllowed, CHART_LAYOUT_DIRECTIONS, CHART_Y_SCALE_OPTIONS, type ChartLayoutDirection, type ChartYScaleOption } from "@/lib/chartSupport";
 import { chromeDomId, chromeSectionFor, type ChartChromeTarget } from "@/lib/chartChromeLink";
 import { CHART_TOOLTIP_MODES, type ChartTooltipMode } from "@/lib/chartTooltipMode";
-import { ATLAS_OPTIONS } from "@/lib/geoAtlas";
+import { ATLAS_OPTIONS } from "@/lib/geoAtlasMeta";
 
 import { TOP_N_OPTIONS, clampTopN, DEFAULT_TOP_N } from "@/lib/chartFacets";
 import { GROUP_INTO_CHOICES, clampGroupInto } from "@/lib/channelGroups";
@@ -42,6 +43,7 @@ import { CHART_TIME_RANGES, applyChartTimeWindow, chartTimeRangeOptions, pickDef
 
 import { isNumericColumnType } from "@/lib/dataCubeSchema";
 import { inferColumnType } from "@/lib/columnClassify";
+import { chartNumber } from "@/lib/chartNumbers";
 
 import { CURATED_MARK_EMOJIS, MARK_SHAPE_OPTIONS } from "@/lib/chartMarks";
 import { assignChartEmoji, chartEmojiLabel, emojiFieldKeys, seedEmojiMap } from "@/lib/chartEmoji";
@@ -966,6 +968,10 @@ export default function ChartPanelTab() {
   const [vegaOpen, setVegaOpen] = useState(false);
   const [chartWhyOpen, setChartWhyOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(true);
+  const [refLineOpen, setRefLineOpen] = useState(false);
+  const [refLineAxis, setRefLineAxis] = useState<"y" | "x">("y");
+  const [refLineValue, setRefLineValue] = useState("");
+  const [refLineLabel, setRefLineLabel] = useState("");
   const [moreChannelsOpen, setMoreChannelsOpen] = useState(() =>
     Boolean(
       activeChart?.sizeField ||
@@ -1024,6 +1030,8 @@ export default function ChartPanelTab() {
       rollingWindow: activeChart?.rollingWindow ?? null,
       yScale: activeChart?.yScale ?? null,
       seriesNormalize: activeChart?.seriesNormalize ?? null,
+      normalizeBaseKey: activeChart?.normalizeBaseKey ?? null,
+      corrMethod: activeChart?.corrMethod ?? null,
       residualOverlay: activeChart?.residualOverlay ?? null,
       anomalyHighlight: activeChart?.anomalyHighlight ?? null,
       bumpMode: activeChart?.bumpMode ?? null,
@@ -1553,7 +1561,7 @@ export default function ChartPanelTab() {
           : `Random · ${kindLabel}`,
       );
     } else {
-      setToast("Couldn’t find a random chart for these columns");
+      setToast("Couldn’t build a random chart — try Dive to slice rows or Query for SQL");
     }
   }, [columnStats, tableName, setToast, encodingLocks, activeChart, commitRec]);
 
@@ -1751,7 +1759,14 @@ export default function ChartPanelTab() {
     showSymbolEnc && activeChart.shapeField,
     showSymbolEnc && activeChart.emojiField,
   ].filter(Boolean).length;
-  const panelHints = encodingPanelHints(activeChart, columnStats);
+  const panelHints = encodingPanelHints(activeChart, columnStats).filter((h) => {
+    if (h.id === "y-skew-suggest-log") return caps.yScale;
+    if (h.id === "compare-y-scale-mismatch") return caps.seriesNormalize || caps.compareY;
+    if (h.id === "non-additive-sum") return caps.aggregate;
+    if (h.id.startsWith("topn-")) return caps.topN;
+    if (h.id === "color-high-cardinality") return caps.groupChannels;
+    return true;
+  });
   const showSeriesTools = definition.inspector.seriesTools;
   const xDistinct = columnStats.find((c) => c.name === activeChart.xField)?.distinct_count ?? 0;
   const topNChoices = TOP_N_OPTIONS.filter((opt) => xDistinct <= 0 || opt.value <= Math.max(xDistinct, 10));
@@ -1983,40 +1998,43 @@ export default function ChartPanelTab() {
                   </>
                 )}
               </div>
-              <label className="flex items-center gap-2 text-2xs text-loom-muted cursor-pointer min-h-8">
-                <input
-                  type="checkbox"
-                  checked={chartVisualOverrides.ghostEnabled ?? false}
-                  onChange={(e) => updateOverride("ghostEnabled", e.target.checked)}
-                  className="rounded border-loom-border bg-loom-elevated accent-loom-accent"
-                />
-                Ghost overlay
-              </label>
-              {chartVisualOverrides.ghostEnabled && (
-                <div className="space-y-2.5 pl-0.5">
-                  <IconToggleGroup
-                    label="Ghost weight"
-                    value={chartVisualOverrides.ghostWeight ?? "soft"}
-                    onChange={(v) => updateOverride("ghostWeight", v)}
-                    options={[
-                      { value: "whisper", label: "Whisper", icon: Ico.whisper },
-                      { value: "soft", label: "Soft", icon: Ico.soft },
-                      { value: "firm", label: "Firm", icon: Ico.firm },
-                    ]}
+              <details className="rounded-md border border-loom-border/40 px-2 py-1.5">
+                <summary className="text-2xs text-loom-muted cursor-pointer">Advanced · ghost overlay</summary>
+                <label className="flex items-center gap-2 text-2xs text-loom-muted cursor-pointer min-h-8 mt-1">
+                  <input
+                    type="checkbox"
+                    checked={chartVisualOverrides.ghostEnabled ?? false}
+                    onChange={(e) => updateOverride("ghostEnabled", e.target.checked)}
+                    className="rounded border-loom-border bg-loom-elevated accent-loom-accent"
                   />
-                  <IconToggleGroup
-                    label="Ghost place"
-                    value={chartVisualOverrides.ghostPlace ?? "se"}
-                    onChange={(v) => updateOverride("ghostPlace", v)}
-                    options={[
-                      { value: "nw", label: "Top left", icon: Ico.nw },
-                      { value: "ne", label: "Top right", icon: Ico.ne },
-                      { value: "sw", label: "Bottom left", icon: Ico.sw },
-                      { value: "se", label: "Bottom right", icon: Ico.se },
-                    ]}
-                  />
-                </div>
-              )}
+                  Ghost overlay
+                </label>
+                {chartVisualOverrides.ghostEnabled && (
+                  <div className="space-y-2.5 pl-0.5">
+                    <IconToggleGroup
+                      label="Ghost weight"
+                      value={chartVisualOverrides.ghostWeight ?? "soft"}
+                      onChange={(v) => updateOverride("ghostWeight", v)}
+                      options={[
+                        { value: "whisper", label: "Whisper", icon: Ico.whisper },
+                        { value: "soft", label: "Soft", icon: Ico.soft },
+                        { value: "firm", label: "Firm", icon: Ico.firm },
+                      ]}
+                    />
+                    <IconToggleGroup
+                      label="Ghost place"
+                      value={chartVisualOverrides.ghostPlace ?? "se"}
+                      onChange={(v) => updateOverride("ghostPlace", v)}
+                      options={[
+                        { value: "nw", label: "Top left", icon: Ico.nw },
+                        { value: "ne", label: "Top right", icon: Ico.ne },
+                        { value: "sw", label: "Bottom left", icon: Ico.sw },
+                        { value: "se", label: "Bottom right", icon: Ico.se },
+                      ]}
+                    />
+                  </div>
+                )}
+              </details>
             </>),
     cloud: () => (<>
                 <WordCloudControls value={chartVisualOverrides} chartFamily={previewFont}
@@ -2255,20 +2273,23 @@ export default function ChartPanelTab() {
                       { value: "dotted", label: "Dotted", icon: Ico.dotted },
                     ]}
                   />
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-2xs text-loom-label">Line endings
-                      <select aria-label="Line endings" className="loom-input loom-panel-select w-full" value={chartVisualOverrides.lineCap ?? "theme"}
-                        onChange={(e) => updateOverride("lineCap", e.target.value === "theme" ? undefined : e.target.value as "round" | "butt" | "square")}>
-                        <option value="theme">Follow theme</option><option value="round">Rounded</option><option value="butt">Flat</option><option value="square">Square</option>
-                      </select>
-                    </label>
-                    <label className="text-2xs text-loom-label">Line corners
-                      <select aria-label="Line corners" className="loom-input loom-panel-select w-full" value={chartVisualOverrides.lineJoin ?? "theme"}
-                        onChange={(e) => updateOverride("lineJoin", e.target.value === "theme" ? undefined : e.target.value as "round" | "bevel" | "miter")}>
-                        <option value="theme">Follow theme</option><option value="round">Rounded</option><option value="bevel">Beveled</option><option value="miter">Sharp</option>
-                      </select>
-                    </label>
-                  </div>
+                  <details className="rounded-md border border-loom-border/40 px-2 py-1.5">
+                    <summary className="text-2xs text-loom-muted cursor-pointer">Advanced · line endings</summary>
+                    <div className="grid grid-cols-2 gap-2 mt-1">
+                      <label className="text-2xs text-loom-label">Line endings
+                        <select aria-label="Line endings" className="loom-input loom-panel-select w-full" value={chartVisualOverrides.lineCap ?? "theme"}
+                          onChange={(e) => updateOverride("lineCap", e.target.value === "theme" ? undefined : e.target.value as "round" | "butt" | "square")}>
+                          <option value="theme">Follow theme</option><option value="round">Rounded</option><option value="butt">Flat</option><option value="square">Square</option>
+                        </select>
+                      </label>
+                      <label className="text-2xs text-loom-label">Line corners
+                        <select aria-label="Line corners" className="loom-input loom-panel-select w-full" value={chartVisualOverrides.lineJoin ?? "theme"}
+                          onChange={(e) => updateOverride("lineJoin", e.target.value === "theme" ? undefined : e.target.value as "round" | "bevel" | "miter")}>
+                          <option value="theme">Follow theme</option><option value="round">Rounded</option><option value="bevel">Beveled</option><option value="miter">Sharp</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
                   <label className="flex items-center gap-2 text-2xs text-loom-muted cursor-pointer min-h-8">
                     <input
                       type="checkbox"
@@ -2477,18 +2498,21 @@ export default function ChartPanelTab() {
                   ))}
                 </select>
               </div>
-              {(activeChart.kind === "scatter" || activeChart.kind === "bubble") && <div>
-                <label className="block text-2xs text-loom-muted mb-1">Blend mode</label>
-                <select aria-label="Blend mode"
-                  value={chartVisualOverrides.blendMode ?? "source-over"}
-                  onChange={(e) => updateOverride("blendMode", e.target.value as GlobalCompositeOperation)}
-                  className="loom-input loom-panel-select w-full"
-                >
-                  {BLEND_MODE_OPTIONS.map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </div>}
+              {(activeChart.kind === "scatter" || activeChart.kind === "bubble") && (
+                <details className="rounded-md border border-loom-border/40 px-2 py-1.5">
+                  <summary className="text-2xs text-loom-muted cursor-pointer">Advanced · blend mode</summary>
+                  <label className="block text-2xs text-loom-muted mb-1 mt-1">Blend mode</label>
+                  <select aria-label="Blend mode"
+                    value={chartVisualOverrides.blendMode ?? "source-over"}
+                    onChange={(e) => updateOverride("blendMode", e.target.value as GlobalCompositeOperation)}
+                    className="loom-input loom-panel-select w-full"
+                  >
+                    {BLEND_MODE_OPTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </details>
+              )}
               {caps.markPoints && (
                 <>
                   <label className="flex items-center gap-2 text-2xs text-loom-muted cursor-pointer">
@@ -3577,7 +3601,7 @@ export default function ChartPanelTab() {
                   <div
                     key={h.id}
                     role={h.level === "error" ? "alert" : undefined}
-                    className={`rounded-md border px-2.5 py-2 text-2xs leading-snug ${
+                    className={`rounded-md border px-2.5 py-2 text-2xs leading-snug flex flex-col gap-1.5 ${
                       h.level === "error"
                         ? "border-loom-error/40 bg-loom-error/10 text-loom-error"
                         : h.level === "warn"
@@ -3585,7 +3609,29 @@ export default function ChartPanelTab() {
                           : "border-loom-border bg-loom-elevated/50 text-loom-muted"
                     }`}
                   >
-                    {h.message}
+                    <span>{h.message}</span>
+                    {h.fix && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const patch = { ...h.fix!.patch } as NonNullable<Parameters<typeof createChartRec>[6]>;
+                          if (patch.barStackMode === null) patch.barStackMode = undefined;
+                          const rec = createChartRec(
+                            activeChart.kind,
+                            columnStats,
+                            activeChart.xField,
+                            activeChart.yField,
+                            activeChart.colorField,
+                            tableName,
+                            { ...extraFromChart(), ...patch },
+                          );
+                          if (rec) commitRec(rec, `Applied: ${h.fix!.label}`);
+                        }}
+                        className="self-start text-2xs font-medium px-2 py-0.5 rounded border border-loom-accent/40 bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20"
+                      >
+                        {h.fix.label}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -3743,7 +3789,7 @@ export default function ChartPanelTab() {
             </div>
             {chartWhyOpen && (
               <p className="text-2xs text-loom-label leading-snug" role="note">
-                {aiSuggestionReason ?? getRecommendationReason(activeChart)}
+                {aiSuggestionReason ?? getDataBackedRecommendationReason(activeChart, sampleRows, columnStats)}
               </p>
             )}
             {caps.scatterExtras && (
@@ -3758,31 +3804,191 @@ export default function ChartPanelTab() {
                 </label>
               </div>
             )}
-            {/* Custom reference lines */}
+            {/* Custom reference lines — inline builder with Mean / Median / Zero presets */}
             {caps.referenceLines && (
-            <div className="mt-2">
-              <button type="button" onClick={() => {
-                setPromptDialog({
-                  title: "Reference line value (number)",
-                  defaultValue: "",
-                  onConfirm: (val) => {
-                    if (val == null || isNaN(Number(val))) return;
-                    setTimeout(() => {
-                      setPromptDialog({
-                        title: "Label",
-                        defaultValue: "Ref",
-                        onConfirm: (label) => {
-                          if (label != null) addCustomRefLine(activeChart.id, "y", Number(val), label || "Ref");
-                        }
-                      });
-                    }, 50);
-                  }
-                });
-              }} className="text-2xs text-loom-muted hover:text-loom-text">+ Add reference line</button>
+            <div className="mt-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setRefLineOpen((o) => !o)}
+                  aria-expanded={refLineOpen}
+                  className="text-2xs text-loom-muted hover:text-loom-text font-medium"
+                >
+                  {refLineOpen ? "− Hide reference line builder" : "+ Add reference line"}
+                </button>
+                {(customRefLines[activeChart.id]?.length ?? 0) > 0 && (
+                  <span className="text-2xs text-loom-muted tabular-nums">
+                    {customRefLines[activeChart.id]!.length} active
+                  </span>
+                )}
+              </div>
+              {refLineOpen && (() => {
+                const field = refLineAxis === "y" ? activeChart.yField : activeChart.xField;
+                const colIdx = field && sampleRows ? sampleRows.columns.indexOf(field) : -1;
+                const nums =
+                  colIdx >= 0 && sampleRows
+                    ? sampleRows.rows
+                        .map((r) => chartNumber(r[colIdx]))
+                        .filter((n) => Number.isFinite(n))
+                        .sort((a, b) => a - b)
+                    : [];
+                const meanVal = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+                const medianVal = nums.length
+                  ? nums.length % 2 === 1
+                    ? nums[nums.length >> 1]!
+                    : (nums[(nums.length >> 1) - 1]! + nums[nums.length >> 1]!) / 2
+                  : null;
+                const minVal = nums.length ? nums[0]! : null;
+                const maxVal = nums.length ? nums[nums.length - 1]! : null;
+                const commitRef = (valNum: number, lbl: string, val2?: number) => {
+                  if (!Number.isFinite(valNum)) return;
+                  addCustomRefLine(
+                    activeChart.id,
+                    refLineAxis,
+                    valNum,
+                    lbl.trim() || `${refLineAxis.toUpperCase()}=${valNum}`,
+                    val2,
+                  );
+                  setRefLineValue("");
+                  setRefLineLabel("");
+                };
+                return (
+                  <div className="rounded border border-loom-border/80 bg-loom-surface/70 p-2 space-y-1.5">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setRefLineAxis("y")}
+                        className={`text-2xs px-1.5 py-0.5 rounded border ${refLineAxis === "y" ? "border-loom-accent bg-loom-accent/15 text-loom-accent" : "border-loom-border text-loom-muted"}`}
+                      >
+                        Y axis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRefLineAxis("x")}
+                        className={`text-2xs px-1.5 py-0.5 rounded border ${refLineAxis === "x" ? "border-loom-accent bg-loom-accent/15 text-loom-accent" : "border-loom-border text-loom-muted"}`}
+                      >
+                        X axis
+                      </button>
+                      {meanVal != null && (
+                        <button
+                          type="button"
+                          onClick={() => commitRef(chartNumber(meanVal!.toPrecision(6)), "Mean")}
+                          className="text-2xs px-1.5 py-0.5 rounded border border-loom-border text-loom-text hover:border-loom-accent"
+                        >
+                          + Mean
+                        </button>
+                      )}
+                      {medianVal != null && (
+                        <button
+                          type="button"
+                          onClick={() => commitRef(chartNumber(medianVal!.toPrecision(6)), "Median")}
+                          className="text-2xs px-1.5 py-0.5 rounded border border-loom-border text-loom-text hover:border-loom-accent"
+                        >
+                          + Median
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => commitRef(0, "Zero")}
+                        className="text-2xs px-1.5 py-0.5 rounded border border-loom-border text-loom-text hover:border-loom-accent"
+                      >
+                        + 0
+                      </button>
+                      {minVal != null && maxVal != null && minVal !== maxVal && (
+                        <button
+                          type="button"
+                          onClick={() => commitRef(minVal, `Range ${minVal}–${maxVal}`, maxVal)}
+                          className="text-2xs px-1.5 py-0.5 rounded border border-loom-border text-loom-text hover:border-loom-accent"
+                        >
+                          + Range
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="any"
+                        value={refLineValue}
+                        onChange={(e) => setRefLineValue(e.target.value)}
+                        placeholder="Value"
+                        aria-label="Reference line value"
+                        className="loom-input w-20 text-2xs py-0.5 px-1.5 font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={refLineLabel}
+                        onChange={(e) => setRefLineLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && refLineValue.trim() !== "") {
+                            commitRef(Number(refLineValue), refLineLabel);
+                          }
+                        }}
+                        placeholder="Label (e.g. Target)"
+                        aria-label="Reference line label"
+                        className="loom-input flex-1 min-w-0 text-2xs py-0.5 px-1.5"
+                      />
+                      <button
+                        type="button"
+                        disabled={refLineValue.trim() === "" || !Number.isFinite(Number(refLineValue))}
+                        onClick={() => commitRef(Number(refLineValue), refLineLabel)}
+                        className="text-2xs px-2 py-0.5 rounded border border-loom-accent bg-loom-accent/15 text-loom-accent font-medium disabled:opacity-40"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              {activeChart.seriesNormalize === "index100" && activeChart.xField && sampleRows && (() => {
+                const xi = sampleRows.columns.indexOf(activeChart.xField);
+                if (xi < 0) return null;
+                const keys = [...new Set(sampleRows.rows.map((r) => String(r[xi] ?? "")))].filter(Boolean).slice(0, 40);
+                return (
+                  <label className="block text-2xs text-loom-muted mt-1">
+                    Index 100 base
+                    <select
+                      className="loom-input w-full mt-0.5 text-2xs"
+                      aria-label="Index 100 base date"
+                      value={activeChart.normalizeBaseKey ?? ""}
+                      onChange={(e) =>
+                        patchChartExtra({ normalizeBaseKey: e.target.value.trim() || null })
+                      }
+                    >
+                      <option value="">First finite point</option>
+                      {keys.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })()}
+              {activeChart.kind === "corrMatrix" && (
+                <div className="flex items-center gap-1 flex-wrap mt-1">
+                  <span className="text-2xs text-loom-muted">Correlation</span>
+                  {(
+                    [
+                      ["pearson", "Pearson"],
+                      ["spearman", "Spearman"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={(activeChart.corrMethod ?? "pearson") === m}
+                      onClick={() => patchChartExtra({ corrMethod: m })}
+                      className="text-2xs px-1.5 py-0.5 rounded border border-loom-border text-loom-text hover:border-loom-accent"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {(customRefLines[activeChart.id] ?? []).map((l) => (
                 <div key={l.id} className="flex items-center justify-between text-2xs text-loom-text mt-0.5">
-                  <span>{l.axis.toUpperCase()}={l.value} {l.label}</span>
-                  <button type="button" onClick={() => removeCustomRefLine(activeChart.id, l.id)} className="text-loom-muted hover:text-loom-text">×</button>
+                  <span className="font-mono">{l.axis.toUpperCase()}={l.value} <span className="font-sans text-loom-muted">{l.label}</span></span>
+                  <button type="button" onClick={() => removeCustomRefLine(activeChart.id, l.id)} aria-label={`Remove reference line ${l.label}`} className="text-loom-muted hover:text-loom-text px-1">×</button>
                 </div>
               ))}
             </div>

@@ -6,7 +6,7 @@ import {
   discoverRecipeKey,
 } from "../discoverChartCatalog";
 import { createDiscoverAssessor } from "../discoverSignals";
-import { orderDiscoverStories, discoverSpotlights } from "../discoverRanking";
+import { orderDiscoverStories, discoverSpotlights, demoteSparseOpening } from "../discoverRanking";
 import { groupDiscoverStories } from "../discoverPresentation";
 import {
   buildDiscoverStories,
@@ -470,5 +470,36 @@ describe("editorial diversity", () => {
     const picks = discoverSpotlights([weak, good]);
     expect(picks.has("weak")).toBe(false);
     expect(picks.has("good")).toBe(true);
+  });
+
+  it("still features a sharp finding when the fitness score is modest", () => {
+    const sharp = {
+      ...story("sharp", "meteo", "bar"),
+      quality: 40,
+      insight: { label: "Spike", detail: "Far from the rest", strength: 0.8 },
+    };
+    expect(discoverSpotlights([sharp]).has("sharp")).toBe(true);
+  });
+
+  it("slides a correlation matrix off the opening row", () => {
+    const groups = Array.from({ length: 14 }, (_, i) => ({
+      stories: [{ chartKind: i === 0 ? "corrMatrix" : "bar", chart: { topN: null } }],
+    }));
+    const opened = demoteSparseOpening(groups);
+    expect(opened[0]!.stories[0]!.chartKind).toBe("bar");
+    expect(opened.some((group) => group.stories[0]!.chartKind === "corrMatrix")).toBe(true);
+  });
+
+  it("names a non-additive drop", () => {
+    const drops: Record<string, number> = {};
+    const chart: ChartRecommendation = {
+      ...base,
+      kind: "pie",
+      xField: "state",
+      yField: "unemployment_rate",
+      yAggregate: "sum",
+    };
+    expect(qualifyDiscoverChart("usafacts_states", chart, drops)).toBeNull();
+    expect(drops.non_additive).toBe(1);
   });
 });

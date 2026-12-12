@@ -16,8 +16,10 @@ import { THEME_CHART, THEME_UI } from "@/lib/chartPalettes";
 import { THEMES, THEME_LABEL, UI_CHROMES, UI_CHROME_LABEL, normalizeTheme, type UiChrome, type AppFont } from "@/lib/lookSystem";
 import { FONT_CHOICES, chartFontStack, resolveChartFontFamily } from "@/lib/fontCatalog";
 import { FontPicker } from "@/components/FontPicker";
-import { requestDiscoverScan } from "@/lib/discoverStories";
+import { requestDiscoverScan, getDiscoverScanSummary } from "@/lib/discoverStories";
 import { CHANGELOG, requestHelp, requestWhatsNew } from "@/lib/changelog";
+import { getOllamaConfig, setOllamaConfig, isOllamaConfigured, listOllamaModels } from "@/lib/ollama";
+import { useEffect, useState } from "react";
 
 export default function SettingsTab() {
   const appSettings = useLoomStore((s) => s.appSettings);
@@ -51,6 +53,7 @@ export default function SettingsTab() {
         >
           What’s interesting right now
         </button>
+        <DiscoverFunnelPanel />
       </div>
       <YourSourcesSettings />
       <CommunitySettings />
@@ -203,6 +206,8 @@ export default function SettingsTab() {
         <p className="text-2xs text-loom-muted mt-1 ml-6">Auto uses Okabe–Ito for categories and Cividis for magnitudes. Explicit chart palettes stay selected.</p>
       </div>
 
+      <LocalAiSettings />
+
       <div>
         <h3 className="text-sm font-semibold text-loom-text mb-1">Local data</h3>
         <p className="text-2xs text-loom-muted mb-2">
@@ -234,5 +239,142 @@ export default function SettingsTab() {
         </p>
       </div>
     </div>
+  );
+}
+
+function LocalAiSettings() {
+  const setToast = useLoomStore((s) => s.setToast);
+  const initial = getOllamaConfig();
+  const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? "");
+  const [model, setModel] = useState(initial.model ?? "");
+  const [models, setModels] = useState<string[]>([]);
+  const [probing, setProbing] = useState(false);
+  useEffect(() => {
+    const cfg = getOllamaConfig();
+    setBaseUrl(cfg.baseUrl ?? "");
+    setModel(cfg.model ?? "");
+  }, []);
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-loom-text mb-1">Local AI</h3>
+      <p className="text-2xs text-loom-muted mb-2">
+        Optional Ollama endpoint for Ask AI and natural-language SQL. Runs on your machine — Loom never sends data to a cloud model.
+        {typeof window !== "undefined" && !window.location.protocol.startsWith("tauri") && baseUrl.includes("localhost") ? (
+          <> Browser pages need CORS enabled on Ollama (`OLLAMA_ORIGINS`).</>
+        ) : null}
+      </p>
+      <div className="space-y-2">
+        <label className="block text-2xs text-loom-muted">
+          Base URL
+          <input
+            className="loom-input w-full mt-0.5 text-xs"
+            value={baseUrl}
+            placeholder="http://localhost:11434"
+            onChange={(e) => setBaseUrl(e.target.value)}
+            aria-label="Ollama base URL"
+          />
+        </label>
+        <label className="block text-2xs text-loom-muted">
+          Model
+          <input
+            className="loom-input w-full mt-0.5 text-xs"
+            value={model}
+            placeholder="llama3.2"
+            list="loom-ollama-models"
+            onChange={(e) => setModel(e.target.value)}
+            aria-label="Ollama model"
+          />
+          <datalist id="loom-ollama-models">
+            {models.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={probing}
+            onClick={async () => {
+              setOllamaConfig({ baseUrl, model });
+              setProbing(true);
+              try {
+                const list = await listOllamaModels();
+                setModels(list.map((m) => m.name));
+                setToast(list.length ? `Connected · ${list.length} model${list.length === 1 ? "" : "s"}` : "Connected, but no models listed");
+              } catch (err) {
+                setToast(err instanceof Error ? err.message : "Couldn’t reach Ollama");
+              } finally {
+                setProbing(false);
+              }
+            }}
+          >
+            {probing ? "Checking…" : "Save & check"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setBaseUrl("");
+              setModel("");
+              setOllamaConfig({});
+              setToast("Local AI cleared");
+            }}
+          >
+            Clear
+          </Button>
+          <span className="text-2xs text-loom-muted self-center">
+            {isOllamaConfigured() ? "Configured" : "Not configured"}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Dev-only table of per-feed funnel counts from the latest Discover scan. */
+function DiscoverFunnelPanel() {
+  const isDev = process.env.NODE_ENV === "development";
+  if (!isDev) return null;
+  const summary = getDiscoverScanSummary();
+  const funnels = summary.feedFunnels;
+  const feeds = Object.keys(funnels).sort();
+  if (!feeds.length) return null;
+  const topDrops = (drops: Record<string, number>) =>
+    Object.entries(drops).sort(([, a], [, b]) => b - a).slice(0, 3).map(([r, n]) => `${r}(${n})`).join(", ");
+  return (
+    <details className="mt-2">
+      <summary className="text-2xs text-loom-muted cursor-pointer">Discover funnel ({feeds.length} feeds)</summary>
+      <div className="overflow-auto max-h-72 mt-1">
+        <table className="text-2xs w-full border-collapse">
+          <thead>
+            <tr className="text-left text-loom-label">
+              <th className="pr-2">Feed</th><th className="pr-2">Gen</th><th className="pr-2">Qual</th>
+              <th className="pr-2">Assd</th><th className="pr-2">Kept</th><th>Top drops</th>
+            </tr>
+          </thead>
+          <tbody>
+            {feeds.map((kind) => {
+              const f = funnels[kind]!;
+              return (
+                <tr key={kind} className="border-t border-loom-border/30">
+                  <td className="pr-2 font-mono">{kind}</td>
+                  <td className="pr-2 tabular-nums">{f.generated}</td>
+                  <td className="pr-2 tabular-nums">{f.qualified}</td>
+                  <td className="pr-2 tabular-nums">{f.assessed}</td>
+                  <td className="pr-2 tabular-nums">{f.kept}</td>
+                  <td className="text-loom-muted truncate max-w-[200px]">{topDrops({ ...f.qualifyDrops, ...f.assessDrops })}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {summary.slowestFeeds?.length ? (
+        <p className="text-2xs text-loom-muted mt-1">
+          Slowest: {summary.slowestFeeds.slice(0, 5).map((s) => `${s.kind} ${s.ms}ms`).join(", ")}
+        </p>
+      ) : null}
+    </details>
   );
 }

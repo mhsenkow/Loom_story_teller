@@ -30,6 +30,7 @@ import {
   SOURCE_BY_KIND,
   SOURCE_TOPICS,
   SOURCE_TOPIC_LABELS,
+  type JoinRole,
   type SourceTopic,
 } from "@/lib/sourceRegistry";
 import { feedKindFromRef, parseSourceRef } from "@/lib/sourceRef";
@@ -39,9 +40,11 @@ import {
   DEFAULT_FEED_BROWSER_STATE,
   digestEntries,
   FEED_FRESHNESS_LABELS,
+  FEED_JOIN_ROLE_LABELS,
   FEED_WHERE_LABELS,
   feedSortLabel,
   filtersActive,
+  joinKeysForOpenDataset,
   type FeedBrowserState,
   type FeedSort,
   type FeedWhere,
@@ -171,6 +174,15 @@ export function FeedBrowser({
   const prefs = useLoomStore((s) => s.sourcePrefs);
   const statuses = useLoomStore((s) => s.sourceStatuses);
   const feedHealth = useLoomStore((s) => s.feedHealth);
+  const selectedFile = useLoomStore((s) => s.selectedFile);
+  const columnStats = useLoomStore((s) => s.columnStats);
+  const openJoinKeys = useMemo(
+    () =>
+      selectedFile
+        ? joinKeysForOpenDataset(selectedFile.path, columnStats)
+        : undefined,
+    [selectedFile, columnStats],
+  );
   const [state, setState] = useState<FeedBrowserState>(
     DEFAULT_FEED_BROWSER_STATE,
   );
@@ -189,15 +201,28 @@ export function FeedBrowser({
     (e: CatalogEntry) => {
       const kind = feedKindFromRef(e.ref);
       const st = kind ? statuses[kind] : undefined;
-      return st?.last_success_at ?? st?.snapshot_captured_at ?? null;
+      const health = kind ? feedHealth[kind] : undefined;
+      return st?.last_success_at ?? st?.snapshot_captured_at ?? health?.lastOk ?? null;
     },
-    [statuses],
+    [statuses, feedHealth],
+  );
+
+  const isResting = useCallback(
+    (e: CatalogEntry) => {
+      const kind = feedKindFromRef(e.ref);
+      return !!kind && isFeedResting(kind, feedHealth);
+    },
+    [feedHealth],
   );
 
   const result = useMemo(
     () =>
-      browseFeeds(sourceCatalog(), { ...state, query }, prefs, { lastUpdated }),
-    [state, query, prefs, lastUpdated],
+      browseFeeds(sourceCatalog(), { ...state, query }, prefs, {
+        lastUpdated,
+        isResting,
+        openJoinKeys,
+      }),
+    [state, query, prefs, lastUpdated, isResting, openJoinKeys],
   );
   const leads = useMemo(
     () =>
@@ -350,6 +375,40 @@ export function FeedBrowser({
               </FilterMenu>
             </span>
             <span className="library-sentence-phrase">
+              <span aria-hidden>joinable by</span>
+              <FilterMenu
+                label="Joinable by"
+                value={
+                  state.joinRole
+                    ? openJoinKeys?.[state.joinRole]
+                      ? FEED_JOIN_ROLE_LABELS[state.joinRole]
+                      : `${FEED_JOIN_ROLE_LABELS[state.joinRole]} (open data)`
+                    : openJoinKeys && Object.keys(openJoinKeys).length > 0
+                      ? "Any shared key"
+                      : "Any key"
+                }
+                active={!!state.joinRole}
+              >
+                {(Object.keys(FEED_JOIN_ROLE_LABELS) as JoinRole[]).map((role) => (
+                  <Chip
+                    key={role}
+                    on={state.joinRole === role}
+                    onClick={() =>
+                      patch({ joinRole: state.joinRole === role ? null : role })
+                    }
+                  >
+                    {FEED_JOIN_ROLE_LABELS[role]}
+                  </Chip>
+                ))}
+              </FilterMenu>
+            </span>
+            <Chip
+              on={!!state.healthyOnly}
+              onClick={() => patch({ healthyOnly: !state.healthyOnly })}
+            >
+              Verified live
+            </Chip>
+            <span className="library-sentence-phrase">
               <span aria-hidden>by</span>
               <label htmlFor={sortId}>
                 <span className="sr-only">Sort feeds</span>
@@ -420,10 +479,16 @@ export function FeedBrowser({
             {action}
           </div>
         </div>
-        {(result.hiddenCount > 0 || state.showHidden) && (
+        {(result.hiddenCount > 0 || state.showHidden || (state.healthyOnly && result.restingHidden > 0)) && (
           <p className="library-feed-status" role="status">
             <span>
               {result.total} {result.total === 1 ? "source" : "sources"}
+              {state.healthyOnly && result.restingHidden > 0 && (
+                <span className="text-loom-muted">
+                  {" "}
+                  · {result.restingHidden} resting hidden by Verified live
+                </span>
+              )}
             </span>
             <button
               type="button"

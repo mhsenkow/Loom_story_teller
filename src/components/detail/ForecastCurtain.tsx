@@ -23,10 +23,10 @@ export const FORECAST_METHOD_COPY: Record<ForecastMethod, { complexity: string; 
   },
   holt: {
     complexity: "Medium",
-    line: "A level and a slope that newer points move more than older ones.",
-    holds: "Use it when the direction changed and the early history should matter less. The weights are fixed at 0.4 for the level and 0.2 for the slope, written in the code rather than fit in secret.",
+    line: "A damped level and slope that newer points move more than older ones.",
+    holds: "Use it when the direction changed and early history should matter less. Smoothing weights (α, β) and trend damping (φ) are chosen by a small transparent grid search minimizing one-step squared error.",
     misleads: "It still cannot see a yearly cycle. A short noisy stretch can tilt the recent slope.",
-    band: "The shade grows from recent one-step misses. It is an approximation, not a formal Holt interval.",
+    band: "The shade grows from one-step forecast residuals (1.96·σ·√h). It is an approximation, not a formal Holt interval.",
   },
   seasonal: {
     complexity: "Higher",
@@ -37,10 +37,11 @@ export const FORECAST_METHOD_COPY: Record<ForecastMethod, { complexity: string; 
   },
 };
 
-export function ForecastMethodList({ method, season, code, onMethod, onSeason }: {
+export function ForecastMethodList({ method, season, code, holt, onMethod, onSeason }: {
   method: ForecastMethod;
   season: number;
   code: string;
+  holt?: { alpha: number; beta: number; phi: number } | null;
   onMethod: (method: ForecastMethod) => void;
   onSeason: (season: number) => void;
 }) {
@@ -64,6 +65,11 @@ export function ForecastMethodList({ method, season, code, onMethod, onSeason }:
     </ul>
     <div className="space-y-3 text-sm">
       <h3 className="font-semibold">{FORECAST_METHOD_LABEL[method]}</h3>
+      {method === "holt" && holt && (
+        <p className="text-xs text-loom-muted">
+          Grid search on loaded points chose α = {holt.alpha}, β = {holt.beta}, φ = {holt.phi.toFixed(2)} (minimizes one-step squared error).
+        </p>
+      )}
       <p><span className="text-loom-muted">When it holds. </span>{selected.holds}</p>
       <p><span className="text-loom-muted">When it misleads. </span>{selected.misleads}</p>
       <p><span className="text-loom-muted">The shade. </span>{selected.band}</p>

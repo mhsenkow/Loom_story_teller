@@ -173,6 +173,25 @@ describe("chartSlice", () => {
     expect(getState().chartViews).toHaveLength(1);
   });
 
+  it("unswipeViz restores index and preferences after a swipe", () => {
+    const rec = makeRec();
+    const prefsBefore = getState().vizPreferences;
+    useLoomStore.setState({
+      vizSwipeOpen: true,
+      vizScanStatus: "ready",
+      vizSwipeDeck: [rec],
+      vizSwipeIndex: 0,
+      vizSwipeKept: 0,
+      vizSwipeSkipped: 0,
+    });
+    getState().swipeViz("left");
+    expect(getState().vizSwipeIndex).toBe(1);
+    getState().unswipeViz();
+    expect(getState().vizSwipeIndex).toBe(0);
+    expect(getState().vizSwipeSkipped).toBe(0);
+    expect(getState().vizPreferences).toEqual(prefsBefore);
+  });
+
   it("removeChartView cleans up dashboard slots", () => {
     const rec = makeRec();
     const id = getState().addChartView("V1", "/a.csv", "a.csv", rec, {});

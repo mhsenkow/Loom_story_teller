@@ -2,12 +2,14 @@
 
 **Last verified:** 2026-10-27 (manual + Vitest gates in CI; Android Capacitor shell added). This replaces speculative “minimum browser” claims.
 
+**Pass III (2026-12-11):** Physical-device StatusBar / safe-area / Discover ≤8 s notes live in [MOBILE_ACCEPTANCE.md](MOBILE_ACCEPTANCE.md); matrix rows below are unchanged — re-validate iOS Tauri + Capacitor Android after shell chrome or share-export changes.
+
 | Capability | macOS Tauri | iOS Tauri shell | Android Capacitor | Browser (Chromium) | Browser (Safari) |
 |------------|-------------|-----------------|-------------------|--------------------|------------------|
 | DuckDB / folder SQL | Yes (CSV built-in; no unsigned extension autoinstall) | No — web data path | No — web data path | No — mock query | No |
 | Own-data import | CSV (Parquet/JSON/XLSX await signed helpers — Gatekeeper) | CSV/TSV/JSON/Parquet/XLSX via picker | Same as iOS web path | Same as iOS | Same; FS Access API varies |
 | Linked folder (FS Access) | N/A | Limited | Limited (SAF / picker) | Chrome/Edge | Safari 17.4+ partial |
-| Live feeds (60 kinds) | Rust poll → DuckDB (bluesky / bgp / pokemon / met via Worker) | Worker `/api/source/*` → buffer | Worker | Worker | Worker |
+| Live feeds (64 kinds) | Rust poll → DuckDB (bluesky / bgp / pokemon / met via Worker) | Worker `/api/source/*` → buffer | Worker | Worker | Worker |
 | Monitors (in-app schedule) | Yes, while app open | Yes, while app open | Yes, while app open | Yes; hidden tabs throttle timers | Same |
 | Monitor notifications | Tauri notification plugin | Tauri notification plugin | Web Notifications (when allowed) | Web Notifications | Web Notifications (16.4+; home-screen app on iOS) |
 | Always-on monitors | Worker cron → webhook / ntfy | Same | Same | Same + Web Push | Same + Web Push (16.4+, Home Screen app on iOS) |

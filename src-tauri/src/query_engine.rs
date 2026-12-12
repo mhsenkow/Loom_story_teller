@@ -18,9 +18,7 @@ pub fn parse_trailing_limit(sql: &str) -> (String, Option<u32>) {
     let folded: String = masked
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_string();
+        .collect();
     let upper = folded.to_uppercase();
     let limit_pos = match upper.rfind(" LIMIT ") {
         Some(p) => p,
@@ -41,11 +39,11 @@ pub fn parse_trailing_limit(sql: &str) -> (String, Option<u32>) {
         return (trimmed.to_string(), None);
     }
     let n: u32 = limit_str.parse().unwrap_or(0);
-    let base = folded
-        .get(..limit_pos)
-        .unwrap_or(&folded)
-        .trim()
-        .to_string();
+    // `mask_strings_and_comments` preserves byte lengths (1:1 ASCII space substitution),
+    // so `limit_pos` indexes directly into `trimmed` without erasing string literals.
+    let raw_base = trimmed.get(..limit_pos).unwrap_or(trimmed).trim_end();
+    // Strip any trailing `-- ...` line comment immediately preceding LIMIT while keeping string literals intact.
+    let base = crate::sql_policy::trim_trailing_comments(raw_base);
     (base, Some(n))
 }
 
@@ -89,6 +87,7 @@ pub fn run_query(conn: &Connection, full_sql: &str) -> Result<QueryResult, Strin
         types,
         total_rows: rows_out.len() as u64,
         rows: rows_out,
+        truncated: None,
     })
 }
 
@@ -98,8 +97,43 @@ pub fn run_user_query(
     backend_limit: u32,
     empty_default: &str,
 ) -> Result<QueryResult, String> {
+    let (_, user_limit) = parse_trailing_limit(user_sql);
+    let effective = if user_sql.trim().is_empty() {
+        backend_limit
+    } else {
+        user_limit
+            .map(|n| n.min(backend_limit))
+            .unwrap_or(backend_limit)
+    };
     let full_sql = build_limited_sql(user_sql, backend_limit, empty_default);
-    run_query(conn, &full_sql)
+    let mut result = run_query(conn, &full_sql)?;
+    // When the wrapper LIMIT fills, ask DuckDB for the true row count so Explorer/Query
+    // can show “N of M (capped)” instead of pretending the page is the whole table.
+    if result.rows.len() as u32 >= effective && effective > 0 {
+        let inner = if user_sql.trim().is_empty() {
+            empty_default
+                .replace("{limit}", &backend_limit.to_string())
+                .trim()
+                .trim_end_matches(';')
+                .to_string()
+        } else {
+            user_sql.trim().trim_end_matches(';').to_string()
+        };
+        let count_sql = format!("SELECT COUNT(*) FROM ({inner}) AS loom_user_count");
+        if let Ok(total) = conn.query_row(&count_sql, params![], |r| r.get::<_, i64>(0)) {
+            let total = total.max(0) as u64;
+            result.total_rows = total;
+            if total > result.rows.len() as u64 {
+                result.truncated = Some(true);
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Quote a DuckDB identifier, including names with spaces (`Member Age`).
+fn sql_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 /// Column stats for `SELECT * FROM {table}` (creates temp view `loom_stats`).
@@ -133,27 +167,29 @@ pub fn column_stats_for_table(conn: &Connection, table: &str) -> Result<Vec<Colu
 
     let mut select_parts: Vec<String> = Vec::with_capacity(schema.len() * 4);
     for (col_name, _) in &schema {
-        let col_quoted = format!("\"{}\"", col_name.replace('"', "\"\""));
-        let safe = col_name.replace('"', "_");
+        let col_quoted = sql_ident(col_name);
+        // Aliases are read by position. They still have to be valid identifiers,
+        // so a header like "Member Age" cannot become `Member Age_nulls`.
+        let alias = |suffix: &str| sql_ident(&format!("{col_name}_{suffix}"));
         select_parts.push(format!(
-            "COUNT(*) - COUNT({cq}) AS {s}_nulls",
+            "COUNT(*) - COUNT({cq}) AS {alias}",
             cq = col_quoted,
-            s = safe
+            alias = alias("nulls")
         ));
         select_parts.push(format!(
-            "APPROX_COUNT_DISTINCT({cq}) AS {s}_distinct",
+            "APPROX_COUNT_DISTINCT({cq}) AS {alias}",
             cq = col_quoted,
-            s = safe
+            alias = alias("distinct")
         ));
         select_parts.push(format!(
-            "TRY_CAST(MIN({cq}) AS VARCHAR) AS {s}_min",
+            "TRY_CAST(MIN({cq}) AS VARCHAR) AS {alias}",
             cq = col_quoted,
-            s = safe
+            alias = alias("min")
         ));
         select_parts.push(format!(
-            "TRY_CAST(MAX({cq}) AS VARCHAR) AS {s}_max",
+            "TRY_CAST(MAX({cq}) AS VARCHAR) AS {alias}",
             cq = col_quoted,
-            s = safe
+            alias = alias("max")
         ));
     }
 
@@ -171,6 +207,7 @@ pub fn column_stats_for_table(conn: &Connection, table: &str) -> Result<Vec<Colu
                     distinct_count: sr.get::<_, i64>(base + 1).unwrap_or(0) as u64,
                     min_value: sr.get::<_, Option<String>>(base + 2).unwrap_or(None),
                     max_value: sr.get::<_, Option<String>>(base + 3).unwrap_or(None),
+                    unit: None,
                 });
             }
             Ok(())
@@ -197,6 +234,29 @@ mod tests {
         let (base3, lim3) = parse_trailing_limit("SELECT 1 -- keep\nLIMIT 3");
         assert_eq!(base3, "SELECT 1");
         assert_eq!(lim3, Some(3));
+
+        let (base4, lim4) = parse_trailing_limit("SELECT * FROM t WHERE name = 'hello' LIMIT 5");
+        assert_eq!(base4, "SELECT * FROM t WHERE name = 'hello'");
+        assert_eq!(lim4, Some(5));
+    }
+
+    #[test]
+    fn column_stats_accepts_headers_with_spaces_and_hyphens() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE people ("Member Age" INTEGER, "net-change" DOUBLE);
+               INSERT INTO people VALUES (30, 1.5), (NULL, -2), (41, NULL);"#,
+        )
+        .unwrap();
+        let stats = column_stats_for_table(&conn, "people").unwrap();
+        let age = stats.iter().find(|c| c.name == "Member Age").unwrap();
+        assert_eq!(age.null_count, 1);
+        assert_eq!(age.min_value.as_deref(), Some("30"));
+        assert_eq!(age.max_value.as_deref(), Some("41"));
+        let change = stats.iter().find(|c| c.name == "net-change").unwrap();
+        assert_eq!(change.null_count, 1);
+        let min = change.min_value.as_deref().unwrap_or("");
+        assert!(min.starts_with("-2"), "min was {min}");
     }
 
     #[test]

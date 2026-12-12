@@ -4,7 +4,8 @@ import { chartNumber } from "../chartNumbers";
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
-import { fieldLabel, plotOf, setLegend } from "./plumbing";
+import { fieldLabel, formatAxisTooltip, plotOf, setLegend } from "./plumbing";
+import { drawLogOmittedPill } from "../chartLooks";
 import { densityAwarePointMarks } from "../chartLayout";
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { formatTooltipNumber } from "../chartTooltip";
@@ -88,11 +89,16 @@ export function renderFullScatter(
   const plotW = Math.max(1, rect.right - rect.left);
   const plotH = Math.max(1, rect.bottom - rect.top);
   let nValid = 0;
+  let droppedLog = 0;
   for (let i = 0; i < rows.length; i++) {
     const x = chartNumber(rows[i]![xi]);
     const y = plotYs[i]!;
-    if (!isNaN(x) && Number.isFinite(y)) nValid++;
+    if (!isNaN(x) && Number.isFinite(y) && !(yScaleKind === "log" && !fit && y <= 0)) nValid++;
+    else if (!isNaN(x) && Number.isFinite(y) && yScaleKind === "log" && !fit && y <= 0) droppedLog++;
   }
+  const focusList = opts?.focusedSeries
+    ? Array.isArray(opts.focusedSeries) ? opts.focusedSeries : [opts.focusedSeries]
+    : null;
   const marks = densityAwarePointMarks({
     n: nValid,
     plotW,
@@ -142,11 +148,14 @@ export function renderFullScatter(
     const y = plotYs[ri]!;
     if (isNaN(x) || !Number.isFinite(y) || (yScaleKind === "log" && !fit && y <= 0)) continue;
     let cat = 0;
+    let seriesLabel = "";
     if (ci >= 0) {
       const k = String(r[ci]);
+      seriesLabel = k;
       if (!catMap.has(k)) catMap.set(k, next++);
       cat = catMap.get(k)!;
     }
+    const dimmed = Boolean(focusList?.length && seriesLabel && !focusList.includes(seriesLabel));
     let radius = baseRadius;
     if (sizeIdx >= 0) {
       const s = chartNumber(r[sizeIdx]);
@@ -185,10 +194,11 @@ export function renderFullScatter(
     }
 
     const symbol = symbols.of(r);
+    const drawAlpha = dimmed ? Math.min(0.12, baseAlpha * 0.2) : (pointOverrides?.alpha ?? baseAlpha);
     if (symbol.glyph) {
-      drawEmojiMark(ctx, symbol.glyph, sx, sy, radius, pointOverrides?.alpha ?? baseAlpha);
+      drawEmojiMark(ctx, symbol.glyph, sx, sy, radius, drawAlpha);
     } else {
-      drawMark(ctx, symbol.shape, sx, sy, radius, fillColor, baseAlpha, opts, pointOverrides);
+      drawMark(ctx, symbol.shape, sx, sy, radius, fillColor, drawAlpha, opts, pointOverrides);
     }
     if (anom?.has(ri)) {
       ctx.strokeStyle = fillColor ?? cols[0]!;
@@ -201,13 +211,20 @@ export function renderFullScatter(
     }
     if (opts?.hits) {
       const cols2 = [fieldLabel(opts, xi), fit ? `${fieldLabel(opts, yi)} residual` : fieldLabel(opts, yi)];
-      const vals: (string | number | null)[] = [formatTooltipNumber(x), formatTooltipNumber(y)];
+      const vals: (string | number | null)[] = [formatAxisTooltip(opts, xi, x), formatAxisTooltip(opts, yi, y)];
       if (ci >= 0) { cols2.unshift(fieldLabel(opts, ci)); vals.unshift(String(r[ci])); }
       opts.hits.push({
         shape: "circle", cx: sx, cy: sy, r: Math.max(4, radius),
         match: [[xi, String(r[xi])], [yi, String(r[yi])]],
         rowIndex: sampleIdxOf(ri),
         summary: { columns: cols2, row: vals },
+        reading: {
+          label: ci >= 0 ? String(r[ci]) : formatTooltipNumber(x),
+          value: y,
+          measure: fieldLabel(opts, yi),
+          order: x,
+          series: ci >= 0 ? String(r[ci]) : undefined,
+        },
       });
     }
   }
@@ -218,5 +235,8 @@ export function renderFullScatter(
   } else if (ci >= 0 && !clusterByRow) {
     setLegend(opts, [...catMap.entries()].map(([label, i]) => ({ label, color: cols[i % cols.length]! })));
   }
-  if (!opts?.mini) drawAxisTicks(ctx, xMin, xMax, yMin, yMax, w, h, pad, opts);
+  if (!opts?.mini) {
+    drawAxisTicks(ctx, xMin, xMax, yMin, yMax, w, h, pad, opts);
+    drawLogOmittedPill(ctx, plotOf(w, h, pad, opts), droppedLog, opts);
+  }
 }

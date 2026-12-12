@@ -43,6 +43,8 @@ export interface ChartChromeLayout {
   plotEdit?: ChartChromeRect;
   title?: ChartChromeRect | null;
   legend?: ChartChromeRect | null;
+  /** Per-row legend hit targets (click isolates a series). */
+  legendSwatches?: { label: string; x: number; y: number; w: number; h: number }[];
   xAxis?: ChartChromeRect | null;
   yAxis?: ChartChromeRect | null;
 }

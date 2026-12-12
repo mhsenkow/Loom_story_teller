@@ -177,6 +177,39 @@ describe("data library combinations", () => {
 });
 
 describe("library persistence", () => {
+  it("round-trips canonicalRole and rightAgg on saved combinations", () => {
+    const withJoin: DataCombination = {
+      ...recipe,
+      canonicalRole: "year",
+      rightAgg: "mean",
+    };
+    const parsed = parseDataLibrary({
+      assets: [a, b],
+      combinations: [withJoin],
+    });
+    expect(parsed.combinations[0]?.canonicalRole).toBe("year");
+    expect(parsed.combinations[0]?.rightAgg).toBe("mean");
+    expect(parseDataLibrary({ v: 1, data: parsed }).combinations[0]?.canonicalRole).toBe("year");
+  });
+
+  it("count aggregation does not overwrite every right-hand column", () => {
+    const left = data(["id", "v"], [["A", 1], ["B", 2]]);
+    const right = data(
+      ["id", "label", "n"],
+      [
+        ["A", "alpha", 10],
+        ["A", "alpha", 20],
+        ["B", "beta", 5],
+      ],
+    );
+    right.types = ["VARCHAR", "VARCHAR", "DOUBLE"];
+    const result = combineData(left, right, "id", "id", "inner", { rightAgg: "count" });
+    const rowA = result.sample.rows.find((r) => r[0] === "A")!;
+    // label kept from first row; n becomes bucket count
+    expect(rowA[3]).toBe("alpha");
+    expect(rowA[4]).toBe(2);
+  });
+
   it("validates metadata, refuses executable URLs and nested combinations, and drops arbitrary payload rows", () => {
     const result = parseDataLibrary({
       assets: [{ ...a, url: "javascript:alert(1)", rows: [[1]] }],

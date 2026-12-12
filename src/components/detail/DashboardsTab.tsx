@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useCallback, useEffect, useId } from "react";
+import { useState, useCallback, useEffect, useId, useRef } from "react";
 
 import { useShallow } from "zustand/react/shallow";
 import { useLoomStore } from "@/lib/store";
 
 import { recommendStorySequence, recommendStreamStory } from "@/lib/recommendations";
 
-import { buildDashboardMicrositeHtml } from "@/lib/dashboardMicrosite";
+import { buildDashboardMicrositeHtml, buildMicrositeTableHtml } from "@/lib/dashboardMicrosite";
+import { encodeChartLink, chartLinkFromState } from "@/lib/chartLink";
 import { exportDashboardMicrosite, streamSnapshot } from "@/lib/tauri";
 
 import { captureStoryDashboardPreviews } from "@/lib/captureStoryPreviews";
@@ -75,7 +76,9 @@ export default function DashboardsTab() {
   const active = dashboards.find((d) => d.id === activeDashboardId);
 
   const getSlotLabel = useCallback(
-    (viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => {
+    (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note", viewId: string) => {
+      if (viewType === "kpi") return "KPI";
+      if (viewType === "note") return "Note";
       if (viewType === "table") {
         const v = tableViews.find((x) => x.id === viewId);
         return v ? v.name : viewId;
@@ -172,7 +175,33 @@ export default function DashboardsTab() {
         const v = querySnapshots.find((x) => x.id === slot.viewId);
         sourceLabel = v?.name;
       }
-      return { label, viewType: slot.viewType, snapshotDataUrl, sourceLabel };
+      const st = useLoomStore.getState();
+      let tableHtml: string | undefined;
+      if ((slot.viewType === "table" || slot.viewType === "query" || slot.viewType === "snapshot") && st.sampleRows?.columns.length) {
+        tableHtml = buildMicrositeTableHtml(st.sampleRows.columns, st.sampleRows.rows);
+      }
+      let chartOpenUrl: string | undefined;
+      if (slot.viewType === "chart") {
+        const cv = chartViews.find((x) => x.id === slot.viewId);
+        if (cv && st.activeChart) {
+          const link = chartLinkFromState(st);
+          if (link) {
+            const hash = encodeChartLink(link);
+            if (hash) chartOpenUrl = `https://loom.ibm.io/#chart=${hash}`;
+          }
+        }
+      }
+      return {
+        label,
+        viewType: slot.viewType,
+        snapshotDataUrl,
+        sourceLabel,
+        takeaway: slot.takeaway,
+        colSpan: slot.colSpan,
+        tableHtml,
+        chartOpenUrl,
+        noteBody: slot.noteBody ?? (slot.viewType === "kpi" && slot.kpiValue ? `${slot.kpiLabel ? `${slot.kpiLabel}: ` : ""}${slot.kpiValue}` : undefined),
+      };
     });
     const html = buildDashboardMicrositeHtml({
       dashboardName: active.name,
@@ -180,6 +209,7 @@ export default function DashboardsTab() {
       lastUpdatedMs: active.lastRefreshedAt ?? null,
       layoutTemplate: active.layoutTemplate ?? "auto",
       ogImageDataUrl: slots.find((s) => s.snapshotDataUrl)?.snapshotDataUrl ?? null,
+      offline: true,
     });
     try {
       const ok = await exportDashboardMicrosite(html, `${active.name}.html`);
@@ -190,7 +220,8 @@ export default function DashboardsTab() {
     }
   }, [active, chartViews, tableViews, queryViews, querySnapshots, setToast, getSlotLabel]);
 
-  const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => {
+  const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note", viewId: string) => {
+    if (viewType === "kpi" || viewType === "note") return;
     if (viewType === "table") applyTableView(viewId);
     else if (viewType === "chart") applyChartView(viewId);
     else if (viewType === "query") applyQueryView(viewId);
@@ -548,7 +579,12 @@ function AddViewDropdown({
   querySnapshots,
 }: {
   dashboardId: string;
-  addDashboardSlot: (dashboardId: string, viewType: "table" | "chart" | "query" | "snapshot", viewId: string) => void;
+  addDashboardSlot: (
+    dashboardId: string,
+    viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note",
+    viewId: string,
+    extra?: { kpiLabel?: string; kpiValue?: string; noteBody?: string; label?: string },
+  ) => void;
   tableViews: { id: string; name: string }[];
   chartViews: { id: string; name: string }[];
   queryViews: { id: string; name: string }[];
@@ -556,18 +592,56 @@ function AddViewDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
-  const allEmpty = tableViews.length === 0 && chartViews.length === 0 && queryViews.length === 0 && querySnapshots.length === 0;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const allEmpty = false;
+
+  const closeMenu = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (!open) return;
+    const t = window.requestAnimationFrame(() => {
+      const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+      first?.focus();
+    });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMenu();
+        return;
+      }
+      if (!menuRef.current?.contains(e.target as Node)) return;
+      const items = [...menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      if (!items.length) return;
+      const idx = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        items[(idx + 1 + items.length) % items.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        items[(idx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+    return () => {
+      window.cancelAnimationFrame(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, closeMenu]);
+
   return (
     <div className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         disabled={allEmpty}
@@ -578,20 +652,58 @@ function AddViewDropdown({
       >
         + Add view
       </button>
-      {open && !allEmpty && (
+      {open && (
         <>
-          <div className="fixed inset-0 z-10" aria-hidden onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-10" aria-hidden onClick={closeMenu} />
           <div
+            ref={menuRef}
             id={menuId}
             role="menu"
             className="loom-menu absolute right-0 top-full mt-1 z-20 min-w-[160px] py-1 rounded"
             onClick={(e) => e.stopPropagation()}
           >
+            <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase">Blocks</p>
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text"
+              onClick={() => {
+                const value = window.prompt("KPI value", "—") ?? "";
+                const label = window.prompt("KPI label (optional)", "") ?? "";
+                addDashboardSlot(dashboardId, "kpi", `kpi-${Date.now()}`, {
+                  kpiValue: value || "—",
+                  kpiLabel: label || undefined,
+                  label: label || "KPI",
+                });
+                closeMenu();
+              }}
+            >
+              KPI
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text"
+              onClick={() => {
+                const body = window.prompt("Note", "") ?? "";
+                if (!body.trim()) {
+                  closeMenu();
+                  return;
+                }
+                addDashboardSlot(dashboardId, "note", `note-${Date.now()}`, {
+                  noteBody: body.trim(),
+                  label: "Note",
+                });
+                closeMenu();
+              }}
+            >
+              Note
+            </button>
             {tableViews.length > 0 && (
               <>
                 <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase">Table</p>
                 {tableViews.map((v) => (
-                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "table", v.id); setOpen(false); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
+                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "table", v.id); closeMenu(); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
                     {v.name}
                   </button>
                 ))}
@@ -601,7 +713,7 @@ function AddViewDropdown({
               <>
                 <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase mt-1">Chart</p>
                 {chartViews.map((v) => (
-                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "chart", v.id); setOpen(false); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
+                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "chart", v.id); closeMenu(); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
                     {v.name}
                   </button>
                 ))}
@@ -611,7 +723,7 @@ function AddViewDropdown({
               <>
                 <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase mt-1">Query</p>
                 {queryViews.map((v) => (
-                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "query", v.id); setOpen(false); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
+                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "query", v.id); closeMenu(); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
                     {v.name}
                   </button>
                 ))}
@@ -621,7 +733,7 @@ function AddViewDropdown({
               <>
                 <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase mt-1">Snapshot</p>
                 {querySnapshots.map((v) => (
-                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "snapshot", v.id); setOpen(false); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
+                  <button key={v.id} type="button" role="menuitem" onClick={() => { addDashboardSlot(dashboardId, "snapshot", v.id); closeMenu(); }} className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text truncate">
                     {v.name}
                   </button>
                 ))}

@@ -25,6 +25,82 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-12-11-pass3",
+    date: "2026-12-11",
+    title: "More honest data, calmer charts",
+    summary: "Uploads keep their last row, joins remember how you matched them, Local AI has a Settings home, and dashboards gain KPI and note blocks.",
+    items: [
+      {
+        title: "Truthful imports",
+        detail: "CSV files without a trailing newline keep their last record. Flags stay flags, years stay integers, and multi-sheet Excel files get a sheet picker in Explorer.",
+      },
+      {
+        title: "Joins that stick",
+        detail: "Saved data combinations keep their match role and aggregation. Count no longer overwrites every column on the right-hand table.",
+      },
+      {
+        title: "Local AI settings",
+        detail: "Settings → Local AI lets you point Loom at Ollama for Ask AI and natural-language SQL — optional, on your machine only.",
+      },
+      {
+        title: "Dashboard KPI and notes",
+        detail: "Add a KPI or note block to a living board without saving a chart first.",
+      },
+      {
+        title: "Inspect anomalies in Explorer",
+        detail: "Column outlier detection opens Explorer on the flagged rows, matching chart anomaly inspect.",
+      },
+      {
+        title: "Calmer modals and notices",
+        detail: "Dialogs trap focus and keep the rest of the app quiet underneath. Error toasts are easier to hear with assistive tech, and touch targets on dismiss are larger.",
+      },
+    ],
+  },
+  {
+    id: "2026-11-30",
+    date: "2026-11-30",
+    title: "Files with spaced headers open",
+    summary: "A spreadsheet column like “Member Age” no longer stops the file from loading.",
+    items: [
+      {
+        title: "Column names with spaces",
+        detail: "Opening a CSV or spreadsheet whose headers contain spaces or hyphens now inspects every column instead of failing with a parser error.",
+      },
+    ],
+  },
+  {
+    id: "2026-11-22",
+    date: "2026-11-22",
+    title: "A richer first look",
+    summary: "What's interesting right now keeps more chart kinds, draws clearer cards, and opens more ways into each feed.",
+    items: [
+      {
+        title: "More charts per feed on phone and iPad",
+        detail: "The opening gallery keeps more chart kinds for each live source, so a map, a line, and a compare chart can all show up instead of collapsing into one card.",
+      },
+      {
+        title: "Cards that match the opened chart",
+        detail: "Line and area thumbs use the full mini renderer — dates, rolling bands, and anomaly highlights — and blank thumbs say why instead of staying empty.",
+      },
+      {
+        title: "Forecast and anomaly chips",
+        detail: "Stories that look ahead or call out spikes show a small Forecast / Anomaly chip on the card before you open them.",
+      },
+      {
+        title: "More stories from thin feeds",
+        detail: "Airport delays, buoys, air quality, Wikipedia pageviews, earthquakes, and dozens of other feeds gained curated charts — time series, maps, and compares that were missing before.",
+      },
+      {
+        title: "Two feeds on one chart",
+        detail: "When disasters and state population are both in the first look, you get declarations per resident. Temperature and unemployment share a chart too, with a note that a shared calendar is not a cause.",
+      },
+      {
+        title: "Other ways, on the card",
+        detail: "Lead cards show two more chart thumbs. A resting feed keeps its last charts, marked From earlier, and forecast lines draw on the thumb when the story looks ahead.",
+      },
+    ],
+  },
+  {
     id: "2026-11-19",
     date: "2026-11-19",
     title: "Follow the money",
@@ -2007,20 +2083,4 @@ export function unseenReleases(seenId: string | null): ChangelogRelease[] {
   return CHANGELOG.filter((r) => r.id > seenId);
 }
 
-/** Ask the What's new modal to open (from Settings, Help, the sidebar…). */
-export function requestWhatsNew(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event("loom-whats-new"));
-}
-
-export type HelpRequestDetail = {
-  tab?: "shortcuts" | "feedback";
-  feedbackTitle?: string;
-  feedbackBody?: string;
-};
-
-/** Ask the Help / shortcuts dialog to open (phones hide the TopBar ? button). */
-export function requestHelp(detail?: HelpRequestDetail): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<HelpRequestDetail>("loom-help", { detail }));
-}
+export { requestWhatsNew, requestHelp, type HelpRequestDetail } from "./appEvents";

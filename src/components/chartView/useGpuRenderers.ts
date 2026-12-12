@@ -34,7 +34,7 @@ export type UseGpuRenderersArgs = {
     kind: string;
     xField?: string;
     sizeField?: string | null;
-    yScale?: string;
+    yScale?: string | null;
   } | null;
   sampleRows: { rows: unknown[][]; columns: string[] } | null | undefined;
   chartVisualOverrides: ChartVisualOverrides;
@@ -167,27 +167,30 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     void (async () => {
       const lease = await acquireSharedGpuDevice();
       if (!lease) return;
+      const onLost = () => {
+        if (!cancelled) setGpuReady(false);
+      };
       if (wantCube) {
         const { LoomCubeRenderer } = await import("@/lib/webgpuCube");
         const cubeRenderer = new LoomCubeRenderer();
         cubeRendererRef.current = cubeRenderer;
-        const ok = await cubeRenderer.init(canvas, lease);
-        if (!cancelled && ok) setGpuReady(true);
+        const ok = await cubeRenderer.init(canvas, lease, onLost);
+        if (!cancelled && ok && !cubeRenderer.deviceLost) setGpuReady(true);
         else if (cubeRendererRef.current === cubeRenderer) cubeRendererRef.current = null;
         if (!ok) lease.release();
       } else if (wantScene) {
         const { LoomSceneRenderer } = await import("@/lib/webgpuScenes");
         const scene = new LoomSceneRenderer();
         sceneRendererRef.current = scene;
-        const ok = await scene.init(canvas, lease);
-        if (!cancelled && ok) setGpuReady(true);
+        const ok = await scene.init(canvas, lease, onLost);
+        if (!cancelled && ok && !scene.deviceLost) setGpuReady(true);
         else if (sceneRendererRef.current === scene) sceneRendererRef.current = null;
         if (!ok) lease.release();
       } else if (wantScatter) {
         const { LoomRenderer } = await import("@/lib/webgpu");
         const renderer = new LoomRenderer();
         rendererRef.current = renderer;
-        const ok = await renderer.init(canvas, lease);
+        const ok = await renderer.init(canvas, lease, onLost);
         if (!cancelled && ok && !renderer.deviceLost) setGpuReady(true);
         else if (rendererRef.current === renderer) rendererRef.current = null;
         if (!ok) lease.release();

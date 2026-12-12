@@ -17,6 +17,8 @@ describe("appCsp", () => {
 
   it("allows Cloudflare Insights and does not rely on meta delivery", () => {
     expect(APP_CSP_REPORT_ONLY).toContain("https://static.cloudflareinsights.com");
+    expect(APP_CSP_REPORT_ONLY).not.toContain("fonts.googleapis.com");
+    expect(APP_CSP_REPORT_ONLY).not.toContain("fonts.gstatic.com");
     const layout = readFileSync(resolve(process.cwd(), "src/app/layout.tsx"), "utf8");
     expect(layout).not.toMatch(/Content-Security-Policy-Report-Only/);
   });

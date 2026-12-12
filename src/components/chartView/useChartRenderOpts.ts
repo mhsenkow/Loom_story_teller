@@ -1,12 +1,13 @@
 // ChartRenderOpts memo from visual overrides + active chart (LOOM-141).
-// @ts-nocheck — LOOM-141: ChartViewRuntime bag until typed
 import { useMemo } from "react";
+import { useLoomStore } from "@/lib/store";
 import { chartSpacePadding } from "@/lib/chartSpace";
-import { chartCapabilities, defaultYAggregate, type YAggregateOption } from "@/lib/chartSupport";
+import { chartCapabilities, defaultYAggregate } from "@/lib/chartSupport";
 import { resolveChartAxisFontSize } from "@/lib/chartType";
 import { ensureContrast } from "@/lib/wcagColor";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
 import type { ChartVisualOverrides } from "@/lib/chartVisualTypes";
+import type { ChartRecommendation, YAggregateOption } from "@/lib/recommendations";
 
 export type UseChartRenderOptsArgs = {
   chartVisualOverrides: ChartVisualOverrides;
@@ -18,13 +19,14 @@ export type UseChartRenderOptsArgs = {
   pointSize: number;
   chartFontFamily: string;
   themeUi: { bg: string; text: string; label: string; border: string };
-  activeChart: Record<string, unknown> | null;
-  barStackMode: string | undefined;
+  activeChart: ChartRecommendation | null;
+  barStackMode: "grouped" | "stacked" | "percent" | undefined;
   chartFootnoteText: string | null;
   chartColorInfo: { stops?: unknown[] } | null;
 };
 
 export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpts {
+  const focusedSeries = useLoomStore((s) => s.focusedSeries);
   const {
     chartVisualOverrides,
     containerWidth,
@@ -169,7 +171,8 @@ export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpt
       deltaDisplay: activeChart?.deltaDisplay ?? undefined,
       layoutDirection: activeChart?.layoutDirection ?? undefined,
       channelInvert: activeChart?.channelInvert ?? undefined,
+      focusedSeries: focusedSeries ?? null,
     };
-  }, [colors, continuousStops, opacity, pointSize, chartVisualOverrides, chartFontFamily, themeUi, isCompact, containerWidth, activeChart, barStackMode, chartFootnoteText, chartColorInfo]);
+  }, [colors, continuousStops, opacity, pointSize, chartVisualOverrides, chartFontFamily, themeUi, isCompact, containerWidth, activeChart, barStackMode, chartFootnoteText, chartColorInfo, focusedSeries]);
 }
 
