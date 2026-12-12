@@ -1,10 +1,10 @@
-import { radiusFromPointSize } from "../chartInk";
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Canvas 2D violin, radar, waterfall and lollipop renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
+import { radiusFromPointSize } from "../chartInk";
+import { chartNumber } from "../chartNumbers";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { classifyKeys, formatDataValue, linear, niceTicks, niceZeroScale } from "../chartAxes";
 import { clampTopN } from "../chartFacets";
@@ -21,12 +21,13 @@ import { numRange } from "./primitives";
 import { DEFAULT_COLORS, preferMeasureAxes } from "./shared";
 import { chartEmojiLabel } from "../chartEmoji";
 import { drawMarkSymbol, markSymbols } from "../markSymbols";
+import { canvasLabelInk, canvasThemeBg, canvasThemeBorder, canvasThemeMuted, canvasThemeText } from "./chartTheme";
 
 export function renderFullViolin(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, ci: number, w: number, h: number, pad: number, opts?: ChartRenderOpts) {
   if (yi < 0) return;
   const cols = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.55;
-  const ink = opts?.themeText ?? "#e8e8ec";
+  const ink = canvasThemeText(opts);
   const groups = groupedDistributions(rows, xi, yi, 12);
   if (groups.length === 0) return;
   // Color only when Color encodes something other than the group itself
@@ -87,7 +88,7 @@ export function renderFullViolin(ctx: CanvasRenderingContext2D, rows: unknown[][
     ctx.moveTo(cx, Y(g.q1));
     ctx.lineTo(cx, Y(g.q3));
     ctx.stroke();
-    ctx.fillStyle = opts?.themeBg ?? "#111114";
+    ctx.fillStyle = canvasThemeBg(opts);
     ctx.strokeStyle = ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -184,7 +185,7 @@ export function renderFullRadar(
 
   const rings = 4;
   ctx.save();
-  ctx.strokeStyle = opts?.themeBorder ?? "#2a2a30";
+  ctx.strokeStyle = canvasThemeBorder(opts);
   ctx.lineWidth = 0.75;
   for (let ring = 1; ring <= rings; ring++) {
     const r = radius * (ring / rings);
@@ -213,7 +214,7 @@ export function renderFullRadar(
 
   ctx.save();
   ctx.font = labelFont;
-  ctx.fillStyle = opts?.themeText ?? opts?.axisLabelColor ?? "#8b8b98";
+  ctx.fillStyle = canvasLabelInk(opts);
   ctx.globalAlpha = 1;
   for (let i = 0; i < n; i++) {
     const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
@@ -222,7 +223,7 @@ export function renderFullRadar(
     const ly = cy + Math.sin(angle) * labelR;
     ctx.textAlign = Math.abs(Math.cos(angle)) < 0.1 ? "center" : Math.cos(angle) > 0 ? "left" : "right";
     ctx.textBaseline = Math.abs(Math.sin(angle)) < 0.1 ? "middle" : Math.sin(angle) > 0 ? "top" : "bottom";
-    ctx.fillStyle = opts?.themeText ?? opts?.axisLabelColor ?? "#8b8b98";
+    ctx.fillStyle = canvasLabelInk(opts);
     ctx.font = labelFont;
     ctx.fillText(fitTextEllipsis(ctx, axes[i]!.name, labelRoom), lx, ly);
     // Honest scale cue: compact [min–max] range under each radar axis label.
@@ -231,7 +232,7 @@ export function renderFullRadar(
         ? [Math.min(...groupAvgs.map((g) => g[i]!)), Math.max(...groupAvgs.map((g) => g[i]!))]
         : ranges[i]!;
       const rangeText = `${formatDataValue(mn)}–${formatDataValue(mx)}`;
-      ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+      ctx.fillStyle = canvasThemeMuted(opts);
       ctx.font = axisFont(opts, Math.max(9, (opts?.axisFontSize ?? 10) - 1));
       const yOff = Math.sin(angle) >= 0 ? 11 : -11;
       ctx.fillText(fitTextEllipsis(ctx, rangeText, labelRoom), lx, ly + yOff);
@@ -343,7 +344,7 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
   const barW = Math.max(3, Math.min(band * 0.7, 72));
   const up = cols[0]!;
   const down = cols[2] ?? cols[1] ?? cols[0]!;
-  const totalColor = cols[3] ?? opts?.axisLabelColor ?? "#6b6b78";
+  const totalColor = cols[3] ?? canvasThemeMuted(opts);
   drawChartGrid(ctx, w, h, rect, opts, { x: null, y: [ys.min, ys.max] });
   const xName = fieldLabel(opts, xi);
   const vTitle = valueTitle(opts, yi);
@@ -365,7 +366,7 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
     if (i > 0) {
       // Connector from the previous step's end
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = opts?.axisLabelColor ?? "#6b6b78";
+      ctx.strokeStyle = canvasThemeMuted(opts);
       ctx.lineWidth = 0.75;
       ctx.setLineDash([3, 2]);
       const prevEnd = Y(bars[i - 1]!.end);
@@ -377,7 +378,7 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
     }
     if (opts?.showDataLabels && band >= 26) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+      ctx.fillStyle = canvasThemeMuted(opts);
       ctx.font = axisFont(opts, 10);
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
@@ -487,7 +488,7 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
       drawHead(row, X(value), cy, dotR, color);
       if (opts?.showDataLabels) {
         ctx.globalAlpha = 1;
-        ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+        ctx.fillStyle = canvasThemeMuted(opts);
         ctx.font = axisFont(opts);
         const tipRight = (value >= 0) !== reverse;
         ctx.textAlign = tipRight ? "left" : "right";
@@ -535,7 +536,7 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
     drawHead(row, cx, Y(value), dotR, color);
     if (opts?.showDataLabels) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+      ctx.fillStyle = canvasThemeMuted(opts);
       ctx.font = axisFont(opts, 10);
       const tipAtLow = (value >= 0) !== reverse;
       ctx.textAlign = "center";

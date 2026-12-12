@@ -1,16 +1,17 @@
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Axis, gutter, reference-line and scatter-extra helpers shared by renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
 import { type XModel, classifyKeys, formatDataValue, timeTicks } from "../chartAxes";
+import { chartNumber } from "../chartNumbers";
 import { roundedBox } from "../chartLegend";
 import { type PlotRect, drawBandAxisX, drawChartTicks, drawPositionedLabelsX } from "../chartLooks";
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { roundedRect } from "./primitives";
 import { DEFAULT_COLORS } from "./shared";
 import { chartFont, chartTypeRamp } from "../chartType";
+import { canvasThemeBg, canvasThemeBorder, canvasThemeText, DEFAULT_CHART_THEME } from "./chartTheme";
 
 export function widestText(ctx: CanvasRenderingContext2D, labels: string[], font: string): number {
   ctx.save();
@@ -72,7 +73,7 @@ export function barPath(ctx: CanvasRenderingContext2D, x: number, y: number, bw:
 /** Zero rule for value axes that cross zero. */
 export function drawZeroLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, opts?: ChartRenderOpts) {
   ctx.save();
-  ctx.strokeStyle = opts?.axisLineColor ?? opts?.themeBorder ?? "#6b6b78";
+  ctx.strokeStyle = opts?.axisLineColor ?? canvasThemeBorder(opts);
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x0, y0);
@@ -104,7 +105,7 @@ export function drawReferenceLines(
         const left = Math.max(rect.left, Math.min(p0, p1));
         const right = Math.min(rect.right, Math.max(p0, p1));
         if (right - left >= 1) {
-          ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+          ctx.fillStyle = canvasThemeText(opts);
           ctx.globalAlpha = 0.1;
           ctx.fillRect(left, rect.top, right - left, rect.bottom - rect.top);
           ctx.globalAlpha = 1;
@@ -113,7 +114,7 @@ export function drawReferenceLines(
         const top = Math.max(rect.top, Math.min(p0, p1));
         const bottom = Math.min(rect.bottom, Math.max(p0, p1));
         if (bottom - top >= 1) {
-          ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+          ctx.fillStyle = canvasThemeText(opts);
           ctx.globalAlpha = 0.1;
           ctx.fillRect(rect.left, top, rect.right - rect.left, bottom - top);
           ctx.globalAlpha = 1;
@@ -123,7 +124,7 @@ export function drawReferenceLines(
     const p = scale(line.value);
     const inside = axis === "x" ? p >= rect.left - 0.5 && p <= rect.right + 0.5 : p >= rect.top - 0.5 && p <= rect.bottom + 0.5;
     if (!inside) continue;
-    ctx.strokeStyle = opts?.themeText ?? "#e8e8ec";
+    ctx.strokeStyle = canvasThemeText(opts);
     ctx.globalAlpha = 0.75;
     ctx.lineWidth = 1.25;
     ctx.setLineDash([5, 4]);
@@ -144,12 +145,12 @@ export function drawReferenceLines(
     const bx = axis === "x" ? Math.min(rect.right - tw, p + 4) : rect.right - tw;
     const by = axis === "x" ? rect.top + 2 : p - pillH - 2;
     ctx.globalAlpha = 0.92;
-    ctx.fillStyle = opts?.themeBg ?? "#111114";
+    ctx.fillStyle = canvasThemeBg(opts);
     ctx.beginPath();
     roundedBox(ctx, bx, by, tw, pillH, 4);
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+    ctx.fillStyle = canvasThemeText(opts);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(text, bx + 5, by + pillH / 2);
@@ -181,7 +182,7 @@ export function drawScatterTrail(
   ctx.save();
   ctx.lineWidth = 1;
   ctx.lineJoin = opts?.lineJoin ?? "round";
-    ctx.lineCap = opts?.lineCap ?? "round";
+  ctx.lineCap = opts?.lineCap ?? "round";
   let i = 0;
   for (const pts of paths.values()) {
     ctx.strokeStyle = cols[i++ % cols.length]!;
@@ -264,7 +265,7 @@ export function densityStops(stops: string[], themeBg?: string): string[] {
     if (!m) return 0.5;
     return (0.2126 * parseInt(m[1]!, 16) + 0.7152 * parseInt(m[2]!, 16) + 0.0722 * parseInt(m[3]!, 16)) / 255;
   };
-  const bg = lum(themeBg ?? "#111114");
+  const bg = lum(themeBg ?? DEFAULT_CHART_THEME.themeBg);
   const lo = Math.abs(lum(stops[0]!) - bg);
   const hi = Math.abs(lum(stops[stops.length - 1]!) - bg);
   return hi >= lo ? stops : [...stops].reverse();
@@ -323,5 +324,3 @@ export function timeBuckets(rows: unknown[][], xi: number): {
   });
   return { keyOf, unit, firstRow };
 }
-
-// --- Bars ---

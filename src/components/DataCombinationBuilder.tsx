@@ -176,6 +176,7 @@ export function DataCombinationBuilder({
           type="button"
           onClick={onClose}
           className="loom-btn-ghost min-h-11"
+          aria-label="Cancel and close"
         >
           Cancel
         </button>
@@ -266,14 +267,16 @@ export function DataCombinationBuilder({
                 >
                   <option value="">Choose a field…</option>
                   {loaded[side].sample.columns.map((c) => (
-                    <option key={c}>{c}</option>
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
                   ))}
                 </select>
               </label>
             ))}
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
-            <label className="text-xs space-y-2">
+            <label className="space-y-2 text-xs font-medium">
               <span>Match mode (canonical keys)</span>
               <select
                 className="loom-input w-full min-h-11"
@@ -290,7 +293,7 @@ export function DataCombinationBuilder({
                 ))}
               </select>
             </label>
-            <label className="text-xs space-y-2">
+            <label className="space-y-2 text-xs font-medium">
               <span>Duplicate lookup rows</span>
               <select
                 className="loom-input w-full min-h-11"
@@ -307,7 +310,7 @@ export function DataCombinationBuilder({
               </select>
             </label>
           </div>
-          <label className="text-xs space-y-2">
+          <label className="space-y-2 text-xs font-medium">
             <span>Unmatched primary records</span>
             <select
               className="loom-input w-full min-h-11"
@@ -366,7 +369,8 @@ export function DataCombinationBuilder({
           )}
           {preview.missingKeys > 0 && (
             <p className="text-xs text-loom-muted">
-              {preview.missingKeys} primary records have no matching key.
+              {preview.missingKeys.toLocaleString()} primary records have no matching
+              key.
             </p>
           )}
           {preview.unmatchedExamples.length > 0 && (
@@ -394,7 +398,11 @@ export function DataCombinationBuilder({
               <thead>
                 <tr>
                   {preview.sample.columns.map((c) => (
-                    <th key={c} className="text-left p-2 bg-loom-elevated">
+                    <th
+                      key={c}
+                      scope="col"
+                      className="text-left p-2 bg-loom-elevated"
+                    >
                       {c}
                     </th>
                   ))}
@@ -413,11 +421,10 @@ export function DataCombinationBuilder({
               </tbody>
             </table>
           </div>
-          <label className="block text-xs space-y-2">
+          <label className="block space-y-2 text-xs font-medium">
             <span>Combination name</span>
             <input
               className="loom-input w-full min-h-11"
-              aria-label="Combination name"
               maxLength={120}
               placeholder="For example, stations with regional context"
               value={name}

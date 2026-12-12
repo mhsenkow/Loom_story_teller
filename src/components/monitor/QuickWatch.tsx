@@ -20,7 +20,15 @@ import { useFeedSample } from "./useFeedSample";
 import { NumberField } from "./NumberField";
 
 const AGG_WORD: Record<MonitorAgg, string> = {
-  latest: "the latest", avg: "the average", max: "the highest", min: "the lowest", median: "the median", p95: "the 95th percentile", sum: "the total", count: "the number of rows", distinct: "the number of distinct",
+  latest: "the latest",
+  avg: "the average",
+  max: "the highest",
+  min: "the lowest",
+  median: "the median",
+  p95: "the 95th percentile",
+  sum: "the total",
+  count: "the number of rows",
+  distinct: "the number of distinct",
 };
 
 const PLANS = ["Take a look at the chart", "Tell the team", "Post it to NeoSpace", "Check the source"];
@@ -115,7 +123,7 @@ export function QuickWatch() {
   const look = d.metric.lookbackMinutes ? ` over the last ${d.metric.lookbackMinutes >= 1440 ? `${Math.round(d.metric.lookbackMinutes / 1440)} days` : d.metric.lookbackMinutes >= 60 ? `${Math.round(d.metric.lookbackMinutes / 60)} h` : `${d.metric.lookbackMinutes} min`}` : "";
 
   return (
-    <Dialog open onClose={close} ariaLabel="Quick watch" zIndex={110} panelClassName="sm:max-w-xl max-h-[92vh] overflow-y-auto p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3">
+    <Dialog open onClose={close} ariaLabel="Quick Watch" zIndex={110} panelClassName="sm:max-w-xl max-h-[92vh] overflow-y-auto p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-2xs uppercase tracking-wide text-loom-label flex items-center gap-1">
@@ -131,7 +139,7 @@ export function QuickWatch() {
         </div>
 
         {feed.loading ? (
-          <div className="h-40 flex items-center justify-center text-xs text-loom-muted">Loading {def.label}…</div>
+          <div className="h-40 flex items-center justify-center text-xs text-loom-muted" role="status" aria-live="polite">Loading {def.label}…</div>
         ) : (
           <MonitorPreviewChart series={series} records={sim.records} rule={d.rule} unit={d.metric.unit} liveValue={now} onRuleChange={setRule} height={170} />
         )}
@@ -154,7 +162,7 @@ export function QuickWatch() {
           {limit != null && (
             <>
               <NumberField
-                aria-label="Limit"
+                aria-label={d.rule.kind === "change" ? "Percent change" : "Threshold"}
                 className="loom-input inline-block w-24 py-0.5 text-sm font-mono"
                 value={limit}
                 onChange={(v) => {
@@ -187,12 +195,12 @@ export function QuickWatch() {
         <div className="space-y-1">
           <p className="text-2xs uppercase tracking-wide text-loom-label">Tell me</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
-            <label className="flex items-center gap-1"><input type="checkbox" aria-label="On this screen" checked={d.notify.system} onChange={(e) => setD({ ...d, notify: { ...d.notify, system: e.target.checked } })} /> On this screen</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={d.notify.system} onChange={(e) => setD({ ...d, notify: { ...d.notify, system: e.target.checked } })} /> On this screen</label>
             <label className="flex items-center gap-1" title={remote ? undefined : `Set up your phone or browser push in ${viewModeName("monitor")} → Where alerts go`}>
-              <input type="checkbox" aria-label="Even when Loom is closed" checked={alwaysOn} onChange={(e) => setAlwaysOn(e.target.checked)} /> Even when Loom is closed{remote ? ` (${[hasPhone ? "phone" : null, hasPush ? "browser push" : null].filter(Boolean).join(" + ")})` : ""}
+              <input type="checkbox" checked={alwaysOn} onChange={(e) => setAlwaysOn(e.target.checked)} /> Even when Loom is closed{remote ? ` (${[hasPhone ? "phone" : null, hasPush ? "browser push" : null].filter(Boolean).join(" + ")})` : ""}
             </label>
-            <label className="flex items-center gap-1"><input type="checkbox" aria-label="Chime" checked={d.onFire?.chime ?? true} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, chime: e.target.checked } })} /> Chime</label>
-            <label className="flex items-center gap-1" title="Publishes a public story page with the moment card when it fires"><input type="checkbox" aria-label="Auto-share the moment" checked={!!d.onFire?.shareMoment} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, shareMoment: e.target.checked } })} /> Auto-share the moment</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={d.onFire?.chime ?? true} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, chime: e.target.checked } })} /> Chime</label>
+            <label className="flex items-center gap-1" title="Publishes a public story page with the moment card when it fires"><input type="checkbox" checked={!!d.onFire?.shareMoment} onChange={(e) => setD({ ...d, onFire: { ...d.onFire, shareMoment: e.target.checked } })} /> Auto-share the moment</label>
           </div>
           {alwaysOn && !remote && (
             <p className="text-2xs text-loom-warning-text">

@@ -14,11 +14,11 @@ import { parseVernacularTableFilter, parseVernacularTimeWindow } from "./cohortB
 /** Extra search words per chart kind (merged into chartKindSearch). */
 export const CHART_KIND_VERNACULAR: Partial<Record<string, string>> = {
   scatter:
-    "dot point xy correlation relationship bivariate associated associated with vs versus against scatterplot scatter plot pairwise covary",
+    "dot point xy correlation relationship bivariate associated with vs versus against scatterplot scatter plot pairwise covary",
   bubble: "sized bubbles third dimension magnitude weighted points",
   hexbin: "density aggregate crowded scatter binned hex honeycomb overplotting",
-  line: "trend time series temporal over time trajectory trajectory growth decline timeseries line chart",
-  bar: "rect rectangle column compare categories categorical ranking ranking bars grouped bar chart",
+  line: "trend time series temporal over time trajectory growth decline timeseries line chart",
+  bar: "rect rectangle column compare categories categorical ranking bars grouped bar chart",
   lollipop: "dot plot stem ranking sparse categories",
   dumbbell: "before after gap pair compare two points range",
   pyramid: "mirror tornado population pyramid opposing bars same scale separate scales age sex cases deaths",
@@ -47,12 +47,36 @@ export const CHART_KIND_VERNACULAR: Partial<Record<string, string>> = {
   treemap: "nested hierarchy part whole rectangular mosaic treemap",
   sunburst: "radial hierarchy rings multilevel sunburst",
   forceBubble: "packed bubbles force layout collision",
-  sankey: "flow alluvial migration transfer from to paths sankey",
+  sankey: "flow sankey diagram migration transfer from to paths nodes links energy material ribbon width proportional flow",
   network: "graph force directed links nodes edges relationships network",
   arcDiagram: "arc links linear network sequence arcs",
   pareto: "80 20 cumulative ranked abc analysis vital few pareto",
   corrMatrix: "correlation pearson heatmap matrix r pairwise associations corr",
   choropleth: "map region country state geographic geo spatial choropleth shaded map",
+  vectorMap:
+    "vector map flow arrows origin destination od map migration vectors geographic movement direction magnitude currents trade wind field displacement arrow map bearing length",
+  gantt:
+    "gantt chart project timeline schedule task bars start end duration milestone roadmap program plan critical path horizontal timeline event span",
+  rangeBar:
+    "range bar interval low high min max span floating bar whisker band between endpoints uncertainty interval horizontal range",
+  bullet:
+    "bullet chart stephen few actual vs target kpi performance gauge benchmark qualitative bands poor satisfactory good goal marker",
+  alluvial:
+    "alluvial diagram parallel sets stage flow cohort transition category migration two stage ribbons stratum between columns path through stages",
+  dotPlot:
+    "cleveland dot plot one dot per category ranked dots unit chart marker comparison dot chart granular compare values without wide bars",
+  combo:
+    "combo chart dual axis bars and line column line mixed chart bar line overlay two measures secondary axis bars plus trend line",
+  divergingBar:
+    "diverging bar bidirectional centered zero likert survey agree disagree opposing horizontal left right two sided difference from midpoint",
+  candlestick:
+    "candlestick ohlc open high low close stock chart trading financial markets forex equities intraday price bars japanese candlestick",
+  fan:
+    "fan chart forecast uncertainty cone prediction interval confidence band scenario fan probability envelope central line shaded uncertainty",
+  windRose:
+    "wind rose compass polar direction histogram meteorology bearing frequency gust rose radial bins orientation petals compass chart",
+  icicle:
+    "icicle chart hierarchical sunburst vertical partition nested rectangles parent child drill down top down hierarchy blocks treemap vertical",
   scatter3d: "3d orbit point cloud xyz three dimensional",
   dataCube: "3d cube voxel olap pivot rows columns depth multidimensional",
   firefly: "particles glow animated swarm",
@@ -400,7 +424,7 @@ const INTENT_RULES: IntentRule[] = [
   },
   {
     test: (q) => /\b(deep ?scan|scan for charts|suggest charts|what charts)\b/.test(q),
-    hit: { action: "deep-scan", label: "Deep scan for charts", hint: "Swipe Keep / Skip deck", score: 43 },
+    hit: { action: "deep-scan", label: "Deep scan for charts", hint: "Keep or Skip swipe deck", score: 43 },
   },
   {
     test: (q) => /\b(export (png|svg|image)|download (chart|image))\b/.test(q),

@@ -1,14 +1,18 @@
-// Paint an already-built area path. Geometry and hit targets are unchanged.
-// Never use on density/color-mapped cells: their lightness encodes a value.
+// =================================================================
+// Canvas 2D mark material overlays (glaze, satin, ink, etched).
+// Paint an already-built area path; geometry and hit targets stay unchanged.
+// Do not use on density or color-mapped cells — lightness encodes the value.
+// =================================================================
+
 import type { ChartRenderOpts } from "../chartRenderTypes";
 import { withAlpha } from "../chartInk";
-
+import { canvasThemeBorder, canvasThemeText } from "./chartTheme";
 export function fillMaterialPath(ctx: CanvasRenderingContext2D, top: number, bottom: number, opts?: Pick<ChartRenderOpts, "markMaterial" | "themeText" | "themeBorder" | "lineJoin" | "lineWidth">) {
   ctx.fill();
   const material = opts?.markMaterial ?? "flat";
   if (material === "flat" || bottom <= top) return;
   ctx.save();
-  const ink = opts?.themeText ?? opts?.themeBorder ?? "#808080";
+  const ink = canvasThemeText(opts) ?? canvasThemeBorder(opts);
   ctx.lineJoin = opts?.lineJoin ?? "round";
 
   if (material === "glaze") {

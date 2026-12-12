@@ -1,4 +1,8 @@
-// Shared library metadata. Collections are ephemeral intents; source marks stay in sourcePrefs.
+// =================================================================
+// dataLibrarySlice — assets, combinations, ephemeral collections
+// =================================================================
+// Collections are short-lived intents; saved source marks stay in sourcePrefs.
+
 import type { LoomState } from "./types";
 import type { StoreApi } from "zustand";
 import {
@@ -188,7 +192,7 @@ export function createDataLibrarySlice(
             collections = [
               {
                 id: "from-bookmarks",
-                intent: "From bookmarks",
+                intent: "Bookmarked sources",
                 span: 6,
                 createdAt: now,
                 touchedAt: now,

@@ -163,6 +163,8 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       <div
         className="view-cohort-bar flex items-center gap-2 px-2.5 py-1.5 min-h-9 border-b border-loom-border/60 bg-loom-surface/40 text-2xs text-loom-muted font-mono"
         role="status"
+        aria-live="polite"
+        aria-label="Query result row cap"
       >
         SQL results capped at {QUERY_RESULT_ROW_CAP.toLocaleString()} rows per run — raise the limit in a future
         desktop export, or narrow filters before export.
@@ -174,6 +176,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
     <div
       className="view-cohort-bar flex items-center gap-2 px-2.5 py-1.5 min-h-9 max-h-16 overflow-hidden max-md:overflow-x-auto scrollbar-none border-b border-loom-accent/20 bg-[color-mix(in_srgb,var(--loom-accent)_6%,var(--loom-bg))] backdrop-blur-sm"
       role="status"
+      aria-live="polite"
       aria-label="Current view cohort"
     >
       <span
@@ -199,7 +202,8 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       {(surface === "explorer" || surface === "chart") && cohort.active && selectedFile && isDesktop() && (
         <button
           type="button"
-          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 rounded text-2xs font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
+          aria-label="Open cohort as SQL in Query view"
           onClick={() => {
             const sql = buildViewCohortSql({
               table: activeTable,
@@ -223,7 +227,11 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       )}
 
       {timeCols.length > 0 && (
-        <div className="flex items-center gap-0.5 shrink-0 max-md:overflow-x-auto scrollbar-none">
+        <div
+          className="flex items-center gap-0.5 shrink-0 max-md:overflow-x-auto scrollbar-none"
+          role="group"
+          aria-label="Time window"
+        >
           {(activeChart?.timeWindowField || viewTimeField
             ? CHART_TIME_RANGES
             : CHART_TIME_RANGES.filter((r) => ["all", "24h", "7d", "30d"].includes(r.value))
@@ -235,7 +243,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
                 type="button"
                 title={r.label}
                 aria-pressed={on}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
+                className={`px-1.5 py-0.5 rounded text-2xs font-mono transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent ${
                   on
                     ? "bg-loom-accent/25 text-loom-text border border-loom-accent/45"
                     : "text-loom-muted border border-transparent hover:border-loom-border hover:text-loom-text"
@@ -256,28 +264,30 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       )}
 
       {brushable && (
-      <button
-        type="button"
-        title={brushLinksFilter ? "Brush filters the table (on)" : "Brush only selects (off)"}
-        aria-pressed={brushLinksFilter}
-        className={`shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border transition-colors ${
-          brushLinksFilter
-            ? "border-loom-accent/40 text-loom-accent bg-loom-accent/10"
-            : "border-loom-border text-loom-muted hover:text-loom-text"
-        }`}
-        onClick={() => {
-          setBrushLinksFilter(!brushLinksFilter);
-          setToast(!brushLinksFilter ? "Brush links to table" : "Brush selects only");
-        }}
-      >
-        link
-      </button>
+        <button
+          type="button"
+          title={brushLinksFilter ? "Brush filters the table (on)" : "Brush only selects (off)"}
+          aria-label={brushLinksFilter ? "Brush links to table filter: on" : "Brush links to table filter: off"}
+          aria-pressed={brushLinksFilter}
+          className={`shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-2xs font-mono border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent ${
+            brushLinksFilter
+              ? "border-loom-accent/40 text-loom-accent bg-loom-accent/10"
+              : "border-loom-border text-loom-muted hover:text-loom-text"
+          }`}
+          onClick={() => {
+            setBrushLinksFilter(!brushLinksFilter);
+            setToast(!brushLinksFilter ? "Brush links to table" : "Brush selects only");
+          }}
+        >
+          link
+        </button>
       )}
 
       {selectedRowIndices.length > 0 && !cohort.hasRowFilter && (
         <button
           type="button"
-          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/15"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-2xs font-mono border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
+          aria-label={`Show ${selectedRowIndices.length} selected rows in cohort`}
           onClick={() => {
             applyBrushSelection(selectedRowIndices);
             setToast(`Showing ${selectedRowIndices.length} selected`);
@@ -290,7 +300,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       {surface !== "explorer" && (cohort.active || selectedRowIndices.length > 0) && (
         <button
           type="button"
-          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-2xs font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
           onClick={() => {
             if (selectedRowIndices.length > 0 && !cohort.hasRowFilter) {
               applyBrushSelection(selectedRowIndices);
@@ -306,7 +316,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       {surface === "explorer" && cohort.hasColumnFilters && selectedFile?.path && (
         <button
           type="button"
-          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-[10px] font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent"
+          className="shrink-0 px-1.5 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded text-2xs font-mono border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
           onClick={() => {
             const path = selectedFile.path;
             const cols = columnStats.map((c) => c.name);
@@ -335,7 +345,8 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
         <button
           type="button"
           title={`Unpin color · ${lockedColorField}`}
-          className="shrink-0 min-h-7 px-2 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded-md text-2xs border border-loom-accent/35 text-loom-text hover:bg-loom-accent/10"
+          aria-label={`Unpin color field ${lockedColorField}`}
+          className="shrink-0 min-h-7 px-2 py-0.5 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded-md text-2xs border border-loom-accent/35 text-loom-text hover:bg-loom-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
           onClick={() => {
             unlockColorAndResetLocks();
             setToast("Color unpinned");
@@ -348,7 +359,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       {cohort.active && (
         <button
           type="button"
-          className="shrink-0 min-h-7 px-2 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded-md text-2xs font-medium border border-loom-border bg-loom-surface/90 text-loom-text hover:border-loom-accent hover:text-loom-accent transition-colors"
+          className="shrink-0 min-h-7 px-2 max-md:min-h-9 max-md:px-2.5 max-md:text-xs rounded-md text-2xs font-medium border border-loom-border bg-loom-surface/90 text-loom-text hover:border-loom-accent hover:text-loom-accent transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
           onClick={() => {
             const hadColor = !!lockedColorField;
             resetViewCohort();

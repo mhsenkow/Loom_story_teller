@@ -51,7 +51,7 @@ export function createDashboardSlice(set: Setter) {
         dashboardUndoSnapshot: { dashboards: JSON.parse(JSON.stringify(s.dashboards)), activeDashboardId: s.activeDashboardId },
         dashboards: s.dashboards.filter((d) => d.id !== id),
         activeDashboardId: s.activeDashboardId === id ? null : s.activeDashboardId,
-        toastMessage: "Dashboard removed",
+        toastMessage: "Removed dashboard",
         toastShowUndo: true,
       })),
     patchDashboard: (dashboardId: string, patch: Partial<Omit<DashboardItem, "id" | "slots">>) =>
@@ -107,7 +107,7 @@ export function createDashboardSlice(set: Setter) {
       set((s) => ({
         dashboardUndoSnapshot: { dashboards: JSON.parse(JSON.stringify(s.dashboards)), activeDashboardId: s.activeDashboardId },
         dashboards: s.dashboards.map((d) => d.id === dashboardId ? { ...d, slots: d.slots.filter((sl) => sl.id !== slotId) } : d),
-        toastMessage: "View removed from dashboard",
+        toastMessage: "Removed view from dashboard",
         toastShowUndo: true,
       })),
     setActiveDashboardId: (id: string | null) => set({ activeDashboardId: id }),
@@ -116,7 +116,13 @@ export function createDashboardSlice(set: Setter) {
     restoreDashboardUndo: () =>
       set((s) => {
         if (!s.dashboardUndoSnapshot) return s;
-        return { dashboards: s.dashboardUndoSnapshot.dashboards, activeDashboardId: s.dashboardUndoSnapshot.activeDashboardId, dashboardUndoSnapshot: null, toastMessage: "Restored", toastShowUndo: false };
+        return {
+          dashboards: s.dashboardUndoSnapshot.dashboards,
+          activeDashboardId: s.dashboardUndoSnapshot.activeDashboardId,
+          dashboardUndoSnapshot: null,
+          toastMessage: "Dashboard restored",
+          toastShowUndo: false,
+        };
       }),
     clearDashboardUndo: () => set({ dashboardUndoSnapshot: null, toastShowUndo: false }),
   };

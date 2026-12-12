@@ -1,8 +1,8 @@
-import { chartNumber } from "../chartNumbers";
 // =================================================================
-// Sunburst canvas renderer (extracted from ChartView — LOOM-142 / LOOM-118)
+// Sunburst canvas renderer (extracted from ChartView.tsx — LOOM-142 / LOOM-118)
 // =================================================================
 
+import { chartNumber } from "../chartNumbers";
 import { contrastingInk, fitTextEllipsis, blendToward, isLightHex } from "../chartLayout";
 import { formatDataValue } from "../chartAxes";
 import { formatTooltipNumber } from "../chartTooltip";
@@ -11,7 +11,9 @@ import { clampTopN } from "../chartFacets";
 import type { ChartRenderOpts } from "../chartRenderTypes";
 import { aggregateValues, fieldLabel, pushHit, setLegend, valueTitle } from "./plumbing";
 import { chartFont, chartTypeRamp } from "../chartType";
+import { canvasThemeBg, canvasThemeMuted, canvasThemeText } from "./chartTheme";
 
+/** Fallback wedge palette when `opts.colors` is unset (fixed sunburst accents). */
 const DEFAULT_COLORS = [
   "#6c5ce7", "#00d68f", "#ff6b6b", "#ffd93d", "#00b4d8", "#e67e5a", "#a29bfe", "#74b9ff",
 ];
@@ -111,7 +113,7 @@ export function renderFullSunburst(
     ctx.arc(cx, cy, innerR, angle + sweep, angle, true);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.lineWidth = 1.5;
     ctx.globalAlpha = 1;
     ctx.stroke();
@@ -143,7 +145,7 @@ export function renderFullSunburst(
         ctx.arc(cx, cy, midR, childAngle + childSweep, childAngle, true);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+        ctx.strokeStyle = canvasThemeBg(opts);
         ctx.lineWidth = 1;
         ctx.globalAlpha = 1;
         ctx.stroke();
@@ -153,7 +155,7 @@ export function renderFullSunburst(
           childSweep,
           midR,
           outerR,
-          blendToward(fill, 0.25, isLightHex(opts?.themeBg ?? "#000000") ? "white" : "black"),
+          blendToward(fill, 0.25, isLightHex(canvasThemeBg(opts)) ? "white" : "black"),
         );
         pushHit(opts, {
           shape: "arc",
@@ -181,12 +183,12 @@ export function renderFullSunburst(
 
   ctx.globalAlpha = 1;
   if (opts?.mini) { setLegend(opts, []); return; }
-  ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+  ctx.fillStyle = canvasThemeText(opts);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = chartFont(Math.max(chartTypeRamp(opts?.axisFontSize).titleCompact, Math.min(20, innerR * 0.36)), fontFamily, 600);
   ctx.fillText(fitTextEllipsis(ctx, formatDataValue(grandTotal), innerR * 1.65), cx, cy - chartTypeRamp(opts?.axisFontSize).titleCompact * 0.4);
-  ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+  ctx.fillStyle = canvasThemeMuted(opts);
   ctx.font = chartFont(chartTypeRamp(opts?.axisFontSize).mark, fontFamily);
   if (innerR * 2 > chartTypeRamp(opts?.axisFontSize).mark * 2.8) {
     ctx.fillText("total", cx, cy + chartTypeRamp(opts?.axisFontSize).mark * 0.85);

@@ -1,9 +1,9 @@
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Canvas 2D strip, box and area renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
+import { chartNumber } from "../chartNumbers";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { buildXModel, classifyKeys, linear, niceTicks, niceZeroScale } from "../chartAxes";
 import { type PlotRect, drawAxisFrame, drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks, drawLogOmittedPill } from "../chartLooks";
@@ -16,7 +16,7 @@ import { type YAggregateOption } from "../recommendations";
 import { drawXModelAxis, drawZeroLine, labelGutter, timeBuckets } from "./axisHelpers";
 import { applyLineDash, drawSmoothLine, encodingNorm, jitter, numRange } from "./primitives";
 import { DEFAULT_COLORS } from "./shared";
-
+import { canvasThemeBg, canvasThemeBorder, canvasThemeText } from "./chartTheme";
 export function renderFullStrip(
   ctx: CanvasRenderingContext2D,
   rows: unknown[][],
@@ -52,7 +52,7 @@ export function renderFullStrip(
   drawChartGrid(ctx, w, h, rect, opts, { x: [xs.min, xs.max], y: null });
   // Faint band separators help the eye track long rows
   ctx.save();
-  ctx.strokeStyle = opts?.themeBorder ?? "#2a2a30";
+  ctx.strokeStyle = canvasThemeBorder(opts);
   ctx.globalAlpha = 0.35;
   ctx.lineWidth = 0.5;
   for (let i = 1; i < yLabels.length; i++) {
@@ -140,7 +140,7 @@ export function groupedDistributions(rows: unknown[][], gi: number, vi: number, 
 export function renderFullBox(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, opts?: ChartRenderOpts) {
   const cols = opts?.colors ?? DEFAULT_COLORS;
   const color = cols[0]!;
-  const ink = opts?.themeText ?? "#e8e8ec";
+  const ink = canvasThemeText(opts);
   const boxes = groupedDistributions(rows, xi, yi, 20);
   if (boxes.length === 0) return;
   const rect = plotOf(w, h, pad, opts);
@@ -348,13 +348,13 @@ export function renderFullArea(
       if (observed.length) {
         if (rollW) observed = rollingMean(observed, rollW);
         if (normMode) {
-        const baseKey = opts?.normalizeBaseKey;
-        const baseIdx =
-          normMode === "index100" && baseKey
-            ? Math.max(0, model.keys.indexOf(baseKey))
-            : 0;
-        observed = normalizeSeriesValues(observed, normMode, baseIdx);
-      }
+          const baseKey = opts?.normalizeBaseKey;
+          const baseIdx =
+            normMode === "index100" && baseKey
+              ? Math.max(0, model.keys.indexOf(baseKey))
+              : 0;
+          observed = normalizeSeriesValues(observed, normMode, baseIdx);
+        }
         const next: (number | null)[] = overlayValues.map(() => null);
         idxs.forEach((origIdx, j) => {
           next[origIdx] = observed[j]!;
@@ -369,7 +369,7 @@ export function renderFullArea(
       minVal = Math.min(minVal, p.v);
       maxStack = Math.max(maxStack, p.v);
     }
-    overlayPts.push({ label: opts?.fieldNames?.[y2Idx] ?? "Compare Y", pts });
+    overlayPts.push({ label: opts?.fieldNames?.[y2Idx] ?? "Comparison series", pts });
   }
   if (opts?.comparePrevious && model.keys.length >= 4 && series.length === 1) {
     const mid = Math.floor(model.keys.length / 2);
@@ -457,7 +457,7 @@ export function renderFullArea(
       }
       // Crisp top edge so each layer reads as a line, not just a blob
       ctx.globalAlpha = dimmed ? 0.18 : (opts?.opacity ?? 1);
-      ctx.strokeStyle = single || !shouldStack || isLogArea ? color : (opts?.themeBg ?? "#111114");
+      ctx.strokeStyle = single || !shouldStack || isLogArea ? color : (canvasThemeBg(opts));
       ctx.lineWidth = dimmed ? 1 : (opts?.lineWidth ?? (single || isLogArea ? 2 : 0.75));
       applyLineDash(ctx, opts?.lineStrokeStyle);
       ctx.beginPath();
@@ -525,7 +525,7 @@ export function renderFullArea(
     });
   });
   const legend = [
-    ...series.map((label, si) => ({ label: label || "series", color: cols[(opts?.seriesIndices?.get(label) ?? si) % cols.length]! })),
+    ...series.map((label, si) => ({ label: label || "Series", color: cols[(opts?.seriesIndices?.get(label) ?? si) % cols.length]! })),
     ...overlayPts.map((ov, oi) => ({ label: ov.label, color: cols[(series.length + oi) % cols.length]! })),
   ];
   if (legend.length > 1) setLegend(opts, legend);

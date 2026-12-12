@@ -19,7 +19,10 @@ describe.each(["chord", "mosaic"] as const)("%s aggregate values", kind => {
     const ctx = recordChartPaint().ctx;
     const opts = drawAuditChart(kind, ctx, 800, 500, [["A", "B", 2], ["A", "B", 8], ["A", "B", null]], { yAggregate });
     expect(opts.hits?.length).toBeGreaterThan(0);
-    for (const hit of opts.hits!) expect(hit.summary?.row[kind === "chord" ? 1 : 2]).toBe(expected);
+    for (const hit of opts.hits!) {
+      const cell = hit.summary?.row[kind === "chord" ? 1 : 2];
+      expect(Number(cell)).toBe(expected);
+    }
   });
 });
 

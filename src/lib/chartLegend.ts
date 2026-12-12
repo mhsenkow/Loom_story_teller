@@ -1,8 +1,8 @@
 // =================================================================
-// Floating chart legend (Canvas overlay + 2D charts)
+// Loom — Floating chart legend (Canvas overlay + 2D charts)
 // =================================================================
 
-import { fitTextEllipsis } from "./chartLayout";
+import { fitTextEllipsis } from "./chartText";
 import type { ChartChromeLayout } from "./chartChromeLink";
 import { chartFont, chartTypeRamp } from "./chartType";
 import { drawMarkerPath } from "./chartMarks";
@@ -10,6 +10,7 @@ import { categoryIndex } from "./chartInk";
 
 export type ChartLegendEntry = { label: string; color: string; shape?: string; glyph?: string };
 
+/** Rounded-rect path (caller sets fill/stroke). */
 export function roundedBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.moveTo(x + r, y);
   ctx.lineTo(x + w - r, y);
@@ -23,6 +24,7 @@ export function roundedBox(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.closePath();
 }
 
+/** One swatch per distinct category when color encodes more than one value. */
 export function buildCategoricalLegendEntries(
   rows: unknown[][],
   cIdx: number,
@@ -36,6 +38,7 @@ export function buildCategoricalLegendEntries(
 
 export type ChartLegendSwatch = { label: string; x: number; y: number; w: number; h: number };
 
+/** Legend row label at canvas coordinates, if any swatch contains the point. */
 export function pickLegendSwatch(x: number, y: number, swatches: ChartLegendSwatch[] | undefined): string | null {
   if (!swatches?.length) return null;
   for (const s of swatches) {
@@ -115,12 +118,12 @@ export function drawLegend(
       try {
         const img = ctx.getImageData(Math.max(0, cx * dpr), Math.max(0, cy * dpr), Math.max(1, legendW * dpr), Math.max(1, legendH * dpr));
         const d = img.data;
-        const bg = themeBg.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-        const [br, bgc, bb] = bg ? [parseInt(bg[1]!, 16), parseInt(bg[2]!, 16), parseInt(bg[3]!, 16)] : [0, 0, 0];
+        const hex = themeBg.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        const [br, bgG, bb] = hex ? [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)] : [0, 0, 0];
         let ink = 0;
         for (let i = 0; i < d.length; i += 8) {
           if (d[i + 3]! < 16) continue;
-          if (Math.abs(d[i]! - br) + Math.abs(d[i + 1]! - bgc) + Math.abs(d[i + 2]! - bb) > 60) ink++;
+          if (Math.abs(d[i]! - br) + Math.abs(d[i + 1]! - bgG) + Math.abs(d[i + 2]! - bb) > 60) ink++;
         }
         if (ink < best - 2) {
           best = ink;

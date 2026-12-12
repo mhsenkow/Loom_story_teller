@@ -1,31 +1,28 @@
 # Data feed overhaul, USAFacts, Collections & Metrics — plan
 
-Status (2026-11-19): three more USAFacts feeds — `usafacts_budget`, `usafacts_budget_lines` (Treasury) and `usafacts_household` (FRED) — plus BEA price levels in `usafacts_states`, and forecasts / anomalies in the first look. See `docs/USAFACTS.md`.
+| | |
+|--|--|
+| **Doc status** | **Active plan** (not fully shipped). Keep; do not archive. |
+| **Shipped** | Phases **0–2**; six USAFacts feeds; intent Collections; Data Library **combinations**; `joinKeys.ts` + `metrics.ts` engine; Discover `metric://` stories. |
+| **Still plan** | Query **Collection** scope + Metrics **builder** UI; Phase 3 join-link Collections model (superseded in product by combinations — see below); Phase 5 starter *collections* as coded packs (metric *stories* already exist). |
+| **Related** | [`src/lib/sourceRegistry.ts`](../src/lib/sourceRegistry.ts) (64 poll kinds + metadata) · [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md) (SQL / combinations by platform) · [USAFACTS.md](./USAFACTS.md) · [DATA_LIBRARY.md](./DATA_LIBRARY.md) (shipped library + combinations) · [MONITORING.md](./MONITORING.md) (feed **monitors** — different from cross-dataset Metrics here; both use `/api/source/*`) · AGENTS.md feed-health (`/api/health`, resting kinds) |
 
-Status (2026-11-18): USAFacts hardening landed on top of Phase 1 — a third feed (`usafacts_state_jobs`, BLS LAUS by state and month), new columns on the other two, the 2025 ACS vintage (the B15003 renumbering is handled), retries, a per-feed memo and a KV last-good copy. See `docs/USAFACTS.md`.
+**USAFacts chronology** (detail in [USAFACTS.md](./USAFACTS.md)): 2026-10-16 Phase 1 (`usafacts_states`, `usafacts_nation`) → 2026-11-18 `usafacts_state_jobs` + ACS/memo/KV hardening → 2026-11-19 `usafacts_budget`, `usafacts_budget_lines`, `usafacts_household` + BEA price levels on states.
 
-Status (2026-11-16): **Phases 0, 1 and 2 are fully in `main`.** `9a337d6` landed the catalog, USAFacts feeds and preferences; `a76854c` landed Phase 2's Discover ranking together with the owner's Discover rewrite. Nothing from this plan is left uncommitted. Production `/api/health` reports both USAFacts feeds `ok` (624 state-years, 442 months on 2026-11-16). A lighter Collections shipped in `65ed275` (`collections.ts` / `DataCollections.tsx`: datasets and charts grouped under an intent, with expiry). Phase 3's join keys and match rates, and Phases 4–5, haven't started. Update the checkboxes as work lands.
+## Handoff
 
-## Handoff (for the next agent / Cursor)
+**Shipped (Phases 0–2 + follow-ons):**
+- Source catalog: `sourceRef.ts`, `sourceCatalog.ts`, `curatedPacks.ts`; registry `topics` / `geo` / `grain` / `joinKeys`.
+- Six USAFacts kinds in the registry (Worker, web, Rust, recs, discover hooks, tests) — not only the original two.
+- Preferences + feed browser: `sourcePreferences.ts`, `feedBrowser.ts`, ♥ / 👎 / Hide / 🔖, Settings → Your sources, Discover affinity ranking.
+- Intent Collections: `collections.ts` / `DataCollections.tsx` (datasets + charts under an intent, with expiry) — not the Phase 3 join-link model below.
+- Combinations + join/metrics libs: [DATA_LIBRARY.md](./DATA_LIBRARY.md); `joinKeys.ts`, `metrics.ts` (+ Discover `discoverMetricStories`).
 
-**Already in `main`:**
-- Source catalog: `sourceRef.ts`, `sourceCatalog.ts`, `curatedPacks.ts`, plus registry `topics / geo / grain / joinKeys`.
-- USAFacts feeds `usafacts_states` and `usafacts_nation`, covering Worker, web, Rust, recs, hooks and tests.
-- Source preferences (`sourcePreferences.ts`) and the sidebar feed browser (`feedBrowser.ts`, `sidebar/FeedBrowser.tsx`).
-- ♥ / 🔖 / ⋯ controls (`SourcePrefControls.tsx`), Settings → Your sources, command-palette affinity, and persistence + workspace backup.
+**Still open from this plan:**
+- Query-view Collection scope + Metrics builder (Phase 4 UI). Engine helpers already exist.
+- Optional: restore Census fallback via `CENSUS_API_KEY`; do not add rights-tagged FRED series.
 
-**Landed later in `a76854c`** (kept out of `9a337d6` because they built on the owner's then-uncommitted Discover rewrite):
-- Discover ranking by affinity: `Onboarding.tsx` (`sourceAffinity` memo, hidden filter, "N hidden · Show" chip), `discoverStories.ts` (`applyDiversityFilters(…, affinity)`, loved-first probe order), `discoverPresentation.ts` (`rankDiscoverStories(stories, scoreOf)`), `DiscoverStoryCard.tsx` (♥ eyebrow + `SourcePrefMenu`), plus their tests and CSS.
-- `units` on the USAFacts registry entries, the "What's new" items ("Every US state, year by year", "Love, save, or hide a source"), and the full DOCS / README wording.
-
-**Next up:**
-- Phase 3 (Collections + `joinKeys.ts`) → Phase 4 (Metrics in Query) → Phase 5 (starter collections). See below.
-- Q1 (no DuckDB-WASM this pass) and Q2 (♥ / 👎 / Hide / 🔖) are decided.
-
-**Watch-outs:**
-- The USAFacts gateway is a beta with no SLA.
-- `usafacts_states` has no live fallback unless a `CENSUS_API_KEY` Worker secret is added.
-- Don't add rights-tagged FRED series; the gateway refuses them.
+**Watch-outs:** USAFacts gateway is beta / no SLA; `usafacts_states` has no keyless live fallback.
 
 ---
 
@@ -33,49 +30,42 @@ Status (2026-11-16): **Phases 0, 1 and 2 are fully in `main`.** `9a337d6` landed
 
 Not too much to bite off, as long as it ships as **five phases that each stand on their own** and in the order below. Each phase makes the next one cheaper:
 
-| # | Phase | Ships to users | Size |
-|---|-------|----------------|------|
-| 0 | Source catalog foundation (metadata + one `SourceRef` id) | Nothing visible; unblocks everything | S |
-| 1 | **USAFacts** feeds (US states panel + US at a glance) | Two new feeds, keyless, cached | M |
-| 2 | **Feed browsing + Love / Like / Less / Hide / Save** | Searchable, filterable feed; "For you" ranking | M |
-| 3 | **Collections** + join keys | Group datasets that share a key; see how well they match | M–L |
-| 4 | **Metrics** in Query | Cross-dataset measures (e.g. disasters per 1M residents), chartable + shareable | L |
-| 5 | Starter collections in Discover + polish | Metric stories show up in "What's interesting" on phones | S–M |
+| # | Phase | Ships to users | Size | Now |
+|---|-------|----------------|------|-----|
+| 0 | Source catalog foundation (metadata + one `SourceRef` id) | Nothing visible; unblocks everything | S | ✅ |
+| 1 | **USAFacts** feeds (grew beyond two; see [USAFACTS.md](./USAFACTS.md)) | Keyless, cached US denominator feeds | M | ✅ (6 kinds) |
+| 2 | **Feed browsing + Love / Less / Hide / Save** | Searchable feed; "For you" ranking | M | ✅ |
+| 3 | **Collections** + join keys | Group datasets that share a key; match rates | M–L | Partial — intent Collections + Library combinations ([DATA_LIBRARY.md](./DATA_LIBRARY.md)); not the join-link model below |
+| 4 | **Metrics** in Query | Cross-dataset measures, chartable + shareable | L | Partial — engine + Discover `metric://`; Query builder UI open |
+| 5 | Starter collections in Discover + polish | Metric stories on phones | S–M | Partial — metric stories in; starter Collection packs optional |
 
-Phases 1 and 2 are independent and can run in parallel. 3 → 4 → 5 are sequential.
+Phases 1 and 2 were independent. 3 → 4 → 5 were sequential; product took the Library-combinations path for joins.
 
-The key insight tying it together: **USAFacts gives Loom a US "denominator layer"** (population, income, poverty, unemployment by state and year). That makes Collections and Metrics immediately useful. FEMA disasters per capita, for example, is a story Loom can't tell today.
+The key insight tying it together: **USAFacts gives Loom a US "denominator layer"** (population, income, poverty, unemployment by state and year). That makes Collections and Metrics useful — Discover already surfaces stories like FEMA declarations per capita via `metrics.ts`.
 
 ---
 
-## 1. Where things stand (findings)
+## 1. Where things stood (findings at plan time, 2026-10)
 
-### Feeds today
+> Historical snapshot before Phases 0–2. For current feed count and platform limits, use [`sourceRegistry.ts`](../src/lib/sourceRegistry.ts) and [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md). Prefer symbol names over line numbers (they drift).
+
+### Feeds then
 - **Three unrelated kinds of "source", each with its own id:**
-  - Poll feeds (`SourceKind`, path `stream://<kind>`, 34 in `sourceRegistry.ts`, plus `wiki`).
+  - Poll feeds (`SourceKind`, path `stream://<kind>` — **64** kinds today in `sourceRegistry.ts`, plus `wiki`).
   - Catalog hits: Data.gov/UK `ds.id`, Socrata `domain/id`, TidyTuesday week, curated `pack.id`. None of these persist as entities. Once loaded they become plain files.
   - User files (`FileEntry.path`: absolute, `web://file/…`, `mock://…`).
-- **The Sidebar "Data & sources" panel has no search, sort or filter for live feeds.**
-  - Groups render in a fixed order, and cards within a group follow registry array order (`sidebar/DataRegionView.tsx:560-576`).
-  - Only the CKAN, Socrata and TidyTuesday sections have their own search boxes.
-- **Discover ("What's interesting", `Onboarding.tsx`) is the only ranked surface.**
-  - It has search, filters (setting / category / source / chart kind) and five sort modes.
-  - Ranking steps:
-    - Base score: `discoverHookFor` (`discoverHooks.ts:1393`, roughly 60–99), then a seasonal boost.
-    - Variant scores: `altStoryScore`.
-    - Scan-time caps: `applyDiversityFilters` (20% per source, 35% per category).
-    - Display interleave: `rankDiscoverStories` (`discoverPresentation.ts:162`).
-- **No per-source preference exists anywhere.**
-  - What does exist: Recent files (20, `loom-recent-files`), and `vizPreferences.ts`, a like/dislike event log on *chart features*. It has a 45-day half-life, Laplace log-odds and a ±25 clamped boost, and is driven by VizSwipeDeck. That model is a ready-made template for source affinity.
+- **The Sidebar "Data & sources" panel had no search, sort or filter for live feeds** (fixed order from the registry). CKAN / Socrata / TidyTuesday had their own search. *(Phase 2 shipped FeedBrowser + preferences.)*
+- **Discover (`Onboarding.tsx`) was the only ranked surface** — search, filters, sort; scoring via `discoverHookFor` / `altStoryScore` / `applyDiversityFilters` / `rankDiscoverStories`. *(Affinity ranking shipped in Phase 2.)*
+- **No per-source preference** yet. Template: `vizPreferences.ts` (chart-feature likes). *(Shipped as `sourcePreferences.ts`.)*
 
-### Data / query today
+### Data / query then
 - **Dataset identity is the path string.** The store holds **one** active dataset (`selectedFile`, `columnStats`, `sampleRows`).
 - **Desktop:**
   - One in-memory DuckDB. Each query sets `loom_active` as a temp view.
   - Source and stream tables live in the same database.
   - User SQL can't reference other files, because `read_*` is blocked by `sql_policy.rs`.
-- **Web / iOS: no SQL engine at all.** `queryFile` throws `WEB_FILE_SQL_ERROR`. Dive, the cube and the chart transforms are all in-memory JS.
-- **No join support anywhere.** The closest thing is `geoAtlas.joinKeyCandidates`, which normalizes state names, abbreviations, FIPS and ISO2/3, but only to match atlas features.
+- **Web / iOS: no SQL engine at all.** `queryFile` throws `WEB_FILE_SQL_ERROR`. Dive, the cube and the chart transforms are all in-memory JS. *(Still true — see [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md).)*
+- **No join support anywhere** at plan time. Closest: `geoAtlas.joinKeyCandidates` for atlas features. *(Combinations + `joinKeys.ts` / `metrics.ts` shipped later.)*
 - **Reusable building blocks:**
   - `diveExpr.ts`: a DuckDB-compatible expression parser and evaluator. Row-level, and it runs identically in JS and SQL.
   - `dive.ts` aggregates (count, distinct, sum, avg, min, max, percentiles) and `diveToSql`, which is the "JS engine + SQL emitter" pattern.
@@ -243,7 +233,10 @@ Tests:
 **Done when:** loving a feed visibly lifts it in Discover, the sidebar and the palette; hiding removes it everywhere but stays reversible; preferences survive a reload and a backup/restore.
 
 ### Phase 3 — Collections + join keys (M–L) · web + desktop (+ iOS read-only)
-**Model** (`src/lib/collections.ts`, store `collectionSlice.ts`):
+
+**Status vs product (2026-12):** Intent Collections (`collections.ts`) and Data Library **combinations** ([DATA_LIBRARY.md](./DATA_LIBRARY.md)) shipped instead of this join-link Collection model. Canonical helpers live in `joinKeys.ts` (used by combinations + metrics). Treat the model below as design history / optional unification — do not re-implement blindly.
+
+**Original model** (`collections.ts` as join-aware + `collectionSlice.ts`):
 ```ts
 interface Collection {
   id: string; name: string; description?: string; createdAt: number; updatedAt: number;
@@ -263,6 +256,9 @@ interface Collection {
 **Done when:** a user can build "US states" from USAFacts states + FEMA, see the auto-detected state + year links with match rates, and reopen it after a reload.
 
 ### Phase 4 — Metrics in Query (L) · web + desktop
+
+**Status vs product (2026-12):** `metrics.ts` (`runMetric`, `metricToSql`, Discover helpers) and `metric://` Discover stories are **in**. Query-view **Collection scope + Metrics builder UI** and desktop `query_collection` IPC are **not**. Platform SQL limits: [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md). Do not confuse with feed **monitors** in [MONITORING.md](./MONITORING.md).
+
 **Model** (`src/lib/metrics.ts`):
 ```ts
 interface MetricDef {
@@ -298,24 +294,25 @@ Tests:
 **Done when:** "FEMA declarations per 1M residents by state, 2015–latest" can be built in under a minute on web, renders as a choropleth, shares as a link, and the desktop SQL gives identical numbers.
 
 ### Phase 5 — Starter collections in Discover + polish (S–M)
-- Three curated **starter collections** ship in code, each with 2–3 metrics:
+
+**Status vs product (2026-12):** Cross-feed Discover metric stories (`discoverMetricStories` in `discoverStories.ts`, helpers in `metrics.ts`) cover most of the metric list below. Curated **starter Collection** packs + Query polish remain optional.
+
+- Three curated **starter collections** (as coded packs), each with 2–3 metrics:
   - **US states:** USAFacts states + FEMA. Metrics: declarations per 1M residents; income vs. disasters.
   - **Countries:** World Bank + World countries + COVID. Metrics: COVID deaths per million vs. life expectancy; CO₂ per $ of GDP.
   - **Long view:** Global temperature + USAFacts nation + World Bank world aggregate. Metric: warming vs. US unemployment by year (deliberately "fun", with a correlation ≠ causation note).
-- Discover hooks for metric stories (`kind: "metric"`), so the phone loop (find → viz → share) surfaces cross-dataset stories without anyone building a collection.
+- Discover hooks for metric stories (`metric://…`), so the phone loop (find → viz → share) surfaces cross-dataset stories without anyone building a collection.
 - Preference signals apply to metric stories through their member refs.
-- Docs: `DOCS.md` sections (Source catalog, Preferences, Collections, Metrics), README, `CAPABILITY_MATRIX.md` (web: builder only; desktop: + SQL), `PERFORMANCE_BUDGETS.md` (join cost: target < 150 ms for 50k × 3k rows on a mid phone).
+- Docs: `DOCS.md` sections (Source catalog, Preferences, Collections, Metrics), README, [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md) (web: builder only; desktop: + SQL), `PERFORMANCE_BUDGETS.md` (join cost: target < 150 ms for 50k × 3k rows on a mid phone).
 
 ---
 
-## 4. Open decisions (need your call)
+## 4. Open decisions
 
-- **Q1. Web SQL engine.** Should free-form multi-table SQL work on web/iOS too? It would mean adding **DuckDB-WASM**, which would also fix today's "Query is desktop-only" gap.
-  - Costs: about 7–10 MB lazy-loaded wasm, `wasm-unsafe-eval` in CSP, and iOS memory pressure.
-  - Recommendation: **not in this pass.** Ship the metric builder (works everywhere), then spike DuckDB-WASM as its own project behind a Query-view lazy load.
-- **Q2. Reaction vocabulary.** Love / Like / Less / Hide + Save, or simpler ♥ + Hide + Save? The plan supports either. Recommendation: **♥ Love, 👎 Less, Hide, 🔖 Save** visible (Like stays implicit from usage). Fewer taps on phones.
-- **Q3. Sidebar group.** Put USAFacts in a new **"United States"** group, or in "Countries & history"? Recommendation: a new `us` group, since FEMA, NWS, debt and NYC 311 would move there too and it's a natural Collections cluster.
-- **Q4. Gateway etiquette.** USAFacts asks for client identity but publishes no limits. With a 24h Worker cache the load is ~2–4 upstream calls per day. Do you want to contact USAFacts before launch to say hello or ask about attribution? It's optional, but nice for a beta dependency.
+- **Q1. Web SQL engine.** **Decided: not in this pass** (no DuckDB-WASM). Metric builder / combinations stay pure TS everywhere; free-form multi-table SQL remains desktop-only per [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md). A later WASM spike would be its own project.
+- **Q2. Reaction vocabulary.** **Decided / shipped:** ♥ Love, 👎 Less, Hide, 🔖 Save (Like stays implicit from usage).
+- **Q3. Sidebar group.** **Decided / shipped:** `"us"` **United States** group in `sourceRegistry` (NWS, debt, FEMA, USAFacts, …).
+- **Q4. Gateway etiquette.** USAFacts asks for client identity but publishes no limits. With a 24h Worker cache the load is a few upstream calls per day. Contacting USAFacts about attribution remains optional.
 
 ## 5. Risks
 

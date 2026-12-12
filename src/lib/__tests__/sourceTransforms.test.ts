@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WB_WIDE_INDICATORS,
@@ -407,6 +409,12 @@ describe("Worker columnar transforms (new feeds) → browser rows", () => {
 describe("Worker transform boundary cases (LOOM-498)", () => {
   const registryColumns = (kind: string) => SOURCE_DEFS.find((d) => d.kind === kind)!.columns;
 
+  it("parseColumnar: empty {columns, rows} → zero rows without throw", () => {
+    const cols = registryColumns("gdacs");
+    expect(parseSourceRows("gdacs", { columns: cols, rows: [] })).toEqual([]);
+    expect(parseSourceRows("firms", { columns: registryColumns("firms"), rows: [] })).toEqual([]);
+  });
+
   // ---- FIRMS VIIRS CSV ----
   it("firms: header-only CSV → zero rows", () => {
     const out = firmsViirsCsv("latitude,longitude,bright_ti4,bright_ti5,frp,confidence,satellite,acq_date,acq_time,daynight\n");
@@ -542,5 +550,69 @@ describe("Worker transform boundary cases (LOOM-498)", () => {
     }));
     const out = starlinkGp(items);
     expect(out.rows).toHaveLength(2500);
+  });
+});
+
+describe("golden upstream fixtures (FIRMS / NWIS / Starlink / Lobsters)", () => {
+  const ROOT = resolve(__dirname, "../../..");
+  const read = (n: string) => readFileSync(resolve(ROOT, "src-tauri/tests/fixtures/sources", n), "utf8");
+  const cols = (kind: string) => SOURCE_DEFS.find((d) => d.kind === kind)!.columns;
+
+  it("firms: VIIRS CSV golden → registry columns and stable ids", () => {
+    const out = firmsViirsCsv(read("firms_viirs.csv"));
+    expect(out.columns).toEqual(cols("firms"));
+    expect(out.rows).toEqual([
+      ["34.0522_-118.2437_2026-10-01_1430", 34.0522, -118.2437, 330.1, 290.5, 12.4, "nominal", "N20", "2026-10-01T14:30:00Z", "D"],
+      ["40.7128_-74.0060_2026-10-01_0215", 40.7128, -74.006, 310, 280, 3.2, "low", "N20", "2026-10-01T02:15:00Z", "N"],
+    ]);
+    expect(parseSourceRows("firms", out)).toHaveLength(2);
+  });
+
+  it("nwis: IV JSON golden joins discharge + stage; sentinel → null", () => {
+    const out = nwisIvWide(JSON.parse(read("nwis_iv.json")));
+    expect(out.columns).toEqual(cols("nwis"));
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows.map((r) => [r[0], r[5], r[6]])).toEqual([
+      ["01646500", null, 3.19],
+      ["01646500", 8500, 3.21],
+    ]);
+    expect(parseSourceRows("nwis", out)).toHaveLength(2);
+  });
+
+  it("starlink: GP golden — debris filter parity (drops DEB, keeps orbital fields)", () => {
+    const out = starlinkGp(JSON.parse(read("starlink_gp.json")));
+    expect(out.columns).toEqual(cols("starlink"));
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.slice(0, 7)).toEqual([
+      55000, "STARLINK-1001", "2022-001A", "2026-10-01T12:00:00.000Z", 53.05, 0.0001, 15.06,
+    ]);
+    expect(parseSourceRows("starlink", out)).toHaveLength(1);
+  });
+
+  it("lobsters: hottest JSON golden → registry column order", () => {
+    const rows = parseSourceRows("lobsters", JSON.parse(read("lobsters.json")));
+    expect(rows).toEqual([
+      ["abc123", "Building local-first charts", "alice", 42, 7, "https://example.com/charts", "visualization,rust", "2026-10-01T15:00:00.000Z"],
+      ["def456", "Another story", "bob", 10, 1, "https://example.com/b", "databases", "2026-10-01T14:00:00.000Z"],
+    ]);
+  });
+
+  it("lobsters: tags join as one VARCHAR string (safe for chart encodings)", () => {
+    const body = [
+      {
+        short_id: "x",
+        title: "Comma tags",
+        submitter_user: "dev",
+        score: 5,
+        comment_count: 0,
+        url: "https://example.com/x",
+        tags: ["visualization", "rust,lobsters", "hn"],
+        created_at: "2026-10-01T12:00:00.000Z",
+      },
+    ];
+    const rows = parseSourceRows("lobsters", body);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]![6]).toBe("visualization,rust,lobsters,hn");
+    expect(typeof rows[0]![6]).toBe("string");
   });
 });

@@ -428,7 +428,7 @@ export function londonDay(daysAgo: number, now = Date.now()): string {
   return zonedCalendarDay(daysAgo, "Europe/London", now);
 }
 
-/** Prefer day-2 before ~14:00 UTC when yesterday’s top pageviews are not published yet. */
+/** Prefer day-2 before ~14:00 UTC when yesterday's top pageviews are not published yet. */
 export function pageviewsPrimaryDaysAgo(now = Date.now()): number[] {
   const hour = new Date(now).getUTCHours();
   const primary = hour < 14 ? 2 : 1;

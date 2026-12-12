@@ -26,11 +26,14 @@ export const COMPARE_KIND_PRIORITY = new Set<ChartKind>([
   "pareto",
   "corrMatrix",
   "scatter",
+  "bullet",
+  "rangeBar",
+  "dotPlot",
 ]);
 
 /**
  * Deterministic category + two measures for pyramid / slope / dumbbell fills.
- * Avoids Math.random so What’s interesting stays stable across reopen.
+ * Avoids Math.random so discover “What’s interesting” stays stable across reopen.
  */
 export function pickBestCompareEncoding(
   columns: ColumnInfo[],
@@ -554,6 +557,7 @@ export function recommendSourceStory(
     return finish("US Weather Alert Analytics", [
         mk("bar", "Alerts by event type", "What kinds of alerts are most common?", 95, "event", null, null, "count", null, { topN: 15 }),
         mk("bar", "Severity × urgency", "Stacked severity, split by urgency", 93, "severity", null, "urgency", "count", null, { barStackMode: "stacked" }),
+        mk("gantt", "Alert windows", "Each alert from effective to expires", 92, "event", "effective", "severity", null, "expires", { topN: 20 }),
         mk("bar", "Event mix (100%)", "Share of urgency within each event", 91, "event", null, "urgency", "count", null, { topN: 12, barStackMode: "percent" }),
         mk("bar", "Alerts by severity", "Distribution of severity levels", 90, "severity", null, null, "count"),
         mk("bucketField", "Severity paddocks", "Alert dots bucketed by severity", 88, "severity", null, "urgency"),
@@ -701,6 +705,7 @@ export function recommendSourceStory(
   if (kind === "opensky") {
     return finish("Aircraft over the US", [
         mk("geoPoints", "Sky map", "Projected positions on coastlines", 96, "longitude", "latitude", "origin_country", null, "baro_altitude"),
+        mk("vectorMap", "Aircraft headings", "Each plane as a short arrow — length by speed", 95, "longitude", "latitude", "true_track", null, "velocity"),
         mk("geoPoints", "Sky · last hour", "Craft with a last_contact in the past hour", 95, "longitude", "latitude", "origin_country", null, "baro_altitude", {
           timeWindowField: "ts",
           timeWindow: "1h",
@@ -756,8 +761,10 @@ export function recommendSourceStory(
           timeWindow: "7d",
         }),
         mk("geoHex", "Complaint density", "Hexbins of 311 heat", 96, "longitude", "latitude", "borough"),
+        mk("alluvial", "Complaints by borough", "Borough → complaint type", 93, "borough", null, "complaint_type", "count"),
         mk("bar", "Top complaint types", "What are New Yorkers reporting?", 92, "complaint_type", null, null, "count", null, { topN: 15 }),
         mk("bar", "Borough × type", "Stacked complaint mix by borough", 90, "borough", null, "complaint_type", "count", null, { topN: 8, barStackMode: "stacked" }),
+        mk("alluvial", "Which agency gets what", "Borough → agency", 89, "borough", null, "agency", "count"),
         mk("bar", "Borough mix (100%)", "Share of types within each borough", 88, "borough", null, "complaint_type", "count", null, { topN: 8, barStackMode: "percent" }),
         mk("bucketField", "Borough paddocks", "Tickets as dots in borough fields", 86, "borough", null, "complaint_type"),
         mk("bar", "By agency", "Who responds?", 80, "agency", null, null, "count", null, { topN: 12 }),
@@ -818,6 +825,7 @@ export function recommendSourceStory(
     return finish("Citi Bike right now", [
         mk("geoPoints", "Bikes on the map", "Every dock, sized by bikes available", 98, "longitude", "latitude", null, null, "bikes_available"),
         mk("histogram", "How full are docks?", "Share of each dock filled with bikes", 94, "pct_full", null, null),
+        mk("bullet", "Bikes vs capacity", "Available bikes against dock capacity", 91, "name", "bikes_available", null, "max", "capacity", { topN: 15 }),
         mk("scatter", "Capacity vs bikes", "Big docks running empty or full", 90, "capacity", "bikes_available", null),
         mk("geoHex", "Dock density", "Where Citi Bike stations cluster", 86, "longitude", "latitude", null),
         mk("bar", "Most bikes now", "Docks with the most bikes available", 82, "name", "bikes_available", null, "max", null, { topN: 15 }),
@@ -873,6 +881,8 @@ export function recommendSourceStory(
         mk("geoBubbles", "Active disasters", "Sized by expected impact, colored by type", 98, "longitude", "latitude", "event_type", null, "alert_score"),
         mk("bar", "By disaster type", "What is happening most right now?", 94, "event_type", null, "alert_level", "count"),
         mk("bar", "By alert level", "Green / orange / red", 90, "alert_level", null, null, "count"),
+        mk("gantt", "Event timelines", "Each alert from start to projected end", 86, "title", "start_ts", "event_type", null, "end_ts"),
+        mk("rangeBar", "Severity vs score", "Reported severity to alert score by type", 82, "event_type", "severity", "alert_level", "mean", "alert_score"),
         mk("bar", "Countries affected", "Where alerts are concentrated", 84, "country", null, null, "count", null, { topN: 15 }),
       ]);
   }
@@ -887,6 +897,7 @@ export function recommendSourceStory(
         mk("line", "Wind over time", "Wind speed by station", 90, "ts", "wind_speed_ms", "station", "max"),
         mk("scatter", "Air vs water temperature", "How the sea and air diverge", 86, "air_temp_c", "water_temp_c", "station"),
         mk("geoBubbles", "Pressure lows", "Stations sized by barometric pressure", 84, "longitude", "latitude", null, null, "pressure_hpa"),
+        mk("windRose", "Wind rose at sea", "Direction bins sized by wind speed", 93, "wind_dir", "wind_speed_ms", null, "mean"),
         mk("histogram", "Wind direction", "Where the wind is coming from", 78, "wind_dir", null, null),
       ]);
   }
@@ -894,6 +905,7 @@ export function recommendSourceStory(
   if (kind === "mbta") {
     return finish("Boston transit, live", [
         mk("geoPoints", "Every vehicle now", "Buses, subway, light rail, and commuter rail", 98, "longitude", "latitude", "route_type"),
+        mk("vectorMap", "Transit headings", "Vehicles as arrows — length by speed", 94, "longitude", "latitude", "bearing", null, "speed_mph"),
         mk("bar", "Busiest routes", "Vehicles running per route", 92, "route", null, "route_type", "count", null, { topN: 15 }),
         mk("bar", "By mode", "How the fleet splits right now", 88, "route_type", null, null, "count"),
         mk("histogram", "Speeds", "How fast vehicles are moving (mph)", 82, "speed_mph", null, null),
@@ -1032,6 +1044,7 @@ export function recommendSourceStory(
         mk("bar", "Longest delays", "Max delay by airport", 97, "airport", "max_delay_min", "status_type", "max", null, { topN: 20 }),
         mk("bar", "Problem types", "Ground stops, delays, closures", 92, "status_type", null, null, "count"),
         mk("bar", "Airports affected", "Status entries per airport", 86, "airport", null, "status_type", "count", null, { topN: 20, barStackMode: "stacked" }),
+        mk("rangeBar", "Min–max delay", "Reported delay window per airport", 89, "airport", "min_delay_min", "status_type", "max", "max_delay_min", { topN: 20 }),
         mk("scatter", "Average vs maximum delay", "Per-airport delay range colored by trend", 90, "avg_delay_min", "max_delay_min", "trend"),
         mk("bar", "Delay reasons", "What is causing the slowdowns", 84, "reason", null, "trend", "count", null, { topN: 15, barStackMode: "stacked" }),
       ]);
@@ -1040,6 +1053,7 @@ export function recommendSourceStory(
   if (kind === "lobbying") {
     return finish("Federal lobbying filings", [
         mk("bar", "Biggest clients", "Reported income or expenses", 96, "client", "amount_usd", null, "sum", null, { topN: 15 }),
+        mk("alluvial", "Who lobbies for whom", "Registrant → client, sized by reported dollars", 94, "registrant", "amount_usd", "client", "sum"),
         mk("bar", "Busiest firms", "Filings per registrant", 93, "registrant", null, null, "count", null, { topN: 15 }),
         mk("choropleth", "Clients by state", "Where lobbying clients are based", 90, "client_state", null, null, "count"),
         mk("bar", "Issues touched", "How many issue areas per filing", 84, "n_issues", null, null, "count"),
@@ -1141,6 +1155,7 @@ export function recommendSourceStory(
     return finish("Federal agency spending", [
         mk("bar", "Biggest budgets", "Budget authority this fiscal year", 97, "abbreviation", "budget_authority", null, "max", null, { topN: 15 }),
         mk("treemap", "Share of the budget", "Agencies by % of total authority", 94, "agency", "pct_of_total", null, "sum"),
+        mk("bullet", "Obligated vs authority", "What was committed against the authorized budget", 93, "abbreviation", "obligated", null, "max", "budget_authority", { topN: 15 }),
         mk("dumbbell", "Authorized → spent", "Budget authority vs outlays", 92, "abbreviation", "budget_authority", null, "max", "outlays", { topN: 15 }),
         mk("scatter", "Obligated vs outlays", "Committed vs paid", 86, "obligated", "outlays", null),
       ]);

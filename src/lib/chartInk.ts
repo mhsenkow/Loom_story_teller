@@ -8,7 +8,7 @@
 // lists, size keys and the "nothing to draw" message.
 // =================================================================
 
-import { getThemeUiColors } from "./chartPalettes";
+import { getThemeUiColors, THEME_UI } from "./chartPalettes";
 import { ensureContrast } from "./wcagColor";
 import { fitTextEllipsis } from "./chartLayout";
 import { formatAxisValue, formatDataValue, niceTicks } from "./chartAxes";
@@ -88,7 +88,7 @@ export function relativeLuminance(c: string): number {
 
 /** Label ink for text on a fill — WCAG AA where possible (LOOM-072). */
 export function inkOn(fill: string): string {
-  const base = relativeLuminance(fill) > 0.4 ? "#141414" : "#ffffff";
+  const base = relativeLuminance(fill) > 0.4 ? THEME_UI.light.text : THEME_UI.contrast.text;
   return ensureContrast(base, fill, false);
 }
 
@@ -575,7 +575,9 @@ export function categoryIndex(rows: unknown[][], ci: number): Map<string, number
   const m = new Map<string, number>();
   if (ci < 0) return m;
   for (const r of rows) {
+    if (r[ci] == null || r[ci] === "") continue;
     const k = String(r[ci]);
+    if (k === "null" || k === "undefined") continue;
     if (!m.has(k)) m.set(k, m.size);
   }
   return rankBinnedCategories(m);

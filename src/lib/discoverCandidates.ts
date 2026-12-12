@@ -1,5 +1,9 @@
-// Deterministic discovery candidates: visit every registered kind before capping.
-// Reuse the chart builders and their support checks; no random global state.
+// =================================================================
+// Loom — Discover chart candidates
+// =================================================================
+// Deterministic enumeration: every chart kind gets a turn before capping.
+// Reuses rec builders and support checks; no random global state.
+// =================================================================
 import { CHART_KIND_OPTIONS, type ChartRecommendation } from "./recs/types";
 import {
   CATEGORY_X_KINDS,
@@ -28,6 +32,11 @@ import { addDiscoverMarkerVariants } from "./discoverMarkers";
 import { SOURCE_BY_KIND, type SourceKind } from "./sourceRegistry";
 import { isAdditiveDiscoverMeasure } from "./discoverChartQuality";
 import { wordCloudCompareColumn } from "./oddChartsRec";
+import {
+  encodingHintsForNewKinds,
+  galleryFitNewKinds,
+  isNewDiscoverGalleryKind,
+} from "./discoverNewKindFit";
 
 export function enumerateDiscoverCharts(
   columns: ColumnInfo[],
@@ -40,7 +49,7 @@ export function enumerateDiscoverCharts(
   const measures = measureColumns(columns).filter(
     (c) => !isLatField(c.name) && !isLonField(c.name),
   );
-  // Keep the source author's preferred measures at the front, then cover other axes.
+  // Curated y/x/size fields first, then the rest of the measures.
   const preferred = curated.flatMap((c) => [c.yField, c.sizeField, c.xField]);
   measures.sort((a, b) => {
     const position = (name: string) => {
@@ -238,6 +247,25 @@ export function enumerateDiscoverCharts(
         color = null;
       } else if (kind === "errorBars") {
         color = null;
+      } else if (isNewDiscoverGalleryKind(kind)) {
+        const hint = encodingHintsForNewKinds(kind, columns, {
+          turn,
+          source,
+          measures,
+          categories,
+          smallCategories,
+          time,
+          lon,
+          lat,
+          calendarDays,
+          totalRows,
+        });
+        if (!hint) continue;
+        x = hint.xField;
+        y = hint.yField;
+        color = hint.colorField ?? null;
+        size = hint.sizeField ?? null;
+        if (hint.yAggregate) aggregate = hint.yAggregate;
       } else if (kind === "wordCloud") {
         // Words need variety: a label column with many values, sized by rows or an additive total.
         const words = categories
@@ -250,11 +278,15 @@ export function enumerateDiscoverCharts(
         color = null;
       }
       if (!x) continue;
-      const enc = fitEncodingToKind(kind, columns, {
-        xField: x,
-        yField: y,
-        colorField: color,
-      });
+      // New gallery kinds already picked fields in encodingHintsForNewKinds —
+      // fitEncodingToKind would wipe temporal span Y (gantt) or numeric direction (windRose).
+      const enc = isNewDiscoverGalleryKind(kind)
+        ? { xField: x, yField: y ?? null, colorField: color }
+        : fitEncodingToKind(kind, columns, {
+            xField: x,
+            yField: y,
+            colorField: color,
+          });
       const rec = createChartRec(
         kind,
         columns,
@@ -415,6 +447,28 @@ export function galleryKindFit(
         // An interval needs several rows per group.
         return d >= 2 && d <= 40 && n / Math.max(1, d) >= 3 && avgLabelLen(chart.xField) <= 32;
       }
+      case "gantt":
+      case "rangeBar":
+      case "bullet":
+      case "alluvial":
+      case "dotPlot":
+      case "combo":
+      case "divergingBar":
+      case "candlestick":
+      case "fan":
+      case "windRose":
+      case "icicle":
+      case "vectorMap":
+        return galleryFitNewKinds(chart, {
+          distinct,
+          avgLabelLen,
+          n,
+          dayCover,
+          countsVary,
+          numericLabels,
+          source,
+          isAdditiveDiscoverMeasure,
+        });
       case "rose": {
         const d = distinct(chart.xField);
         // Counting one row per petal draws identical wedges.

@@ -10,8 +10,9 @@ const VARIANT: Record<string, string> = {
   primary: "loom-btn-primary",
   ghost: "loom-btn-ghost border border-loom-border",
   accent:
-    "text-2xs py-1 px-2.5 rounded-md border border-loom-accent bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20",
-  danger: "text-xs py-1.5 px-3 rounded-md border border-loom-error/40 text-loom-error hover:bg-loom-error/10",
+    "loom-btn text-2xs py-1 px-2.5 rounded-md border border-loom-accent bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20",
+  danger:
+    "loom-btn text-xs py-1.5 px-3 rounded-md border border-loom-error/40 text-loom-error hover:bg-loom-error/10",
 };
 
 const SIZE: Record<string, string> = {

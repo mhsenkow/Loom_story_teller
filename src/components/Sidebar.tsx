@@ -101,7 +101,7 @@ export function Sidebar() {
         id="loom-sidebar"
         role={sidebarOverlays ? "dialog" : undefined}
         aria-modal={sidebarOverlays ? true : undefined}
-        aria-label={sidebarOverlays ? "Data sidebar" : undefined}
+        aria-label="Data sidebar"
         className={`flex flex-col h-full border-r border-loom-border bg-loom-surface overflow-hidden transition-[width] duration-200 ease-out
           ${dataSourcesExpanded ? "flex-1 min-w-0 max-[1099px]:fixed max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-full" : "flex-shrink-0"}
           ${!dataSourcesExpanded ? "max-[1099px]:fixed max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-md:w-[calc(100vw-2.5rem)] md:max-[1099px]:w-[min(100vw-2.5rem,20rem)] max-[1099px]:shadow-loom-lg" : ""}
@@ -113,7 +113,7 @@ export function Sidebar() {
           paddingTop: sidebarOverlays ? "var(--safe-top)" : undefined,
         }}
       >
-      {/* The library has its own unified masthead. */}
+      {/* Files masthead — the data library uses DataRegionView’s header instead. */}
       {!dataRegionOpen && <div className="flex items-center gap-2.5 px-4 h-[var(--topbar-height)] border-b border-loom-border flex-shrink-0 bg-loom-surface/95">
         <div className="w-2 h-2 rounded-full bg-loom-accent shadow-[0_0_0_3px] shadow-loom-accent/20 animate-pulse-subtle" />
         <span className="text-sm font-semibold text-loom-text tracking-tight flex-1">Loom</span>

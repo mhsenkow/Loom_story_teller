@@ -208,7 +208,7 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
       const targets = sr?.targets;
       return sr && targets?.length ? findHitForMark(targets, ref, sr.columns, sr.rows, markIdentity) : null;
     },
-    [activeChart, markIdentity, pointSize, scatterDataRef, sampleRowsRef, canvas2DHitRef],
+    [activeChart, markIdentity, pointSize, scatterDataRef, canvas2DHitRef],
   );
 
   const pinMark = useCallback(
@@ -470,11 +470,30 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     pinnedBoxesRef,
   ]);
 
+  const scatterKeyboardHits = useCallback((): { hits: HitTarget[]; frameW: number; frameH: number } | null => {
+    const data = scatterDataRef.current;
+    if (!usesScatterNavigation(activeChart) || !data?.rowIndices.length) return null;
+    const built: HitTarget[] = [];
+    for (const ri of data.rowIndices) {
+      const hit = buildScatterHitForRow(data, ri, pointSize);
+      if (hit) built.push(hit);
+    }
+    const hits = keyboardNavigableHits(built);
+    if (!hits.length) return null;
+    return { hits, frameW: data.w, frameH: data.h };
+  }, [activeChart, pointSize, scatterDataRef]);
+
   const handleMarkKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const hits = keyboardNavigableHits(canvas2DHitRef.current?.targets);
     const el = containerRef.current;
+    if (!el) return;
+    const canvasHits = keyboardNavigableHits(canvas2DHitRef.current?.targets);
     const frame = canvas2DHitRef.current;
-    if (!hits.length || !el || !frame) return;
+    const scatterFrame = !canvasHits.length ? scatterKeyboardHits() : null;
+    const hits = canvasHits.length ? canvasHits : (scatterFrame?.hits ?? []);
+    const frameW = canvasHits.length && frame ? frame.w : (scatterFrame?.frameW ?? 0);
+    const frameH =
+      canvasHits.length && frame ? (frame.frameH ?? frame.h) : (scatterFrame?.frameH ?? 0);
+    if (!hits.length || !frameW || !frameH) return;
     const focusAt = (i: number) => {
       announceKeyStepRef.current = true;
       setKeyboardMarkIndex(i);
@@ -491,8 +510,8 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
               };
       handleCanvas2DPointerMove(
         {
-          clientX: rect.left + (a.x / frame.w) * rect.width,
-          clientY: rect.top + (a.y / (frame.frameH ?? frame.h)) * rect.height,
+          clientX: rect.left + (a.x / frameW) * rect.width,
+          clientY: rect.top + (a.y / frameH) * rect.height,
         } as React.PointerEvent<HTMLDivElement>,
         "move",
       );
@@ -507,7 +526,7 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
       e.preventDefault();
       const wasPinned = !!hoverRef && pinnedTooltips.some((t) => t.chartId === activeChart?.id && sameMark(t.ref, hoverRef));
       pinMark(hoverMark, chartTooltip);
-      setMarkAnnouncement(wasPinned ? "Unpinned" : "Pinned");
+      setMarkAnnouncement(wasPinned ? "Mark unpinned" : "Mark pinned");
     } else if (e.key === "Escape" && (keyboardMarkIndex >= 0 || hoverMark || chartTooltip)) {
       e.preventDefault();
       e.stopPropagation();
@@ -523,11 +542,11 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     if (!announceKeyStepRef.current) return;
     announceKeyStepRef.current = false;
     if (keyboardMarkIndex < 0 || !chartTooltip) return;
-    const n = keyboardNavigableHits(canvas2DHitRef.current?.targets).length;
-    setMarkAnnouncement(
-      `Mark ${keyboardMarkIndex + 1} of ${n}: ${chartTooltip.columns.map((c, j) => `${c} ${chartTooltip.row[j] ?? ""}`).join(", ")}`,
-    );
-  }, [keyboardMarkIndex, chartTooltip, announceKeyStepRef, canvas2DHitRef, setMarkAnnouncement]);
+    const canvasN = keyboardNavigableHits(canvas2DHitRef.current?.targets).length;
+    const n = canvasN || (scatterKeyboardHits()?.hits.length ?? 0);
+    const details = chartTooltip.columns.map((c, j) => `${c} ${chartTooltip.row[j] ?? ""}`).join(", ");
+    setMarkAnnouncement(`Selected mark ${keyboardMarkIndex + 1} of ${n}. ${details}`);
+  }, [keyboardMarkIndex, chartTooltip, announceKeyStepRef, canvas2DHitRef, scatterKeyboardHits, setMarkAnnouncement]);
 
   const handleCanvas2DPointerLeave = useCallback(() => {
     if (!stickyTooltip) {

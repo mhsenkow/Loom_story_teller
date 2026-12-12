@@ -406,6 +406,11 @@ export interface ChartSharePageInput {
 /** Stable tokens the Worker rewrites to hosted plot URLs. */
 export const LOOM_SHARE_IMG_TOKEN = "__LOOM_SHARE_IMG__";
 export const LOOM_OG_IMG_TOKEN = "__LOOM_OG_IMG__";
+
+/** True when HTML can be published with a Worker-hosted link preview (data URL OG slot). */
+export function hasPublishableOgImage(ogImageDataUrl: string | null | undefined): boolean {
+  return Boolean(ogImageDataUrl?.startsWith("data:image/"));
+}
 export const LOOM_PAGE_URL_TOKEN = "__LOOM_PAGE_URL__";
 export const LOOM_OEMBED_URL_TOKEN = "__LOOM_OEMBED_URL__";
 

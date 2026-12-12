@@ -86,7 +86,7 @@ export function CommunityThread() {
         <label htmlFor="community-draft" className="sr-only">
           Add a comment
         </label>
-        <textarea aria-label="What do you notice in this chart?"
+        <textarea
           id="community-draft"
           ref={inputRef}
           className="loom-input community-textarea"
@@ -108,8 +108,9 @@ export function CommunityThread() {
               <label htmlFor="community-name" className="sr-only">
                 Your display name
               </label>
-              <input aria-label="community name"
+              <input
                 id="community-name"
+                aria-label="Your display name"
                 className="loom-input text-xs py-1 px-2 w-36"
                 value={nameDraft}
                 maxLength={24}
@@ -131,6 +132,7 @@ export function CommunityThread() {
               <button
                 type="button"
                 className="loom-btn-ghost text-xs min-h-8 px-2"
+                aria-label="Save display name"
                 onClick={() => {
                   setName(nameDraft);
                   setEditingName(false);
@@ -145,6 +147,7 @@ export function CommunityThread() {
               <button
                 type="button"
                 className="text-loom-accent hover:underline"
+                aria-label="Change display name"
                 onClick={() => {
                   setNameDraft(name);
                   setEditingName(true);
@@ -158,7 +161,12 @@ export function CommunityThread() {
             <span className="text-2xs text-loom-muted tabular-nums" aria-live="polite">
               {remaining < 60 ? `${remaining} left` : ""}
             </span>
-            <button type="submit" className="loom-btn-primary text-xs min-h-9 px-3" disabled={draft.trim().length < 2 || posting}>
+            <button
+              type="submit"
+              className="loom-btn-primary text-xs min-h-9 px-3"
+              disabled={draft.trim().length < 2 || posting}
+              aria-busy={posting || undefined}
+            >
               {posting ? "Posting…" : "Post"}
             </button>
           </span>
@@ -179,7 +187,7 @@ export function CommunityThread() {
         )}
         {!thread?.error && !comments.length && !thread?.loading && (
           <EmptyState compact variant="quiet" title="No comments yet">
-            Say what caught your eye — others can vote and reply.
+            Say what caught your eye — others can vote on the chart.
           </EmptyState>
         )}
         {!thread?.error && !comments.length && thread?.loading && (

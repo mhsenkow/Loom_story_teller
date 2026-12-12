@@ -56,6 +56,7 @@ export function DiscoverSourceLink({
   useEffect(() => () => clearLeave(), []);
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover/focus tooltip; primary control is the button below
     <span
       ref={rootRef}
       className="absolute top-1.5 right-1.5 z-20"
@@ -75,9 +76,10 @@ export function DiscoverSourceLink({
           hover:text-loom-accent hover:border-loom-accent/40
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent
         "
-        aria-label={`About ${brief.label} — open to inspect`}
+        aria-label={`About ${brief.label}. Opens inspect view.`}
         aria-expanded={open}
-        aria-controls={tipId}
+        aria-controls={open ? tipId : undefined}
+        aria-describedby={open ? tipId : undefined}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -91,7 +93,7 @@ export function DiscoverSourceLink({
       {open && (
         <span
           id={tipId}
-          role="note"
+          role="tooltip"
           className="
             absolute right-0 top-full mt-1 z-30 w-[min(15.5rem,calc(100vw-2rem))]
             rounded-md border border-loom-border bg-loom-surface px-2.5 py-2

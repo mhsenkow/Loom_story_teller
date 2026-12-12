@@ -1,6 +1,5 @@
+// ThemeCycleButton — cycles app look theme via Zustand appSettings.
 "use client";
-
-// A shared, single-click theme control; settings remain owned by Zustand.
 import { useChartTheme } from "@/components/useChartTheme";
 import { useLoomStore } from "@/lib/store";
 import { THEMES, THEME_LABEL, type LookTheme } from "@/lib/lookSystem";
@@ -30,7 +29,20 @@ export function ThemeCycleButton() {
       title={`${THEME_LABEL[theme]} · Click for ${THEME_LABEL[next]}`}
       onClick={() => setAppSettings((settings) => ({ ...settings, theme: next }))}
     >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden data-theme-icon={theme}><path d={THEME_ICONS[theme]} /></svg>
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+        data-theme-icon={theme}
+      >
+        <path d={THEME_ICONS[theme]} />
+      </svg>
     </button>
   );
 }

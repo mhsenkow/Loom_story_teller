@@ -96,9 +96,9 @@ fn compute_positions(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 
   let dp = data_points[idx];
-  let x_range = max(uniforms.x_max - uniforms.x_min, 1e-6);
-  let y_range = max(uniforms.y_max - uniforms.y_min, 1e-6);
-  let z_range = max(uniforms.z_max - uniforms.z_min, 1e-6);
+  let x_range = max(uniforms.x_max - uniforms.x_min, 1e-12);
+  let y_range = max(uniforms.y_max - uniforms.y_min, 1e-12);
+  let z_range = max(uniforms.z_max - uniforms.z_min, 1e-12);
 
   let nx = ((dp.x - uniforms.x_min) / x_range) * 2.0 - 1.0;
   let ny = ((dp.y - uniforms.y_min) / y_range) * 2.0 - 1.0;
@@ -183,8 +183,8 @@ fn vertex_main(
   );
   let corner = corners[vertex_idx];
   let px_size = point.size;
-  let dx = (px_size / render_uniforms.viewport_width) * corner.x;
-  let dy = (px_size / render_uniforms.viewport_height) * corner.y;
+  let dx = (px_size / max(render_uniforms.viewport_width, 1.0)) * corner.x;
+  let dy = (px_size / max(render_uniforms.viewport_height, 1.0)) * corner.y;
 
   var out: VertexOutput;
   out.clip_pos = vec4<f32>(point.pos_x + dx, point.pos_y + dy, 0.0, 1.0);
@@ -198,12 +198,12 @@ fn vertex_main(
 fn fragment_main(in: VertexOutput) -> @location(0) vec4<f32> {
   let d = distance(in.uv, vec2<f32>(0.5, 0.5)) * 2.0;
   let mode = i32(in.mode_f);
-  let coreWidth = max(0.12, fwidth(d));
+  let core_width = max(0.12, fwidth(d));
   if (mode == 1) {
     // Source-over colored halo and crisp center remain visible on light themes.
     if (d > 1.0) { discard; }
     let soft = exp(-d * d * 4.5) * (1.0 - smoothstep(0.8, 1.0, d));
-    let core = 1.0 - smoothstep(coreWidth * 0.5, coreWidth * 1.5, d);
+    let core = 1.0 - smoothstep(core_width * 0.5, core_width * 1.5, d);
     return vec4<f32>(in.color.rgb, max(in.color.a * soft, core * render_uniforms.opacity * 0.8));
   }
   // Hard circle with AA edge

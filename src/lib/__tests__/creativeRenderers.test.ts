@@ -46,7 +46,7 @@ beforeAll(async () => {
   await loadAtlas("us");
 });
 
-const columns = ["region", "group", "value", "other", "third", "longitude", "latitude", "when"];
+const columns = ["region", "group", "value", "other", "third", "longitude", "latitude", "when", "bearing"];
 const regions = ["North", "South", "East", "West", "Central"];
 const groups = ["A", "B", "C"];
 const rows: unknown[][] = Array.from({ length: 60 }, (_, i) => [
@@ -58,6 +58,7 @@ const rows: unknown[][] = Array.from({ length: 60 }, (_, i) => [
   -74 + ((i % 10) - 5) * 0.02,
   40.7 + ((i % 7) - 3) * 0.02,
   `2024-${String((i % 12) + 1).padStart(2, "0")}-01`,
+  (i * 41 + 15) % 360,
 ]);
 
 function minFontPx(fonts: Set<string>): number {
@@ -91,6 +92,17 @@ describe("odd chart renderers", () => {
     mosaic: [0, 2, 1, -1],
     pyramid: [0, 2, -1, 3],
     slope: [0, 2, -1, 3],
+    gantt: [0, 7, 1, 3],
+    rangeBar: [0, 2, 1, 3],
+    bullet: [0, 2, -1, 3],
+    alluvial: [0, 2, 1, -1],
+    dotPlot: [0, 2, 1, -1],
+    combo: [7, 2, -1, 3],
+    divergingBar: [0, 2, -1, 3],
+    candlestick: [7, 2, -1, 3],
+    fan: [7, 2, -1, 3],
+    windRose: [2, 3, -1, -1],
+    icicle: [0, 2, 1, -1],
   };
   for (const kind of ODD_CHART_KINDS) {
     it(`${kind} paints marks + legible text`, () => {

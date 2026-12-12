@@ -593,6 +593,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             aria-label="Search commands, views, and charts"
             ref={inputRef}
             type="search"
+            role="combobox"
+            aria-haspopup="listbox"
+            aria-expanded={open}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
@@ -601,6 +604,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={matches[active] ? `${listId}-${active}` : undefined}
+            aria-busy={busy || catalogSearching}
             autoComplete="off"
             spellCheck={false}
             disabled={busy}
@@ -610,6 +614,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             type="button"
             title={listening ? "Stop listening" : "Speak a command"}
             aria-pressed={listening}
+            disabled={busy}
             className={`shrink-0 size-8 grid place-items-center rounded-full border transition-colors ${
               listening
                 ? "border-loom-accent bg-loom-accent/20 text-loom-accent animate-pulse"
@@ -671,7 +676,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         </div>
 
         {query.trim() && catalogSearching && (
-          <p className="px-3.5 pt-2 text-2xs font-mono text-loom-muted">Searching open data…</p>
+          <p className="px-3.5 pt-2 text-2xs font-mono text-loom-muted" aria-live="polite">
+            Searching open data…
+          </p>
         )}
 
         {!query.trim() && (
@@ -684,7 +691,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 <button
                   key={chip}
                   type="button"
-                  className="px-2.5 py-1 rounded-full text-2xs font-mono border border-loom-border/50 bg-loom-elevated/70 text-loom-text hover:border-loom-accent/50 hover:bg-loom-accent/10 transition-colors"
+                  disabled={busy}
+                  aria-label={`Try: ${chip}`}
+                  className="px-2.5 py-1 rounded-full text-2xs font-mono border border-loom-border/50 bg-loom-elevated/70 text-loom-text hover:border-loom-accent/50 hover:bg-loom-accent/10 transition-colors disabled:opacity-50 disabled:pointer-events-none"
                   onClick={() => {
                     const item = COMMAND_PALETTE_ITEMS.find((i) => i.id === id);
                     if (item) void run({ ...item, score: 1 });
@@ -698,9 +707,11 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           </div>
         )}
 
-        <ul id={listId} role="listbox" className="max-h-[min(48vh,22rem)] overflow-auto py-1">
+        <ul id={listId} role="listbox" aria-label="Command results" className="max-h-[min(48vh,22rem)] overflow-auto py-1">
           {matches.length === 0 ? (
-            <li className="px-3.5 py-3 text-2xs text-loom-muted font-mono">No matches — try share, schema, or a source name</li>
+            <li role="presentation" className="px-3.5 py-3 text-2xs text-loom-muted font-mono">
+              No matches — try share, schema, or a source name
+            </li>
           ) : (
             matches.map((m, i) => (
               <li key={m.id + (m.nlAsk ?? "")} role="option" aria-selected={i === active} id={`${listId}-${i}`}>

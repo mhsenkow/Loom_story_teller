@@ -137,6 +137,15 @@ describe("chartSlice", () => {
     expect(getState().barStackMode).toBe("percent");
   });
 
+  it("setBarStackMode records chart edit undo like trail and marginals", () => {
+    getState().setActiveChart(makeRec({ kind: "bar" }));
+    getState().setBarStackMode("stacked");
+    expect(getState().barStackMode).toBe("stacked");
+    expect(getState().chartEditUndoStack).toHaveLength(1);
+    getState().undoChartEdit();
+    expect(getState().barStackMode).toBe("grouped");
+  });
+
   it("addChartAnnotation creates and removeChartAnnotation deletes", () => {
     getState().addChartAnnotation("c1", "Hello", 0.1, 0.2);
     expect(getState().chartAnnotations["c1"]).toHaveLength(1);
@@ -166,6 +175,16 @@ describe("chartSlice", () => {
     expect(getState().activeChart?.id).toBe("t1");
   });
 
+  it("chart edit snapshots include cohort time fields", () => {
+    useLoomStore.setState({ viewTimeField: "ts", viewTimeWindow: "7d" });
+    const rec = makeRec();
+    getState().editActiveChart(rec);
+    getState().setViewTimeWindow("ts", "24h");
+    getState().undoChartEdit();
+    expect(getState().viewTimeField).toBe("ts");
+    expect(getState().viewTimeWindow).toBe("7d");
+  });
+
   it("addChartView returns an id", () => {
     const rec = makeRec();
     const id = getState().addChartView("V1", "/a.csv", "a.csv", rec, {});
@@ -190,6 +209,31 @@ describe("chartSlice", () => {
     expect(getState().vizSwipeIndex).toBe(0);
     expect(getState().vizSwipeSkipped).toBe(0);
     expect(getState().vizPreferences).toEqual(prefsBefore);
+  });
+
+  it("swipeViz right clears chart edit history and unswipeViz restores the prior chart", () => {
+    const prior = makeRec({ id: "prior", spec: { mark: "line" } });
+    const liked = makeRec({ id: "liked", spec: { mark: "bar" }, kind: "bar", barStackMode: "stacked" });
+    getState().setActiveChart(prior);
+    getState().setChartVisualOverrides({ colorPalette: "viridis" });
+    getState().pushChartEditUndo();
+    expect(getState().chartEditUndoStack).toHaveLength(1);
+    useLoomStore.setState({
+      vizSwipeOpen: true,
+      vizScanStatus: "ready",
+      vizSwipeDeck: [liked],
+      vizSwipeIndex: 0,
+      columnStats: [{ name: "x", data_type: "DOUBLE", null_count: 0, distinct_count: 2, min_value: "0", max_value: "1" }],
+    });
+    getState().swipeViz("right");
+    expect(getState().activeChart?.id).toBe("liked");
+    expect(getState().chartEditUndoStack).toEqual([]);
+    expect(getState().chartEditRedoStack).toEqual([]);
+    getState().unswipeViz();
+    expect(getState().activeChart?.id).toBe("prior");
+    expect(getState().vegaSpec).toEqual(prior.spec);
+    expect(getState().chartVisualOverrides).toEqual({ colorPalette: "viridis" });
+    expect(getState().vizSwipeKept).toBe(0);
   });
 
   it("removeChartView cleans up dashboard slots", () => {

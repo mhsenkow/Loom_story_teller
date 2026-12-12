@@ -9,8 +9,9 @@ import {
   chartKindDataSupport,
   getRecommendationReason,
   type ChartKind,
-} from "../../src/lib/recommendations";
+} from "../../src/lib/recs/mcpEntry";
 import type { QueryResult } from "../../src/lib/queryTypes";
+import { chartSpecParity } from "../../src/lib/chartSpecParity";
 import { profilePayloadSafe, type ProfileResult } from "./profile";
 
 export const LOOM_URL = "https://loom.ibm.io/";
@@ -201,16 +202,32 @@ export function buildChartResult(
     fields.sizeField === undefined ? {} : { sizeField: fields.sizeField },
   );
   if (!rec) {
-    return profileToolError(`Couldn't build ${kind} with those fields.`, { ok: false });
+    return profileToolError(`Could not build ${kind} with those fields.`, { ok: false });
   }
   const slim = slimRec(rec);
+  const parity = chartSpecParity(kind);
+  const specBlock = standaloneSpec(rec.spec, profile);
+  const parityNote =
+    parity.portable === "native"
+      ? ""
+      : parity.limitation
+        ? ` Portable: ${parity.portable} — ${parity.limitation}`
+        : ` Portable: ${parity.portable}.`;
   return {
     content: [
       {
         type: "text" as const,
-        text: `Built ${slim.kind}: ${slim.title}. ${slim.reason}`,
+        text: `Built ${slim.kind}: ${slim.title}. ${slim.reason}${parityNote}`,
       },
     ],
-    structuredContent: { ok: true, chart: { ...slim, ...standaloneSpec(rec.spec, profile) } },
+    structuredContent: {
+      ok: true,
+      chart: {
+        ...slim,
+        ...specBlock,
+        portable: parity.portable,
+        limitation: parity.limitation,
+      },
+    },
   };
 }

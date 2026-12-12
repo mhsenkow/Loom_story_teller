@@ -86,6 +86,7 @@ export function rowCountFromPayload(data: unknown): number | null {
   if (Array.isArray(o.rows)) return o.rows.length;
   if (Array.isArray(o.states)) return o.states.length;
   if (Array.isArray(o.features)) return o.features.length;
+  if (Array.isArray(o.events)) return o.events.length;
   if (Array.isArray(o.ac)) return o.ac.length;
   if (Array.isArray(o.aircraft)) return o.aircraft.length;
   if (Array.isArray(o.results)) return o.results.length;
@@ -114,6 +115,6 @@ export function sourcePayloadCacheable(kind: string, text: string): boolean {
   if (kind === "meteo" || kind === "aq") {
     if (Array.isArray(data) && data.length === 0) return false;
   }
-  if (rows === 0) return false;
+  if (rows === null || rows === 0) return false;
   return true;
 }

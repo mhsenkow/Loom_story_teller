@@ -1,4 +1,3 @@
-import { chartNumber } from "./chartNumbers";
 // =================================================================
 // chartTooltip — Canvas hit-testing + tooltip column projection
 // =================================================================
@@ -7,6 +6,7 @@ import { chartNumber } from "./chartNumbers";
 // for cross-chart tooltip locking.
 // =================================================================
 
+import { chartNumber } from "./chartNumbers";
 import type { ChartKind, ChartRecommendation, YAggregateOption } from "./recommendations";
 import { classifyKeys, histogramBins } from "./chartAxes";
 import { buildSpatialHitIndex, spatialCandidates, type SpatialHitIndex } from "./spatialHitIndex";
@@ -632,7 +632,7 @@ function pickBubbleNearest(
   rows: (string | number | boolean | null)[][],
   xi: number,
   yi: number,
-  ci: number,
+  _ci: number,
   sizeIdx: number,
   chartX: number,
   chartY: number,
@@ -989,10 +989,18 @@ export function pickCanvasTooltipRowIndex(
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k)!.push(yIdx >= 0 ? chartNumber(r[yIdx]) : 1);
       }
-      const funnel = [...groups.entries()]
-        .map(([label, vals]) => [label, aggregateValues(vals.filter((v) => !isNaN(v)), agg)] as [string, number])
+      const stageOrder: string[] = [];
+      const seenStage = new Set<string>();
+      for (const r of rows) {
+        const k = String(r[xIdx]);
+        if (!seenStage.has(k)) {
+          seenStage.add(k);
+          stageOrder.push(k);
+        }
+      }
+      const funnel = stageOrder
+        .map((label) => [label, aggregateValues((groups.get(label) ?? []).filter((v) => !isNaN(v)), agg)] as [string, number])
         .filter(([, v]) => v > 0)
-        .sort((a, b) => b[1] - a[1])
         .slice(0, 12);
       if (funnel.length === 0) return null;
       const bandH = chartHeight / funnel.length;
@@ -1041,6 +1049,17 @@ export function pickCanvasTooltipRowIndex(
     case "stripes":
     case "wordCloud":
     case "errorBars":
+    case "gantt":
+    case "rangeBar":
+    case "bullet":
+    case "alluvial":
+    case "dotPlot":
+    case "combo":
+    case "divergingBar":
+    case "candlestick":
+    case "fan":
+    case "windRose":
+    case "icicle":
     case "chord":
     case "bump":
     case "stream":

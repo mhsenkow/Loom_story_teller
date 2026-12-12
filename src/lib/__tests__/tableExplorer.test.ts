@@ -7,6 +7,7 @@ import {
   numericMinMaxForColumn,
   parseExplorerNumericFilter,
   remapSelectedRowIndices,
+  explorerVisibleRowCopyText,
 } from "../tableExplorer";
 
 describe("formatExplorerNumber", () => {
@@ -38,6 +39,14 @@ describe("applyVisibleColumnOrder", () => {
     const all = ["a", "b", "c", "d"];
     const order = applyVisibleColumnOrder(all, ["a", "c", "d"], ["d", "a", "c"]);
     expect(order).toEqual(["d", "a", "c"]);
+  });
+});
+
+describe("explorerVisibleRowCopyText", () => {
+  it("projects visible columns in order", () => {
+    const all = ["a", "b", "c"];
+    const row = [1, 2, 3];
+    expect(explorerVisibleRowCopyText(row, ["c", "a"], all)).toBe("3\t1");
   });
 });
 

@@ -1,11 +1,12 @@
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Mark drawing primitives, smart overlays and grid helpers shared by every renderer.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
 import { drawChartGrid, drawChartTicks } from "../chartLooks";
-import { type ChartRenderOpts } from "../chartRenderTypes";
+import { getThemeUiColors } from "../chartPalettes";
+import { chartNumber } from "../chartNumbers";
+import type { ChartRenderOpts } from "../chartRenderTypes";
 import { refLineColor, smartOverlayPalette } from "../chartSmartOverlayStyle";
 import { type SmartResults } from "../store";
 import { drawMarkerPath } from "../chartMarks";
@@ -33,6 +34,7 @@ export function drawMark(
   pointOverrides?: PointVisualOverrides,
 ) {
   const previousBlend = ctx.globalCompositeOperation;
+  const previousAlpha = ctx.globalAlpha;
   ctx.globalCompositeOperation = (opts?.blendMode as GlobalCompositeOperation) ?? "source-over";
   const useAlpha = pointOverrides?.alpha ?? alpha;
   const useGlow = pointOverrides?.glow !== undefined
@@ -71,6 +73,7 @@ export function drawMark(
     ctx.shadowColor = "transparent";
     ctx.shadowBlur = 0;
   }
+  ctx.globalAlpha = previousAlpha;
   ctx.globalCompositeOperation = previousBlend;
 }
 
@@ -109,7 +112,7 @@ export function drawSmartOverlays(
   h: number,
   pad: number,
   rows: unknown[][],
-  columns: string[],
+  _columns: string[],
   xIdx: number,
   yIdx: number,
   activeChart: { kind: string; xField: string; yField: string | null },
@@ -118,7 +121,7 @@ export function drawSmartOverlays(
   overlayPalette?: ReturnType<typeof smartOverlayPalette>,
 ) {
   if (!smartResults || yIdx < 0 || xIdx < 0 || !rows.length) return;
-  const palette = overlayPalette ?? smartOverlayPalette({ bg: "#0a0a0c", text: "#fff", muted: "#888", label: "#aaa", border: "#333", accent: "#6a5ce0" }, false);
+  const palette = overlayPalette ?? smartOverlayPalette(getThemeUiColors("dark"), false);
   const xMap = ropts?.scales?.x;
   const yMap = ropts?.scales?.y;
   if (!xMap || !yMap) return;
@@ -136,7 +139,7 @@ export function drawSmartOverlays(
       const sampleIdx = rowSource?.[ri] ?? ri;
       const x = chartNumber(r[xIdx]);
       const y = chartNumber(r[yIdx]);
-      if (!isNaN(x) && !isNaN(y) && set.has(sampleIdx)) {
+      if (Number.isFinite(x) && Number.isFinite(y) && set.has(sampleIdx)) {
         ctx.beginPath();
         ctx.arc(toSx(x), toSy(y), 12, 0, Math.PI * 2);
         ctx.stroke();
@@ -254,7 +257,13 @@ export function drawSmoothLine(ctx: CanvasRenderingContext2D, pts: { x: number; 
 
 export function numRange(rows: unknown[][], idx: number): [number, number] {
   let min = Infinity, max = -Infinity;
-  for (const r of rows) { const v = chartNumber(r[idx]); if (!isNaN(v)) { min = Math.min(min, v); max = Math.max(max, v); } }
+  for (const r of rows) {
+    const v = chartNumber(r[idx]);
+    if (Number.isFinite(v)) {
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+    }
+  }
   if (!Number.isFinite(min)) return [0, 1];
   if (min === max) { min -= 1; max += 1; }
   return [min, max];
@@ -268,7 +277,7 @@ export function encodingNorm(rows: unknown[][], idx: number): (row: unknown[]) =
     const range = max - min || 1;
     return (row: unknown[]) => {
       const v = chartNumber(row[idx]);
-      return isNaN(v) ? 0.5 : (v - min) / range;
+      return Number.isFinite(v) ? (v - min) / range : 0.5;
     };
   }
   const catMap = new Map<string, number>();

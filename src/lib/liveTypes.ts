@@ -33,6 +33,8 @@ export interface SourceStatus {
   last_success_at?: number | null;
   /** Desktop poll success, Unix seconds (normalized by discovery at its boundary). */
   last_ok_at?: number | null;
+  /** Desktop-only: failed poll attempts since the last success. */
+  consecutive_failures?: number;
   /** Web: rows are from a cached snapshot — not a current live measurement. */
   snapshot_stale?: boolean;
   /** Web: ms when the cached snapshot was captured (if snapshot_stale). */

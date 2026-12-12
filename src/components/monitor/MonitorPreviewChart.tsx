@@ -1,8 +1,8 @@
 "use client";
 
-// The monitor's number over the feed's recent history, with the rule on top:
-// drag a limit line (or a range edge) to set it; the "normal" band for unusual-
-// for-now; red dots where it would have fired, grey where expected windows held it.
+// The monitored value over recent feed history, with draggable limits on top:
+// dashed lines (or range edges) set the rule; shaded band for “unusual for now”;
+// red dots where it would have fired, grey where expected windows suppressed it.
 
 import { useRef, useState } from "react";
 import type { CheckRecord, MonitorRule } from "@/lib/monitoring/types";
@@ -13,6 +13,13 @@ const W = 560;
 const PAD = { l: 44, r: 10, t: 10, b: 22 };
 
 type DragKey = "above" | "below" | "low" | "high";
+
+const LINE_A11Y: Record<DragKey, string> = {
+  above: "Above limit",
+  below: "Below limit",
+  low: "Healthy range low",
+  high: "Healthy range high",
+};
 
 function nice(v: number): number {
   if (!Number.isFinite(v) || v === 0) return 0;
@@ -73,7 +80,10 @@ export function MonitorPreviewChart({
   const all = [...vals, ...lines.map((l) => l.v), ...band.flatMap((b) => [b.lo, b.hi])];
   if (!all.length) {
     return (
-      <div className="h-24 flex items-center justify-center text-xs text-loom-muted border border-dashed border-loom-border rounded-md">
+      <div
+        role="status"
+        className="h-24 flex items-center justify-center text-xs text-loom-muted border border-dashed border-loom-border rounded-md"
+      >
         No rows to preview yet. Use “Test against live data” once the feed has loaded.
       </div>
     );
@@ -172,8 +182,11 @@ export function MonitorPreviewChart({
               className="cursor-ns-resize touch-none"
               role="slider"
               tabIndex={0}
-              aria-label={`${l.key} limit`}
+              aria-label={LINE_A11Y[l.key]}
+              aria-valuemin={lo}
+              aria-valuemax={hi}
               aria-valuenow={l.v}
+              aria-valuetext={fmtValue(l.v, unit)}
               onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); setDrag(l.key); }}
               onKeyDown={(e) => {
                 if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -181,7 +194,10 @@ export function MonitorPreviewChart({
                 const step = (hi - lo) / 50;
                 const v = nice(l.v + (e.key === "ArrowUp" ? step : -step));
                 if (rule.kind === "threshold") onRuleChange({ ...rule, [l.key]: v });
-                if (rule.kind === "range") onRuleChange({ ...rule, [l.key]: v });
+                if (rule.kind === "range") {
+                  if (l.key === "low") onRuleChange({ ...rule, low: Math.min(v, rule.high) });
+                  if (l.key === "high") onRuleChange({ ...rule, high: Math.max(v, rule.low) });
+                }
               }}
             />
           )}

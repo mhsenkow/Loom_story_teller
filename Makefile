@@ -4,14 +4,19 @@
 #  Every command is a weaving metaphor because we're extra like that.
 #
 #  Quick ref:
-#    make spin      — dev mode (Tauri + Next.js + Ollama, hot reload)
-#    make weave     — production build (.app bundle)
-#    make thread    — frontend-only dev (no Rust)
-#    make spool     — generate sample data for testing
-#    make shuttle   — run inside Docker
-#    make loft      — deploy web UI to Cloudflare
-#    make loft-mcp — deploy Loom MCP / ChatGPT plugin Worker
-#    make unspool   — clean everything
+#    make spin       — full dev (Tauri + Next.js + Ollama, hot reload)
+#    make thread     — frontend-only dev (no Rust)
+#    make check      — TS + Worker + Rust + Vitest + coverage
+#    make ci         — full PR gate (incl. MCP + bundle budget)
+#    make weave      — production .app bundle
+#    make tablet     — iOS sim/device (web-parity)
+#    make phone      — Android Studio / device (web-parity)
+#    make spool      — generate sample data for testing
+#    make shuttle    — web UI in Docker
+#    make loft       — deploy web UI to Cloudflare Workers
+#    make loft-mcp   — deploy Loom MCP / ChatGPT plugin Worker
+#    make unspool    — remove generated .loom-data
+#    make unravel    — deep clean (deps, build artifacts, data)
 # =================================================================
 
 .DEFAULT_GOAL := help
@@ -36,25 +41,25 @@ help: ## 🧵 Show all Loom commands
 	@echo "  $(DIM)Local-first data storytelling for macOS$(RESET)"
 	@echo ""
 	@echo "  $(BOLD)DEVELOP$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## 🔧' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## 🔧' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)BUILD$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## 📦' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## 📦' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)DATA$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## 📊' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## 📊' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)DOCKER$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## 🐳' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## 🐳' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)CLOUD$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## ☁️' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ☁️' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)QUALITY$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## ✅' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ✅' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "  $(BOLD)CLEANUP$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## 🧹' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-16s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## 🧹' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "    $(CYAN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 
 # =================================================================
@@ -167,7 +172,7 @@ weave-rust: ## 📦 Rust release build only
 # =================================================================
 
 .PHONY: spool
-spool: ## 📊 Generate sample datasets (10K, 100K, 1M rows)
+spool: ## 📊 Generate sample datasets (100K scatter / 50K sales / 200K timeseries)
 	@echo "$(PURPLE)🧵 Spooling sample data...$(RESET)"
 	@mkdir -p .loom-data
 	python3 scripts/generate_data.py
@@ -175,14 +180,14 @@ spool: ## 📊 Generate sample datasets (10K, 100K, 1M rows)
 	@echo "  Mount this folder in Loom to explore."
 
 .PHONY: spool-small
-spool-small: ## 📊 Generate small test dataset (1K rows)
+spool-small: ## 📊 Generate small test datasets (1K / 500 / 2K rows)
 	@echo "$(PURPLE)🧵 Spooling small dataset...$(RESET)"
 	@mkdir -p .loom-data
 	python3 scripts/generate_data.py --size small
 	@echo "$(GREEN)✓ Done$(RESET)"
 
 .PHONY: spool-mega
-spool-mega: ## 📊 Generate stress-test dataset (5M rows, ~500MB)
+spool-mega: ## 📊 Generate stress-test datasets (5M / 2M / 5M rows)
 	@echo "$(PURPLE)🧵 Spooling mega dataset... (this takes a minute)$(RESET)"
 	@mkdir -p .loom-data
 	python3 scripts/generate_data.py --size mega
@@ -213,7 +218,7 @@ shuttle-shell: ## 🐳 Shell into running container
 	docker compose exec loom-web /bin/sh
 
 # =================================================================
-#  CLOUD — Cloudflare Workers (static web UI)
+#  CLOUD — Cloudflare Workers (static web UI + MCP)
 # =================================================================
 
 .PHONY: loft
@@ -243,12 +248,13 @@ loft-dry: ## ☁️ Dry-run Cloudflare deploy (no upload)
 # =================================================================
 
 .PHONY: check
-check: check-ts check-worker check-rust test ## ✅ TS + Worker + Rust + Vitest (LOOM-510)
+check: check-ts check-worker check-rust test test-coverage ## ✅ TS + Worker + Rust + Vitest + coverage (no MCP; LOOM-510)
 	@echo "$(GREEN)✓ All checks passed$(RESET)"
 
 .PHONY: ci
-ci: preflight check-ts check-worker check-mcp build test bundle-budget check-rust ## ✅ Full gate (mirrors GitHub CI + Workers + MCP)
+ci: preflight check-ts check-worker check-mcp build test test-coverage bundle-budget check-rust ## ✅ Full gate (mirrors GitHub CI + Workers + MCP)
 	@echo "$(GREEN)✓ CI gate passed$(RESET)"
+	@echo "$(CYAN)Note: Playwright e2e is GitHub-only (LOOM_E2E=1); not part of local make ci.$(RESET)"
 
 .PHONY: build
 build: weave-web ## ✅ Production static export (CI alias)
@@ -293,9 +299,15 @@ check-ts: ## ✅ TypeScript type-check + lint
 	npx tsc --noEmit
 	npm run lint
 
+.PHONY: test-coverage
+test-coverage: ## ✅ Vitest coverage thresholds (src/lib + workers)
+	@echo "$(CYAN)Running coverage thresholds...$(RESET)"
+	npm run test:coverage
+
 .PHONY: check-rust
-check-rust: ## ✅ Rust type-check + clippy
+check-rust: ## ✅ Rust fmt check + type-check + clippy
 	@echo "$(CYAN)Checking Rust...$(RESET)"
+	cd src-tauri && cargo fmt --check
 	cd src-tauri && cargo check
 	cd src-tauri && cargo clippy --all-targets -- -D warnings
 

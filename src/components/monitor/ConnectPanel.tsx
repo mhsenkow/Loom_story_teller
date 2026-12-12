@@ -30,8 +30,6 @@ import {
   WEBHOOK_KIND_LABEL,
 } from "@/lib/monitoring/cloudSync";
 
-const KIND_LABEL = WEBHOOK_KIND_LABEL;
-
 function Qr({ text }: { text: string }) {
   const svg = useMemo(() => {
     const q = qrcode(0, "M");
@@ -49,7 +47,7 @@ function Row({ title, status, on, children }: { title: string; status: string; o
       <div className="flex items-center gap-2">
         <span className={`w-2 h-2 rounded-full ${on ? "bg-loom-success" : "bg-loom-border"}`} aria-hidden />
         <p className="text-sm font-medium text-loom-text flex-1">{title}</p>
-        <p className="text-2xs text-loom-muted">{status}</p>
+        <span className="text-2xs text-loom-muted">{status}</span>
       </div>
       {children}
     </div>
@@ -120,7 +118,7 @@ export function ConnectPanel() {
         </p>
       </div>
       <div className="grid md:grid-cols-2 gap-2">
-        <Row title="This screen" status={perm === "granted" ? "Notifications on" : perm === "denied" ? "Blocked in settings" : perm === "unsupported" ? "Banners only" : "Banners only"} on={perm === "granted"}>
+        <Row title="This screen" status={perm === "granted" ? "Notifications on" : perm === "denied" ? "Blocked in settings" : "Banners only"} on={perm === "granted"}>
           <p className="text-2xs text-loom-muted">Banners in Loom, plus system notifications while Loom is open.</p>
           <div className="flex flex-wrap gap-1">
             {perm === "default" && <button type="button" className="loom-btn-primary text-xs px-3 py-1 rounded-md" onClick={async () => setPerm(await requestNotificationPermission())}>Turn on notifications</button>}
@@ -131,7 +129,7 @@ export function ConnectPanel() {
         <Row title="Your phone" status={hook?.kind === "ntfy" ? "Connected" : "Not set up"} on={hook?.kind === "ntfy"}>
           {hook?.kind === "ntfy" ? (
             <>
-              <p className="text-2xs text-loom-muted">Always-on alerts go to the free <a className="underline" href="https://ntfy.sh/" target="_blank" rel="noreferrer">ntfy</a> app. Scan to subscribe on another phone.</p>
+              <p className="text-2xs text-loom-muted">Always-on alerts go to the free <a className="underline" href="https://ntfy.sh/" target="_blank" rel="noopener noreferrer">ntfy</a> app. Scan to subscribe on another phone.</p>
               {showQr && <div className="flex items-center gap-3"><Qr text={hook.url} /><p className="text-2xs text-loom-muted break-all">{hook.url}</p></div>}
               <div className="flex flex-wrap gap-1">
                 <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={() => setShowQr((x) => !x)}>{showQr ? "Hide QR" : "Show QR"}</button>
@@ -171,11 +169,11 @@ export function ConnectPanel() {
           </Row>
         )}
 
-        <Row title="Slack, Discord, or a webhook" status={hook && hook.kind !== "ntfy" ? KIND_LABEL[hook.kind] : "Not set up"} on={!!hook && hook.kind !== "ntfy"}>
+        <Row title="Slack, Discord, or a webhook" status={hook && hook.kind !== "ntfy" ? WEBHOOK_KIND_LABEL[hook.kind] : "Not set up"} on={!!hook && hook.kind !== "ntfy"}>
           <p className="text-2xs text-loom-muted">Paste an incoming-webhook URL. One channel at a time: this replaces phone alerts.</p>
           <div className="flex flex-wrap gap-1">
             <input className="loom-input flex-1 min-w-40 text-xs" type="url" inputMode="url" aria-label="Webhook URL" placeholder={hook && hook.kind !== "ntfy" ? hook.url : "https://hooks.slack.com/…"} value={pasted} onChange={(e) => setPasted(e.target.value)} />
-            <button type="button" className="loom-btn text-xs px-2 py-1 rounded-md" disabled={!!busy || !pasted.trim()} onClick={() => run("hook", async () => { await setWebhook(pasted.trim()); setPasted(""); setToast(`Alerts go to ${KIND_LABEL[webhookKindFor(pasted.trim())]}`); })}>Save</button>
+            <button type="button" className="loom-btn text-xs px-2 py-1 rounded-md" disabled={!!busy || !pasted.trim()} onClick={() => run("hook", async () => { await setWebhook(pasted.trim()); setPasted(""); setToast(`Alerts go to ${WEBHOOK_KIND_LABEL[webhookKindFor(pasted.trim())]}`); })}>Save</button>
             {hook && hook.kind !== "ntfy" && (
               <>
                 <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" disabled={!!busy} onClick={() => run("test2", async () => { setToast((await testCloudWebhook(hook)) ? "Test sent" : "The channel didn't accept the test"); })}>Send test</button>
@@ -186,10 +184,10 @@ export function ConnectPanel() {
         </Row>
 
         <Row title="Public page & RSS" status={pub ? "Live" : "Off"} on={!!pub}>
-          <p className="text-2xs text-loom-muted">A read-only status page of your always-on monitors and their moments, plus an RSS feed for Slack, Zapier, IFTTT or any reader. Only names, rules, values and moments are shown.</p>
+          <p className="text-2xs text-loom-muted">A read-only status page of your always-on monitors and their moments, plus an RSS feed for Slack, Zapier, IFTTT, or any reader. Only names, rules, values, and moments are shown.</p>
           {pub && pageUrl ? (
             <div className="space-y-1">
-              <a className="block text-xs underline break-all text-loom-accent-text" href={pageUrl} target="_blank" rel="noreferrer">{pageUrl}</a>
+              <a className="block text-xs underline break-all text-loom-accent-text" href={pageUrl} target="_blank" rel="noopener noreferrer">{pageUrl}</a>
               <div className="flex flex-wrap gap-1">
                 <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={async () => setToast((await copyTextToClipboard(pageUrl)) ? "Page link copied" : pageUrl)}>Copy page link</button>
                 <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={async () => setToast((await copyTextToClipboard(`${pageUrl}/feed.xml`)) ? "RSS link copied" : `${pageUrl}/feed.xml`)}>Copy RSS link</button>

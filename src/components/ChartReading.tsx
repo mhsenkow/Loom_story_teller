@@ -1,5 +1,6 @@
 /** A compact, keyboard-accessible explanation of the values actually drawn. */
 "use client";
+
 import type { ChartReading as Reading } from "@/lib/chartReading";
 import type { HitTarget } from "@/lib/chartTooltip";
 
@@ -11,7 +12,7 @@ export function ChartReading({ reading, onShow, onTable, isPinned = () => false 
 }) {
   return (
     <details className="loom-chart-reading group shrink-0 border-b border-loom-border bg-loom-surface text-loom-text max-h-[40%] overflow-auto">
-      <summary className="cursor-pointer px-3 py-2 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-loom-accent">
+      <summary className="cursor-pointer px-3 py-2 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent">
         <span className="font-semibold text-loom-accent mr-2">At a glance</span>
         <span>{reading.headline}</span>
       </summary>
@@ -20,7 +21,7 @@ export function ChartReading({ reading, onShow, onTable, isPinned = () => false 
         <div className="flex flex-wrap gap-2">
           {reading.facts.map((fact, index) => (
             <button key={`${fact.title}-${index}`} type="button" onClick={() => onShow(fact.hit)}
-              className="flex-1 min-w-[8rem] text-left rounded-lg border border-loom-border bg-loom-elevated px-3 py-2 hover:border-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-loom-accent"
+              className="flex-1 min-w-[8rem] text-left rounded-lg border border-loom-border bg-loom-elevated px-3 py-2 hover:border-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
               aria-pressed={isPinned(fact.hit)}
               aria-label={`${isPinned(fact.hit) ? "Unpin" : "Pin"} ${fact.title.toLowerCase()}: ${fact.label}, ${fact.value}`}>
               <span className="block text-2xs text-loom-muted">{fact.title}</span>

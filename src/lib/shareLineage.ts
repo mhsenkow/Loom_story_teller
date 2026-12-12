@@ -62,19 +62,39 @@ export function chartEncodedColumnNames(chart: ChartLink | null | undefined): st
   return [...new Set(names)];
 }
 
-/**
- * Local / uploaded files default to image-only publish; public streams and
- * https catalog sources may default to including a data snapshot.
- */
+/** Public links default to image-only; recipients opt in to attach a data snapshot. */
 export function defaultIncludeShareData(
-  file: Pick<FileEntry, "path" | "sourceUrl"> | null | undefined,
+  _file: Pick<FileEntry, "path" | "sourceUrl"> | null | undefined,
 ): boolean {
-  if (!file?.path) return false;
-  if (file.path.startsWith("stream://")) return true;
-  if (file.path.startsWith("mock://")) return true;
-  const url = file.sourceUrl?.trim() ?? "";
-  if (/^https?:\/\//i.test(url)) return true;
   return false;
+}
+
+export function shareIncludeDataDetail(input: {
+  includeData: boolean;
+  previewRows: number;
+  previewCols: number;
+  columnNames: string[];
+  totalRows?: number;
+}): string {
+  const cols =
+    input.previewCols === 0
+      ? "no columns loaded"
+      : `${input.previewCols} column${input.previewCols === 1 ? "" : "s"}`;
+  const rowCap =
+    (input.totalRows ?? 0) > input.previewRows
+      ? ` · capped at 2,500 of ${(input.totalRows ?? 0).toLocaleString()}`
+      : "";
+  const names =
+    input.columnNames.length > 0
+      ? ` (${input.columnNames.slice(0, 4).join(", ")}${
+          input.columnNames.length > 4 ? "…" : ""
+        })`
+      : "";
+  const size = `${input.previewRows.toLocaleString()} rows · ${cols}${names}${rowCap}`;
+  if (!input.includeData) {
+    return `${size}. Off — the link is image-only; your table stays on this device until you turn this on.`;
+  }
+  return `${size}. Anyone on loom.ibm.io can reopen the chart from this snapshot.`;
 }
 
 export function buildShareDataSnapshot(input: {

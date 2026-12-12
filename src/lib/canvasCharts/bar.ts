@@ -1,22 +1,24 @@
-import { filterKeysByXView } from "../cartesianXView";
-import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
-import { chartNumber } from "../chartNumbers";
-import { fillMaterialPath } from "./material";
 // =================================================================
 // Canvas 2D bar and histogram renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
-import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
+import { filterKeysByXView } from "../cartesianXView";
 import { classifyKeys, formatAxisValue, formatDataValue, histogramBins, linear, niceZeroScale } from "../chartAxes";
 import { DEFAULT_TOP_N, clampTopN } from "../chartFacets";
+import { drawEmptyMessage, resolveChartInk } from "../chartInk";
+import { contrastingInk } from "../chartLayout";
 import { drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks } from "../chartLooks";
+import { chartNumber } from "../chartNumbers";
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { type BarFacetHitPayload, formatTooltipNumber } from "../chartTooltip";
-import { type YAggregateOption } from "../recommendations";
-import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
-import { contrastingInk } from "../chartLayout";
 import { chartTypeRamp } from "../chartType";
+import { type YAggregateOption } from "../recommendations";
+import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
+import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
+import { canvasThemeMuted } from "./chartTheme";
+import { fillMaterialPath } from "./material";
+import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { DEFAULT_COLORS } from "./shared";
 export type BarModel = { entries: [string, number][]; rowCounts: Map<string, number>; ordered: boolean };
 
@@ -32,7 +34,7 @@ export function computeBarModel(rows: unknown[][], xi: number, yi: number, agg: 
     if (yi < 0 || agg === "count") groups.get(k)!.push(1);
     else {
       const v = chartNumber(r[yi]);
-      if (!isNaN(v)) groups.get(k)!.push(v);
+      if (Number.isFinite(v)) groups.get(k)!.push(v);
     }
   }
   const all = [...groups.entries()].filter(([, vals]) => vals.length > 0).map(([label, vals]) => [label, aggregateValues(vals, agg)] as [string, number]);
@@ -78,7 +80,7 @@ export function renderFullBar(
     : null;
   const cornerR = opts?.barCornerRadius ?? 3;
   const showDataLabels = opts?.showDataLabels ?? false;
-  const axisLabelColor = opts?.axisLabelColor ?? "#6b6b78";
+  const axisLabelColor = canvasThemeMuted(opts);
   const rect = plotOf(w, h, pad, opts);
   const chartW = rect.right - rect.left;
   const xName = fieldLabel(opts, xi, "category");
@@ -196,7 +198,19 @@ export function renderFullBar(
     const keep = new Set(filterKeysByXView(entries.map((e) => e[0]), opts.cartesianXView));
     entries = entries.filter((e) => keep.has(e[0]));
   }
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    drawEmptyMessage(
+      ctx,
+      w,
+      h,
+      "No groups to plot",
+      resolveChartInk(opts ?? {}),
+      opts?.fontFamily ?? "Inter",
+      !!opts?.mini,
+      opts?.axisFontSize,
+    );
+    return;
+  }
   const n = entries.length;
   const vals = entries.map((e) => e[1]);
   // Ordered bars: ghost the earlier half onto the later half (same contract as line/area).

@@ -34,6 +34,7 @@ export function toggleChartFocus(): boolean {
   return true;
 }
 
+/** Leave chart focus and exit fullscreen when this module requested it. */
 export function exitChartFocus(): void {
   if (useLoomStore.getState().chartFocus) useLoomStore.getState().setChartFocus(false);
   if (typeof document === "undefined") return;

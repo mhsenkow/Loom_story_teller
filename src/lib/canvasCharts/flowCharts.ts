@@ -1,9 +1,9 @@
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Canvas 2D treemap, force bubble, sankey, network and arc-diagram renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
+import { chartNumber } from "../chartNumbers";
 import { aggregateValues, fieldLabel, pushHit, setLegend, valueTitle } from "./plumbing";
 import { formatDataValue } from "../chartAxes";
 import { clampTopN } from "../chartFacets";
@@ -16,7 +16,7 @@ import { type YAggregateOption } from "../recommendations";
 import { axisFont, widestText } from "./axisHelpers";
 import { DEFAULT_COLORS } from "./shared";
 import { chartFont, chartTypeRamp } from "../chartType";
-
+import { canvasLabelInk, canvasThemeBg, canvasThemeMuted, canvasThemeText } from "./chartTheme";
 export type TreemapItem = { label: string; value: number; cat: string };
 export type TreemapRect = TreemapItem & { x: number; y: number; w: number; h: number };
 
@@ -110,7 +110,7 @@ export function renderFullTreemap(ctx: CanvasRenderingContext2D, rows: unknown[]
     ctx.fillStyle = fill;
     ctx.globalAlpha = alpha;
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.lineWidth = 2;
     ctx.globalAlpha = 1;
     ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
@@ -217,7 +217,7 @@ export function renderFullForceBubble(ctx: CanvasRenderingContext2D, rows: unkno
     ctx.beginPath();
     ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.globalAlpha = 1;
     ctx.lineWidth = 1.5;
     ctx.stroke();
@@ -254,8 +254,9 @@ export function renderFullSankey(ctx: CanvasRenderingContext2D, rows: unknown[][
   const palette = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.4;
 
-  const targetIdx = ci >= 0 ? ci : yi;
+  const targetIdx = ci >= 0 ? ci : yi >= 0 ? yi : -1;
   if (targetIdx < 0) return;
+  const weightIdx = yi >= 0 && yi !== targetIdx ? yi : -1;
 
   const flows = new Map<string, number>();
   const sourceTotals = new Map<string, number>();
@@ -263,9 +264,9 @@ export function renderFullSankey(ctx: CanvasRenderingContext2D, rows: unknown[][
   for (const r of rows) {
     const src = String(r[xi]);
     const tgt = String(r[targetIdx]);
-    const v = yi >= 0 && targetIdx !== yi ? chartNumber(r[yi]) : 1;
-    if (yi >= 0 && targetIdx !== yi && isNaN(v)) continue;
-    const val = Math.abs(yi >= 0 && targetIdx !== yi ? v : 1);
+    const v = weightIdx >= 0 ? chartNumber(r[weightIdx]) : 1;
+    if (weightIdx >= 0 && isNaN(v)) continue;
+    const val = Math.abs(weightIdx >= 0 ? v : 1);
     const key = `${src}\0${tgt}`;
     flows.set(key, (flows.get(key) ?? 0) + val);
     sourceTotals.set(src, (sourceTotals.get(src) ?? 0) + val);
@@ -355,7 +356,7 @@ export function renderFullSankey(ctx: CanvasRenderingContext2D, rows: unknown[][
     const r = sourceY.get(s)!;
     ctx.fillStyle = srcColor(s);
     ctx.fillRect(leftX, r.y, nodeW, r.h);
-    ctx.fillStyle = opts?.themeText ?? opts?.axisLabelColor ?? "#8b8b98";
+    ctx.fillStyle = canvasLabelInk(opts);
     ctx.textAlign = "right";
     ctx.fillText(fitTextEllipsis(ctx, s, gutterL - 8), leftX - 5, r.y + r.h / 2);
     pushHit(opts, {
@@ -366,9 +367,9 @@ export function renderFullSankey(ctx: CanvasRenderingContext2D, rows: unknown[][
   }
   for (const t of sortedTargets) {
     const r = targetY.get(t)!;
-    ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+    ctx.fillStyle = canvasThemeMuted(opts);
     ctx.fillRect(rightX, r.y, nodeW, r.h);
-    ctx.fillStyle = opts?.themeText ?? opts?.axisLabelColor ?? "#8b8b98";
+    ctx.fillStyle = canvasLabelInk(opts);
     ctx.textAlign = "left";
     ctx.fillText(fitTextEllipsis(ctx, t, gutterR - 8), rightX + nodeW + 5, r.y + r.h / 2);
     pushHit(opts, {
@@ -387,7 +388,7 @@ export function renderFullNetwork(ctx: CanvasRenderingContext2D, rows: unknown[]
   const palette = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.85;
   const fontFamily = opts?.fontFamily ?? "Inter";
-  const targetIdx = ci >= 0 ? ci : -1;
+  const targetIdx = ci >= 0 ? ci : yi >= 0 ? yi : -1;
   if (targetIdx < 0) return;
   const weightIdx = yi >= 0 && yi !== targetIdx ? yi : -1;
   const graph = buildFlowGraph(rows, xi, targetIdx, weightIdx);
@@ -415,7 +416,7 @@ export function renderFullNetwork(ctx: CanvasRenderingContext2D, rows: unknown[]
 
   const sName = fieldLabel(opts, xi, "source");
   const tName = fieldLabel(opts, targetIdx, "target");
-  const wTitle = weightIdx >= 0 ? fieldLabel(opts, weightIdx, "weight") : "Links";
+  const wTitle = weightIdx >= 0 ? fieldLabel(opts, weightIdx, "weight") : "Link count";
   ctx.globalAlpha = 1;
   for (const n of nodes) {
     const fill = nodeColor.get(n.id) ?? palette[0]!;
@@ -424,7 +425,7 @@ export function renderFullNetwork(ctx: CanvasRenderingContext2D, rows: unknown[]
     ctx.beginPath();
     ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.globalAlpha = 1;
     ctx.lineWidth = 1.5;
     ctx.stroke();
@@ -474,11 +475,11 @@ export function renderFullNetwork(ctx: CanvasRenderingContext2D, rows: unknown[]
           return Math.hypot(other.x - x, other.y - y) < other.r;
         }));
       if (!label) continue;
-      ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+      ctx.strokeStyle = canvasThemeBg(opts);
       ctx.lineWidth = 3;
       ctx.lineJoin = "round";
       ctx.strokeText(label.text, label.x, label.y + fs / 2);
-      ctx.fillStyle = opts?.themeText ?? "#ececf1";
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.fillText(label.text, label.x, label.y + fs / 2);
       placed.push(label);
     }
@@ -494,7 +495,7 @@ export function renderFullArcDiagram(ctx: CanvasRenderingContext2D, rows: unknow
   const palette = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.75;
   const fontFamily = opts?.fontFamily ?? "Inter";
-  const targetIdx = ci >= 0 ? ci : -1;
+  const targetIdx = ci >= 0 ? ci : yi >= 0 ? yi : -1;
   if (targetIdx < 0) return;
   const weightIdx = yi >= 0 && yi !== targetIdx ? yi : -1;
   const graph = buildFlowGraph(rows, xi, targetIdx, weightIdx, { maxNodes: 28, maxEdges: 60 });
@@ -517,7 +518,7 @@ export function renderFullArcDiagram(ctx: CanvasRenderingContext2D, rows: unknow
 
   const sName = fieldLabel(opts, xi, "source");
   const tName = fieldLabel(opts, targetIdx, "target");
-  const wTitle = weightIdx >= 0 ? fieldLabel(opts, weightIdx, "weight") : "Links";
+  const wTitle = weightIdx >= 0 ? fieldLabel(opts, weightIdx, "weight") : "Link count";
   ctx.globalAlpha = 1;
   for (const n of nodes) {
     const fill = nodeColor.get(n.id) ?? palette[0]!;
@@ -525,14 +526,14 @@ export function renderFullArcDiagram(ctx: CanvasRenderingContext2D, rows: unknow
     ctx.beginPath();
     ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = opts?.themeBg ?? "#0e0e12";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
     ctx.save();
     ctx.translate(n.x, n.y + n.r + 3);
     ctx.rotate(-Math.PI / 4);
-    ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+    ctx.fillStyle = canvasThemeMuted(opts);
     ctx.font = chartFont(chartTypeRamp(opts?.axisFontSize).mark, fontFamily, 500);
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
@@ -551,5 +552,3 @@ export function renderFullArcDiagram(ctx: CanvasRenderingContext2D, rows: unknow
   ctx.textBaseline = "alphabetic";
   setLegend(opts, nodes.slice(0, 8).map((n) => ({ label: n.id, color: nodeColor.get(n.id) ?? palette[0]! })));
 }
-
-// --- Pareto (ranked bars + cumulative %) ---

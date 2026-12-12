@@ -32,8 +32,12 @@ export function ChartSocialRail({ orientation }: { orientation: "vertical" | "ho
 
   if (!enabled || !target) return null;
   return (
-    <div className="chart-social-rail" data-orientation={orientation}>
+    <aside
+      className="chart-social-rail"
+      data-orientation={orientation}
+      aria-label="Community votes and comments"
+    >
       <VoteControl socialKey={target.key} meta={{ title: target.title, link: target.link }} variant="stage" />
-    </div>
+    </aside>
   );
 }

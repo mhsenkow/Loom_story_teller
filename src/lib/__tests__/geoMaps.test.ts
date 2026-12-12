@@ -21,6 +21,7 @@ import {
   getGeoMapRandomEncoding,
   buildGeoMapRec,
   geoMapRecommendationReason,
+  groupGeoTrailPaths,
 } from "../geoMaps";
 import type { ColumnInfo } from "../store";
 
@@ -90,6 +91,7 @@ describe("geoMaps", () => {
     expect(GEO_MAP_KINDS).toContain("globe");
     expect(GEO_MAP_KINDS).toContain("globeTrail");
     expect(GEO_MAP_KINDS).toContain("arcMap");
+    expect(GEO_MAP_KINDS).toContain("vectorMap");
     for (const k of GEO_MAP_KINDS) {
       expect(isGeoMapKind(k)).toBe(true);
       expect(isGeoFamilyKind(k)).toBe(true);
@@ -120,5 +122,30 @@ describe("geoMaps", () => {
     const enc = getGeoMapRandomEncoding(geoCols, "choropleth");
     expect(enc).not.toBeNull();
     expect(["country", "state", "cca3"]).toContain(enc!.xField);
+  });
+
+  it("groups trail paths by trailId and sorts by timeField", () => {
+    const columns = ["id", "ts", "longitude", "latitude"];
+    const rows = [
+      ["a", 3, 10, 20],
+      ["a", 1, 11, 21],
+      ["b", 2, 12, 22],
+      ["b", 4, 13, 23],
+    ];
+    type Pt = { lon: number; lat: number; category: number; size: number; row: unknown[]; rowIndex: number };
+    const pts: Pt[] = rows.map((r, rowIndex) => ({
+      lon: r[2] as number,
+      lat: r[3] as number,
+      category: 0,
+      size: NaN,
+      row: r,
+      rowIndex,
+    }));
+    const groups = groupGeoTrailPaths(rows, columns, pts, "id", "ts");
+    expect(groups.size).toBe(2);
+    const trailA = groups.get(0)!;
+    expect(trailA.map((p) => p.row[1])).toEqual([1, 3]);
+    const trailB = groups.get(1)!;
+    expect(trailB.map((p) => p.row[1])).toEqual([2, 4]);
   });
 });

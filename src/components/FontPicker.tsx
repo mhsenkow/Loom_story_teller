@@ -211,6 +211,7 @@ export function FontPicker({
               setActive(0);
             }}
             onKeyDown={(event) => {
+              if (!options.length) return;
               let next = Math.min(active, options.length - 1);
               if (event.key === "ArrowDown") next = (next + 1) % options.length;
               else if (event.key === "ArrowUp")
@@ -221,7 +222,6 @@ export function FontPicker({
                 return;
               } else return;
               event.preventDefault();
-              if (!options.length) return;
               setActive(next);
               document
                 .getElementById(`${id}-option-${next}`)
@@ -257,7 +257,10 @@ export function FontPicker({
                 >
                   {option.name}
                   <span aria-hidden>
-                    {option.family === (value ?? "") ? " ✓" : ""}
+                    {option.family ===
+                    (value === "inherit" ? "" : (value ?? ""))
+                      ? " ✓"
+                      : ""}
                   </span>
                 </span>
                 <small>
@@ -283,6 +286,7 @@ export function FontPicker({
             <button
               type="button"
               className="underline text-loom-accent"
+              aria-label={`Retry loading ${family}`}
               onClick={() => setRetry((n) => n + 1)}
             >
               Retry font

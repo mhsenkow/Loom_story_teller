@@ -3,6 +3,7 @@ import {
   buildShareDataSnapshot,
   chartEncodedColumnNames,
   defaultIncludeShareData,
+  shareIncludeDataDetail,
   parseShareDataSnapshot,
   SHARE_DATA_MAX_ROWS,
   sharedStoryPath,
@@ -89,16 +90,30 @@ describe("shareLineage", () => {
     ).toEqual(["x", "y", "group", "mood"]);
   });
 
-  it("defaults include-data off for local files and on for streams", () => {
+  it("defaults include-data off for every source", () => {
     expect(defaultIncludeShareData({ path: "/Users/me/secret.csv" })).toBe(false);
     expect(defaultIncludeShareData({ path: "web://upload/foo.csv" })).toBe(false);
-    expect(defaultIncludeShareData({ path: "stream://usgs" })).toBe(true);
+    expect(defaultIncludeShareData({ path: "stream://usgs" })).toBe(false);
     expect(
       defaultIncludeShareData({
         path: "web://catalog/a.csv",
         sourceUrl: "https://example.com/a.csv",
       }),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it("shareIncludeDataDetail differs when the toggle is on vs off", () => {
+    const base = {
+      previewRows: 100,
+      previewCols: 2,
+      columnNames: ["x", "y"],
+      totalRows: 500,
+    };
+    const off = shareIncludeDataDetail({ ...base, includeData: false });
+    const on = shareIncludeDataDetail({ ...base, includeData: true });
+    expect(off).toMatch(/image-only/i);
+    expect(on).toMatch(/reopen the chart/i);
+    expect(off).not.toBe(on);
   });
 
   it("rejects object cells and javascript: source URLs", () => {

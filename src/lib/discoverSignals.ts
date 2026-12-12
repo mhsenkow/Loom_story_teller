@@ -26,6 +26,7 @@ export interface DiscoverInsight {
   /** Strength for editorial ranking, not a probability. */
   strength: number;
 }
+
 export interface DiscoverAssessment {
   quality: number;
   insight: DiscoverInsight;
@@ -74,6 +75,8 @@ export function createDiscoverAssessor(
   const grain = SOURCE_BY_KIND[source as SourceKind]?.grain;
   /** What one row is, for count headlines. */
   const rowNoun = grain === "event" ? "events" : grain === "reading" ? "readings" : "entries";
+  const rowNounSingular =
+    grain === "event" ? "event" : grain === "reading" ? "reading" : "entry";
   const rowsFor = (chart: ChartRecommendation) => {
     const key = `${chart.timeWindowField ?? ""}|${chart.timeWindow ?? "all"}`;
     if (!windows.has(key))
@@ -197,7 +200,11 @@ export function createDiscoverAssessor(
       )
         numericFields.add(chart.yField);
       // Connected scatter's Size slot is its Order — a date is the usual pick.
-      for (const f of [chart.kind === "connectedScatter" ? null : chart.sizeField, chart.y2Field])
+      // Gantt size is an end timestamp, not a measure — don't require numeric variance.
+      for (const f of [
+        chart.kind === "connectedScatter" || chart.kind === "gantt" ? null : chart.sizeField,
+        chart.y2Field,
+      ])
         if (f) numericFields.add(f);
       let quality = 70;
       if (chart.emojiField) {
@@ -298,7 +305,20 @@ export function createDiscoverAssessor(
         const p = profile(chart.yField, key, rows);
         if (p.min <= 0 || p.max / p.min < 10) return fail("log_unhelpful");
       }
-      if (family === "trend") {
+      // Gantt lanes are categories × start times — not a numeric series on X.
+      if (chart.kind === "gantt") {
+        const lanes = distinct(chart.xField);
+        if (lanes < 2 || lanes > 40) return fail("gantt_thin");
+        if (!chart.yField || yi < 0) return fail("gantt_no_start");
+        let withStart = 0;
+        for (const row of rows) {
+          if (row[xi] == null || row[xi] === "") continue;
+          if (row[yi] == null || row[yi] === "") continue;
+          withStart++;
+        }
+        if (withStart < 2) return fail("gantt_thin");
+        quality += Math.min(8, Math.log2(withStart + 1) * 2);
+      } else if (family === "trend") {
         const positions = distinct(chart.xField);
         if (positions < 3) return fail("short_trend");
         const ci = indices.get(chart.colorField ?? chart.rowField ?? "") ?? -1;
@@ -486,8 +506,8 @@ export function createDiscoverAssessor(
       } else if (chart.anomalyHighlight && measure) {
         insight = {
           label: "Outliers worth a look",
-          headline: `${measure.outliers} unusual ${measure.outliers === 1 ? "reading" : "readings"} in ${discoverFieldLabel(chart.yField!)}`,
-          detail: `${measure.outliers} of ${measure.values.length.toLocaleString()} readings sit more than 2.5 standard deviations from the mean.`,
+          headline: `${measure.outliers} unusual ${measure.outliers === 1 ? rowNounSingular : rowNoun} in ${discoverFieldLabel(chart.yField!)}`,
+          detail: `${measure.outliers} of ${measure.values.length.toLocaleString()} ${rowNoun} sit more than 2.5 standard deviations from the mean.`,
           strength: 0.8,
         };
       } else if (family === "trend" && chart.yField) {
@@ -557,10 +577,29 @@ export function createDiscoverAssessor(
             insight = {
               label: "See the spread",
               headline: `${cap(discoverFieldLabel(field))}: ${formatDiscoverValue(p.min, field, source)} to ${formatDiscoverValue(p.max, field, source)}${p.outliers ? `, with ${p.outliers} far from the rest` : ""}`,
-              detail: `${discoverFieldLabel(field)} ranges from ${formatDiscoverValue(p.min, field, source)} to ${formatDiscoverValue(p.max, field, source)} across ${p.values.length.toLocaleString()} readings.`,
+              detail: `${discoverFieldLabel(field)} ranges from ${formatDiscoverValue(p.min, field, source)} to ${formatDiscoverValue(p.max, field, source)} across ${p.values.length.toLocaleString()} ${rowNoun}.`,
               strength: p.outliers ? 0.75 : 0.45,
             };
         }
+      } else if (chart.kind === "gantt") {
+        const groups = new Map<string, number>();
+        for (const row of rows) {
+          if (row[xi] == null || row[xi] === "" || row[yi] == null || row[yi] === "") continue;
+          const label = String(row[xi]);
+          groups.set(label, (groups.get(label) ?? 0) + 1);
+        }
+        const ordered = [...groups].sort((a, b) => b[1] - a[1]);
+        if (ordered.length < 2) return fail("gantt_thin");
+        const [leadLabel, leadCount] = ordered[0]!;
+        const leader = groupName(leadLabel, chart.xField);
+        const total = ordered.reduce((s, [, n]) => s + n, 0);
+        insight = {
+          label: "Interval coverage",
+          headline: `${cap(leader.slice(0, 60))} has the most intervals (${numFormat(leadCount)})`,
+          detail: `${leader.slice(0, 80)} accounts for ${numFormat(leadCount)} of ${numFormat(total)} timed intervals across ${ordered.length} ${discoverFieldLabel(chart.xField)} lanes.`,
+          question: `Which ${discoverFieldLabel(chart.xField)} spans the timeline?`,
+          strength: 0.45,
+        };
       } else if (
         ["comparison", "composition"].includes(family) &&
         !["pyramid", "slope", "dumbbell"].includes(chart.kind)
@@ -626,7 +665,7 @@ export function createDiscoverAssessor(
                 : how === "max"
                   ? `${cap(leader.slice(0, 60))} has the highest ${measureName}: ${leadValue}`
                   : how === "min"
-                    ? `${cap(leader.slice(0, 60))} has the highest low for ${measureName}: ${leadValue}`
+                    ? `${cap(leader.slice(0, 60))} has the highest minimum ${measureName}: ${leadValue}`
                     : `${cap(leader.slice(0, 60))} leads in ${measureName}: ${leadValue}`,
           detail: concentrated
             ? `${leader.slice(0, 80)} accounts for ${(share * 100).toFixed(1)}% of the observed total across ${k} groups.`

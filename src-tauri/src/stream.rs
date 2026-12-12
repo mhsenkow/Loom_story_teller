@@ -1,6 +1,9 @@
 // =================================================================
 // Loom — Wikimedia Live Stream Ingestion
 // =================================================================
+// Recent-change SSE from stream.wikimedia.org → `wiki_stream` in DuckDB.
+// Event shape mirrors `src/lib/webStreams.ts` (`parseWikiEvent`).
+// =================================================================
 
 use crate::db::{ColumnInfo, LoomDb, QueryResult};
 use crate::http_client::build_loom_sse_client;
@@ -11,7 +14,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinHandle;
 
@@ -61,7 +64,7 @@ pub struct StreamState {
     pub started_at: Arc<TokioMutex<Option<i64>>>,
     cancel_token: Arc<TokioMutex<Option<tokio::sync::oneshot::Sender<()>>>>,
     cancel_flag: Arc<AtomicBool>,
-    events_last_check: Arc<TokioMutex<(u64, std::time::Instant)>>,
+    events_last_check: Arc<TokioMutex<(u64, Instant)>>,
     generation: Arc<AtomicU64>,
     worker: Arc<TokioMutex<StreamWorker>>,
     last_error: Arc<TokioMutex<Option<String>>>,
@@ -75,7 +78,7 @@ impl StreamState {
             started_at: Arc::new(TokioMutex::new(None)),
             cancel_token: Arc::new(TokioMutex::new(None)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
-            events_last_check: Arc::new(TokioMutex::new((0, std::time::Instant::now()))),
+            events_last_check: Arc::new(TokioMutex::new((0, Instant::now()))),
             generation: Arc::new(AtomicU64::new(0)),
             worker: Arc::new(TokioMutex::new(None)),
             last_error: Arc::new(TokioMutex::new(None)),
@@ -88,8 +91,8 @@ impl StreamState {
         let started = *self.started_at.lock().await;
         let uptime = started
             .map(|s| {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs() as i64;
                 (now - s).max(0) as f64
@@ -100,7 +103,7 @@ impl StreamState {
         let elapsed = last.1.elapsed().as_secs_f64().max(0.001);
         let delta = total.saturating_sub(last.0);
         let eps = delta as f64 / elapsed;
-        *last = (total, std::time::Instant::now());
+        *last = (total, Instant::now());
 
         let buffer_rows = db
             .conn
@@ -169,8 +172,8 @@ pub(crate) fn parse_sse_event(data: &str) -> Option<WikiEditEvent> {
     let v: serde_json::Value = serde_json::from_str(data).ok()?;
     let obj = v.as_object()?;
     obj.get("meta")?.as_object()?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     // meta.id is a UUID; the top-level rc `id` is the numeric one the web dedupes on.
     let id = obj
@@ -356,8 +359,8 @@ pub async fn start_stream(db: Arc<LoomDb>, state: Arc<StreamState>) -> Result<()
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
     *state.cancel_token.lock().await = Some(cancel_tx);
 
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
     *state.started_at.lock().await = Some(now);

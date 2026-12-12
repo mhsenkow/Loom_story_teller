@@ -88,9 +88,10 @@ export default function SettingsTab() {
             System
           </button>
           {THEMES.map((t) => (
-            <button aria-label={THEME_LABEL[t]}
+            <button
               key={t}
               type="button"
+              aria-label={THEME_LABEL[t]}
               aria-pressed={themePref === t}
               onClick={() => setAppSettings((prev) => ({ ...prev, theme: t as AppTheme }))}
               className={`px-2 py-1.5 text-2xs rounded-md border text-left transition-colors ${
@@ -121,7 +122,8 @@ export default function SettingsTab() {
       <div className="loom-pairing-card">
         <label htmlFor="loom-follow-theme" className="flex items-center justify-between gap-3 cursor-pointer">
           <span className="text-sm font-semibold">Follow theme</span>
-          <input id="loom-follow-theme" type="checkbox" aria-label="Follow theme" checked={!!appSettings.themePairing}
+          <input id="loom-follow-theme" type="checkbox" checked={!!appSettings.themePairing}
+            aria-label="Follow theme"
             onChange={(event) => setAppSettings((prev) => ({ ...prev, themePairing: event.target.checked }))} />
         </label>
         <p className="text-2xs text-loom-label mt-2">{themePref === "system" ? "System follows your device’s light/dark appearance with neutral type and chrome." : THEME_PAIRINGS[normalizeTheme(themePref)].description}</p>
@@ -170,6 +172,8 @@ export default function SettingsTab() {
             <button
               key={s.value}
               type="button"
+              aria-pressed={appSettings.fontScale === s.value}
+              aria-label={`UI scale ${s.label}`}
               onClick={() => setAppSettings((prev) => ({ ...prev, fontScale: s.value }))}
               className={`px-3 py-1.5 text-xs rounded-md border transition-colors ${
                 appSettings.fontScale === s.value
@@ -191,6 +195,7 @@ export default function SettingsTab() {
             checked={appSettings.reducedMotion}
             onChange={(e) => setAppSettings((prev) => ({ ...prev, reducedMotion: e.target.checked }))}
             className="rounded border-loom-border accent-loom-accent"
+            aria-label="Reduce motion"
           />
           <span className="text-xs text-loom-text">Reduce motion</span>
         </label>
@@ -200,6 +205,7 @@ export default function SettingsTab() {
             checked={!!appSettings.colorblindCharts}
             onChange={(e) => setAppSettings((prev) => ({ ...prev, colorblindCharts: e.target.checked }))}
             className="rounded border-loom-border accent-loom-accent"
+            aria-label="Colorblind chart palette"
           />
           <span className="text-xs text-loom-text">Colorblind chart palette</span>
         </label>
@@ -286,7 +292,7 @@ function LocalAiSettings() {
           />
           <datalist id="loom-ollama-models">
             {models.map((m) => (
-              <option key={m} value={m} />
+              <option key={m} value={m} label={m} />
             ))}
           </datalist>
         </label>
@@ -342,15 +348,29 @@ function DiscoverFunnelPanel() {
   if (!feeds.length) return null;
   const topDrops = (drops: Record<string, number>) =>
     Object.entries(drops).sort(([, a], [, b]) => b - a).slice(0, 3).map(([r, n]) => `${r}(${n})`).join(", ");
+  const globalDrops: Record<string, number> = {};
+  for (const kind of feeds) {
+    const f = funnels[kind]!;
+    for (const [reason, n] of Object.entries({ ...f.qualifyDrops, ...f.assessDrops })) {
+      globalDrops[reason] = (globalDrops[reason] ?? 0) + n;
+    }
+  }
+  const globalTop = topDrops(globalDrops);
   return (
     <details className="mt-2">
       <summary className="text-2xs text-loom-muted cursor-pointer">Discover funnel ({feeds.length} feeds)</summary>
+      {globalTop ? (
+        <p className="text-2xs text-loom-muted mt-1">Top drop reasons (scan): {globalTop}</p>
+      ) : null}
       <div className="overflow-auto max-h-72 mt-1">
         <table className="text-2xs w-full border-collapse">
           <thead>
             <tr className="text-left text-loom-label">
-              <th className="pr-2">Feed</th><th className="pr-2">Gen</th><th className="pr-2">Qual</th>
-              <th className="pr-2">Assd</th><th className="pr-2">Kept</th><th>Top drops</th>
+              <th className="pr-2">Feed</th>              <th className="pr-2" title="Generated">Gen</th>
+              <th className="pr-2" title="Qualified">Qual</th>
+              <th className="pr-2" title="Assessed">Assd</th>
+              <th className="pr-2">Kept</th>
+              <th>Top drops</th>
             </tr>
           </thead>
           <tbody>

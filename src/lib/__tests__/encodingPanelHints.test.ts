@@ -2,7 +2,7 @@
  * Encoding panel inline hints — dumbbell, split, Top N, color cardinality, skew.
  */
 import { describe, it, expect } from "vitest";
-import { encodingPanelHints, chartCapabilities, encodingDropAllowed } from "../chartSupport";
+import { encodingPanelHints, chartCapabilities, encodingDropAllowed, yLogScaleBlockedReason } from "../chartSupport";
 import type { ChartRecommendation } from "../recommendations";
 import type { ColumnInfo } from "../store";
 
@@ -117,6 +117,14 @@ describe("chartCapabilities advanced encoding", () => {
     expect(chartCapabilities("histogram").tickLabelRotation).toBe(true);
     expect(chartCapabilities("bar").tickLabelRotation).toBe(false);
     expect(chartCapabilities("line").tickLabelRotation).toBe(false);
+  });
+});
+
+describe("yLogScaleBlockedReason", () => {
+  it("blocks log when min is zero or negative", () => {
+    expect(yLogScaleBlockedReason("y", [col("y", { min_value: "-2", max_value: "10" })])).toMatch(/Symlog/);
+    expect(yLogScaleBlockedReason("y", [col("y", { min_value: "0", max_value: "10" })])).toMatch(/Symlog/);
+    expect(yLogScaleBlockedReason("y", [col("y", { min_value: "1", max_value: "10" })])).toBeNull();
   });
 });
 

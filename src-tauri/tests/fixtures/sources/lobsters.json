@@ -1,0 +1,22 @@
+[
+  {
+    "short_id": "abc123",
+    "title": "Building local-first charts",
+    "submitter_user": { "username": "alice" },
+    "score": 42,
+    "comment_count": 7,
+    "url": "https://example.com/charts",
+    "tags": ["visualization", "rust"],
+    "created_at": "2026-10-01T15:00:00.000Z"
+  },
+  {
+    "short_id": "def456",
+    "title": "Another story",
+    "submitter_user": "bob",
+    "score": 10,
+    "comment_count": 1,
+    "url": "https://example.com/b",
+    "tags": "databases",
+    "created_at": "2026-10-01T14:00:00.000Z"
+  }
+]

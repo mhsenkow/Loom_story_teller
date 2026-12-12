@@ -47,7 +47,9 @@ import {
   buildShareDataSnapshot,
   chartEncodedColumnNames,
   defaultIncludeShareData,
+  shareIncludeDataDetail,
 } from "@/lib/shareLineage";
+import { SpecParityBadge } from "@/components/detail/SpecParityBadge";
 import { getFocusableElements, trapTabKey } from "@/lib/focusTrap";
 import { useShellMode } from "@/lib/useMediaQuery";
 import { useKeyboardBottomInset } from "@/lib/useVisualViewport";
@@ -56,6 +58,7 @@ import {
   sharePreviewKeyFromStore,
   warmSharePreview,
 } from "@/lib/sharePreviewCache";
+import { specParityShareLine } from "@/lib/specParityUi";
 
 const CURRENT_FRAME: SocialPresetId = "current";
 /** Remembered Mastodon server (per device). */
@@ -187,7 +190,7 @@ function ShareSheetBody() {
 
   useEffect(() => {
     setIncludeData(defaultIncludeShareData(selectedFile));
-  }, [selectedFile?.path, selectedFile?.sourceUrl]);
+  }, [selectedFile]);
 
   // Keep headline field aligned with the chart title (overrides / rec changes).
   useEffect(() => {
@@ -201,7 +204,7 @@ function ShareSheetBody() {
     const cols = encoded.length ? encoded.filter((c) => allCols.includes(c)) : allCols;
     const rows = Math.min(sampleRows?.rows.length ?? 0, 2500);
     return { rows, cols: cols.length, columnNames: cols };
-  }, [sampleRows, activeChart?.id, selectedFile?.path]);
+  }, [sampleRows]);
 
   const caption = useMemo(() => {
     if (!activeChart) return "";
@@ -271,7 +274,7 @@ function ShareSheetBody() {
     // Once the visible frame is in, quietly render the link-card size so publishing doesn't wait.
     void linkCardCapture();
     return () => URL.revokeObjectURL(url);
-  }, [blob]);
+  }, [blob, linkCardCapture]);
 
   useEffect(() => {
     returnFocusRef.current = document.activeElement as HTMLElement | null;
@@ -363,16 +366,22 @@ function ShareSheetBody() {
     });
     const chart = chartLinkFromState(st);
     const encodedCols = chartEncodedColumnNames(chart);
-    const snapshot =
-      includeData
-        ? buildShareDataSnapshot({
-            sample: st.sampleRows,
-            file: st.selectedFile,
-            stats: st.columnStats,
-            chart,
-            columns: encodedCols.length ? encodedCols : null,
-          })
-        : null;
+    const snapshot = includeData
+      ? buildShareDataSnapshot({
+          sample: st.sampleRows,
+          file: st.selectedFile,
+          stats: st.columnStats,
+          chart,
+          columns: encodedCols.length ? encodedCols : null,
+        })
+      : null;
+    if (includeData && !snapshot) {
+      return {
+        url: "",
+        id: "",
+        error: "Include data is on but there’s no table to snapshot — load data or turn it off.",
+      };
+    }
     const { publicLoomWebOrigin } = await import("@/lib/publicOrigin");
     const html = buildChartSharePageHtml({
       title: headline,
@@ -391,12 +400,20 @@ function ShareSheetBody() {
           }
         : null,
     });
-    return publishStoryToWorker({
+    const published = await publishStoryToWorker({
       html,
       title: headline,
       ogImageDataUrl: image,
       data: snapshot ?? undefined,
     });
+    if (includeData && published?.url && !published.hasData) {
+      return {
+        url: "",
+        id: "",
+        error: "The data snapshot didn’t store on the server — try again or publish image-only.",
+      };
+    }
+    return published;
   };
 
   const handlePostToNeoSpace = async () => {
@@ -806,16 +823,13 @@ function ShareSheetBody() {
           <span>
             Include data with public link
             <span className="block text-2xs text-loom-muted mt-0.5 leading-snug">
-              {shareDataPreview.rows.toLocaleString()} rows · {shareDataPreview.cols} column{shareDataPreview.cols === 1 ? "" : "s"}
-              {shareDataPreview.columnNames.length
-                ? ` (${shareDataPreview.columnNames.slice(0, 4).join(", ")}${
-                    shareDataPreview.columnNames.length > 4 ? "…" : ""
-                  })`
-                : ""}
-              {(sampleRows?.total_rows ?? 0) > shareDataPreview.rows
-                ? ` · capped at 2,500 of ${(sampleRows?.total_rows ?? 0).toLocaleString()}`
-                : ""}
-              . Anyone on loom.ibm.io can reopen the chart.
+              {shareIncludeDataDetail({
+                includeData,
+                previewRows: shareDataPreview.rows,
+                previewCols: shareDataPreview.cols,
+                columnNames: shareDataPreview.columnNames,
+                totalRows: sampleRows?.total_rows,
+              })}
             </span>
           </span>
         </label>
@@ -841,7 +855,7 @@ function ShareSheetBody() {
   const previewBlock = (
     <div className={`flex flex-col ${split ? "h-full min-h-0" : ""}`}>
       {previewStale && (
-        <p role="status" className="text-2xs text-loom-warning-text mb-2 rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5">
+        <p role="status" aria-live="polite" className="text-2xs text-loom-warning-text mb-2 rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5">
           Preview image is stale — the chart encoding changed since this PNG was captured.
         </p>
       )}
@@ -852,8 +866,9 @@ function ShareSheetBody() {
           maxHeight: previewMaxH,
         }}
       >
-        <div className="relative max-w-full max-h-full overflow-hidden rounded-[var(--radius-lg)] shadow-loom-md bg-loom-surface">
+        <div className="relative max-w-full max-h-full overflow-hidden rounded-[var(--radius-lg)] shadow-loom-md bg-loom-surface" aria-busy={capturing}>
           {previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- canvas capture preview uses blob/data URLs
             <img
               src={previewUrl}
               alt={chartTitle || activeChart.title}
@@ -903,6 +918,8 @@ function ShareSheetBody() {
   const linkReady = Boolean(link) && busy !== "share";
   const destClass =
     "w-full min-h-12 px-4 py-2 text-left hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col justify-center";
+  const destCompactClass =
+    "w-full min-h-11 px-3 py-1.5 text-left hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col justify-center";
   const dest = ({ label, hint, onClick, disabled, expanded, compact }: { label: string; hint: string; onClick: () => void; disabled?: boolean; expanded?: boolean; compact?: boolean }) => (
     <button key={label} type="button" onClick={onClick} disabled={disabled} className={compact ? destCompactClass : destClass} aria-expanded={expanded}>
       <span className="text-sm text-loom-text flex items-center justify-between gap-2">
@@ -912,8 +929,6 @@ function ShareSheetBody() {
       <span className="text-2xs text-loom-muted leading-snug">{hint}</span>
     </button>
   );
-  const destCompactClass =
-    "w-full min-h-11 px-3 py-1.5 text-left hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col justify-center";
   /** Big tile for the featured networks. */
   const feature = ({ label, hint, onClick, disabled }: { label: string; hint: string; onClick: () => void; disabled?: boolean }) => (
     <button
@@ -928,7 +943,7 @@ function ShareSheetBody() {
     </button>
   );
   const chipClass =
-    "flex-1 min-h-11 rounded-md border border-loom-border text-xs text-loom-text hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col items-center justify-center leading-tight";
+    "flex-1 min-h-11 rounded-[var(--radius-md)] border border-loom-border text-xs text-loom-text hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col items-center justify-center leading-tight";
   const imageVia = desktopApp ? "Saved to Finder" : "Share sheet";
 
   const destinationList = destinations ? (
@@ -948,7 +963,7 @@ function ShareSheetBody() {
             }}
           >
             <label className="sr-only" htmlFor="share-mastodon-server">Your Mastodon server</label>
-            <input aria-label="Your server, e.g. mastodon.social"
+            <input
               id="share-mastodon-server"
               className="loom-input flex-1 min-w-0 text-sm"
               placeholder="Your server, e.g. mastodon.social"
@@ -960,11 +975,11 @@ function ShareSheetBody() {
               enterKeyHint="go"
               autoFocus
             />
-            <button type="submit" className="loom-btn-primary min-h-10 px-3 text-sm rounded-md">Post</button>
+            <button type="submit" className="loom-btn-primary min-h-10 px-3 text-sm rounded-[var(--radius-md)]">Post</button>
           </form>
         ) : null}
       {seenuHelp ? (
-        <div className="mt-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status">
+        <div className="mt-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status" aria-live="polite">
           <p className="text-loom-text font-medium mb-1">Finish on SeenU</p>
           <p className="mb-1.5">SeenU has no compose API — you attach the image and paste the caption yourself.</p>
           <ol className="list-decimal pl-4 space-y-0.5">
@@ -975,7 +990,7 @@ function ShareSheetBody() {
           <div className="mt-2 flex gap-3">
             <button type="button" className="text-loom-accent min-h-8" onClick={() => void copySeenuText()}>Copy caption again</button>
             <button type="button" className="text-loom-accent min-h-8" onClick={() => void saveSeenuImage()}>Save image again</button>
-            <a className="text-loom-accent min-h-8 inline-flex items-center" href={SEENU_URL} target="_blank" rel="noreferrer">Open SeenU</a>
+            <a className="text-loom-accent min-h-8 inline-flex items-center" href={SEENU_URL} target="_blank" rel="noreferrer" aria-label="Open SeenU in a new tab">Open SeenU</a>
           </div>
         </div>
       ) : null}
@@ -1014,7 +1029,7 @@ function ShareSheetBody() {
             {busy === "instagram" ? (
               <p className="text-2xs text-loom-muted" role="status">Sizing the image for Instagram…</p>
             ) : pendingImage ? (
-              <button type="button" onClick={() => void sendPendingImage()} className="loom-btn-primary w-full min-h-11 text-sm rounded-md">
+              <button type="button" onClick={() => void sendPendingImage()} className="loom-btn-primary w-full min-h-11 text-sm rounded-[var(--radius-md)]">
                 Send {pendingImage.kind === "post" ? "post" : "story"} image to Instagram
               </button>
             ) : (
@@ -1065,7 +1080,7 @@ function ShareSheetBody() {
           type="button"
           onClick={handleShare}
           disabled={!ready || busy !== null}
-          className="loom-btn-primary w-full min-h-12 text-sm font-semibold rounded-lg disabled:opacity-50"
+          className="loom-btn-primary w-full min-h-12 text-sm font-semibold rounded-[var(--radius-lg)] disabled:opacity-50"
         >
           {primaryLabel}
         </button>
@@ -1112,6 +1127,7 @@ function ShareSheetBody() {
     >
       <div
         ref={panelRef}
+        role="document"
         className={`bg-loom-surface border border-loom-border shadow-loom-lg animate-slide-up flex flex-col min-h-0 ${panelShape} ${wide ? "" : "w-full"}`}
         style={{
           paddingBottom: keyboardInset > 0
@@ -1119,6 +1135,7 @@ function ShareSheetBody() {
             : "max(0.75rem, var(--safe-bottom))",
         }}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
         tabIndex={-1}
       >
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-2 shrink-0 border-b border-loom-border/50">
@@ -1129,11 +1146,15 @@ function ShareSheetBody() {
             <p className="text-2xs text-loom-muted truncate mt-0.5" title={chartTitle || undefined}>
               {chartTitle || "Untitled chart"}
             </p>
+            <p className="text-2xs text-loom-muted leading-snug mt-1 flex flex-wrap items-center gap-2">
+              <SpecParityBadge kind={activeChart.kind} />
+              <span title={specParityShareLine(activeChart.kind)}>{specParityShareLine(activeChart.kind)}</span>
+            </p>
           </div>
           <button
             type="button"
             onClick={close}
-            className="loom-btn-ghost min-h-10 min-w-10 flex items-center justify-center text-lg rounded-md shrink-0"
+            className="loom-btn-ghost min-h-10 min-w-10 flex items-center justify-center text-lg rounded-[var(--radius-md)] shrink-0"
             aria-label="Close"
           >
             ×

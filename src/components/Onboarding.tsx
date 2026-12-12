@@ -42,6 +42,7 @@ import {
   scanDiscoverStories,
   refreshDiscoverStories,
   requestDiscoverScan,
+  discoverRestingScanToast,
   getDiscoverScanSummary,
   applyDiversityFilters,
   DISCOVER_SEEN_KEY,
@@ -207,6 +208,7 @@ export function Onboarding() {
   const [chosenVariants, setChosenVariants] = useState<Record<string, string>>(
     {},
   );
+  const [chosenVariantKinds, setChosenVariantKinds] = useState<Record<string, string>>({});
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const openingRef = useRef(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -247,6 +249,7 @@ export function Onboarding() {
   const socialLatest = rankSocial?.latest;
   const loadSocialSummary = useLoomStore((s) => s.loadSocialSummary);
   const scanAbortRef = useRef<AbortController | null>(null);
+  const refreshAbortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const galleryRef = useRef<HTMLUListElement>(null);
   const scrollPositionRef = useRef(initialBrowse.scrollTop);
@@ -340,7 +343,12 @@ export function Onboarding() {
       if (!opts.background) {
         setShow(true);
       }
-      if (scanAbortRef.current) return;
+      if (scanAbortRef.current) {
+        scanAbortRef.current.abort();
+        scanAbortRef.current = null;
+      }
+      refreshAbortRef.current?.abort();
+      refreshAbortRef.current = null;
       const warm = getDiscoverStoryCache();
       const mayReplace =
         !opts.background || !showRef.current || !storiesRef.current.length;
@@ -349,31 +357,31 @@ export function Onboarding() {
       if (cancelled) return;
       const cached = getDiscoverStoryCache();
       if (cached?.length && mayReplace) applyStories(cached);
-      if (scanAbortRef.current) return;
-      if (!opts.refresh && isDiscoverCacheFresh(getDiscoverCacheSavedAt()) && !discoverScanWasThin()) {
+      const refresh = opts.refresh === true || consumeDiscoverRefreshRequest();
+      if (!refresh && isDiscoverCacheFresh(getDiscoverCacheSavedAt()) && !discoverScanWasThin()) {
         setScanning(false);
         setHideReady(true);
         return;
       }
-      if (!opts.refresh && lastAttempt && Date.now() - lastAttempt < 300_000)
+      if (!refresh && lastAttempt && Date.now() - lastAttempt < 300_000)
         return;
       lastAttempt = Date.now();
       const gen = ++generation;
       const abort = new AbortController();
       scanAbortRef.current = abort;
       setScanning(true);
-      setRefreshSweep(opts.refresh ? "partial" : "full");
+      setRefreshSweep(refresh ? "partial" : "full");
       if (!cached?.length) setPhase("scan");
       try {
         const found = await scanDiscoverStories({
           limit: discoverStoryLimit(),
           includeWiki: true,
           signal: abort.signal,
-          commitCache: opts.refresh === true,
+          commitCache: refresh,
           onStory: (_story, soFar) => {
             if (cancelled || abort.signal.aborted || gen !== generation) return;
             if (!cached?.length) {
-              setDiscoverStoryCache(soFar, null);
+              setDiscoverStoryCache(soFar, getDiscoverCacheSavedAt() ?? Date.now());
               applyStories(soFar);
               return;
             }
@@ -443,6 +451,8 @@ export function Onboarding() {
               summary.emptyKinds.length +
               (summary.wikiFailed || summary.wikiTimedOut ? 1 : 0),
           );
+          const restingToast = discoverRestingScanToast(summary.restingKinds.length);
+          if (restingToast) setToast(restingToast);
           setHideReady(true);
         }
         if (scanAbortRef.current === abort) {
@@ -456,7 +466,7 @@ export function Onboarding() {
     };
     const onRequest = () => {
       consumeDiscoverForceRequest();
-      void runScan({ refresh: consumeDiscoverRefreshRequest() });
+      void runScan();
     };
     const onDailyCheck = () => {
       if (
@@ -467,7 +477,7 @@ export function Onboarding() {
     };
     const initial = window.setTimeout(() => {
       if (consumeDiscoverForceRequest()) {
-        void runScan({ refresh: consumeDiscoverRefreshRequest() });
+        void runScan();
         return;
       }
       let hasDiscoverSeen = false;
@@ -503,13 +513,15 @@ export function Onboarding() {
       generation += 1;
       scanAbortRef.current?.abort();
       scanAbortRef.current = null;
+      refreshAbortRef.current?.abort();
+      refreshAbortRef.current = null;
       window.clearTimeout(initial);
       window.clearTimeout(warmup);
       window.clearInterval(daily);
       window.removeEventListener("loom-discover", onRequest);
       document.removeEventListener("visibilitychange", onDailyCheck);
     };
-  }, []);
+  }, [setToast]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -681,9 +693,27 @@ export function Onboarding() {
     }
     return counts;
   }, [stories, sourceAffinity, showHiddenSources]);
-  const chooseVariant = useCallback((groupId: string, storyId: string) => {
+  const chooseVariant = useCallback((groupId: string, storyId: string, chartKind: string) => {
     setChosenVariants((previous) => ({ ...previous, [groupId]: storyId }));
+    setChosenVariantKinds((previous) => ({ ...previous, [groupId]: chartKind }));
   }, []);
+
+  const storyForGroup = useCallback(
+    (group: { id: string; stories: DiscoverStory[] }) => {
+      const preferredId = chosenVariants[group.id];
+      if (preferredId) {
+        const hit = group.stories.find((candidate) => candidate.id === preferredId);
+        if (hit) return hit;
+      }
+      const kind = chosenVariantKinds[group.id];
+      if (kind) {
+        const byKind = group.stories.find((candidate) => candidate.chartKind === kind);
+        if (byKind) return byKind;
+      }
+      return group.stories[0]!;
+    },
+    [chosenVariants, chosenVariantKinds],
+  );
 
   const dismiss = useCallback(() => {
     scrollPositionRef.current =
@@ -982,7 +1012,7 @@ export function Onboarding() {
   useEffect(() => {
     if (!hasStories) return;
     const check = async () => {
-      if (document.visibilityState !== "visible" || scanAbortRef.current)
+      if (document.visibilityState !== "visible" || refreshAbortRef.current)
         return;
       const cached = getDiscoverStoryCache();
       if (!cached?.length) return;
@@ -1012,7 +1042,7 @@ export function Onboarding() {
       if (!kinds.length) return;
       for (const kind of kinds) refreshAttempts.current.set(kind, timestamp);
       const abort = new AbortController();
-      scanAbortRef.current = abort;
+      refreshAbortRef.current = abort;
       setScanning(true);
       try {
         const updated = await refreshDiscoverStories(
@@ -1047,8 +1077,8 @@ export function Onboarding() {
       } catch {
         /* Keep saved picks; due feeds retry after the backoff. */
       } finally {
-        if (scanAbortRef.current === abort) {
-          scanAbortRef.current = null;
+        if (refreshAbortRef.current === abort) {
+          refreshAbortRef.current = null;
           setScanning(false);
         }
       }
@@ -1169,6 +1199,13 @@ export function Onboarding() {
                   className="discover-filter-toggle"
                   aria-controls="discover-filters"
                   aria-expanded={filtersOpen}
+                  aria-label={
+                    filtersOpen
+                      ? "Hide filters"
+                      : filtersActive
+                        ? "Show filters (active)"
+                        : "Show filters"
+                  }
                   onClick={() => setFiltersOpen((open) => !open)}
                 >
                   {filtersOpen
@@ -1218,9 +1255,9 @@ export function Onboarding() {
                 type="button"
                 onClick={dismiss}
                 className="discover-icon-button"
-                aria-label="Close"
+                aria-label="Close discover"
               >
-                ×
+                <span aria-hidden>×</span>
               </button>
               </span>
             </div>
@@ -1338,16 +1375,17 @@ export function Onboarding() {
                   {(Object.keys(SORT_LABELS) as SortMode[])
                     .filter((mode) => socialEnabled || !(COMMUNITY_SORTS as readonly string[]).includes(mode))
                     .map((mode) => (
-                    <option key={mode} value={mode}>
-                      {SORT_LABELS[mode]}
-                    </option>
-                  ))}
+                      <option key={mode} value={mode}>
+                        {SORT_LABELS[mode]}
+                      </option>
+                    ))}
                 </select>
               </label>
               {filtersActive && (
                 <button
                   type="button"
                   className="discover-clear-inline"
+                  aria-label="Clear all filters"
                   onClick={clearFilters}
                 >
                   Clear
@@ -1367,7 +1405,7 @@ export function Onboarding() {
         aria-busy={scanning && !stories.length}
       >
         {!stories.length && phase === "scan" && (
-          <div className="discover-loading" role="status">
+          <div className="discover-loading" role="status" aria-live="polite">
             <p className="discover-kicker">Finding your next story</p>
             <h3>A world of data. A fresh perspective.</h3>
             <p>
@@ -1407,7 +1445,7 @@ export function Onboarding() {
           </div>
         )}
         {showFilters && !visible.length && (
-          <div className="discover-empty">
+          <div className="discover-empty" role="status">
             {onlyHiddenSourcesLeft ? (
               <>
                 <h3>All current stories come from sources you hid.</h3>
@@ -1454,10 +1492,7 @@ export function Onboarding() {
               data-size={size}
             >
               {displayed.map((group, index) => {
-                const story =
-                  group.stories.find(
-                    (candidate) => candidate.id === chosenVariants[group.id],
-                  ) ?? group.stories[0]!;
+                const story = storyForGroup(group);
                 const featured =
                   !filtersActive &&
                   spotlights.has(group.stories[0]!.id) &&
@@ -1506,6 +1541,7 @@ export function Onboarding() {
                 ref={moreRef}
                 type="button"
                 className="discover-more"
+                aria-label={`Load more chart ideas, ${groups.length - displayed.length} remaining`}
                 onClick={loadMore}
               >
                 More chart ideas{" "}
@@ -1522,7 +1558,7 @@ export function Onboarding() {
       {showFilters && (
         <footer className="discover-footer">
           <div className="discover-footer-meta">
-            <p role="status">
+            <p role="status" aria-live="polite">
               {statusLine}
               {statusExtra}
             </p>
@@ -1578,7 +1614,7 @@ export function Onboarding() {
                   // The better half of what's on offer, never the card already leading the page.
                   const pool = groups.slice(1, Math.max(4, Math.ceil(groups.length / 2)));
                   const pick = pool[Math.floor(Math.random() * pool.length)];
-                  const story = pick && (pick.stories.find((s) => s.id === chosenVariants[pick.id]) ?? pick.stories[0]);
+                  const story = pick && storyForGroup(pick);
                   if (story) openStory(story);
                 }}
               >
@@ -1608,6 +1644,7 @@ export function Onboarding() {
             </span>
             <input
               type="search"
+              aria-label="Search stories, sources, charts, and settings"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Find a story, chart, or setting…"

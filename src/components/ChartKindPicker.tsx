@@ -209,6 +209,7 @@ export function ChartKindPicker({
         type="button"
         aria-haspopup={galleryMode ? "dialog" : "listbox"}
         aria-expanded={open || galleryOpen}
+        aria-controls={open && !galleryMode ? listId : undefined}
         aria-label={`Chart type: ${current?.label ?? value}`}
         onClick={() => (open ? close() : openPicker())}
         onKeyDown={onTriggerKey}
@@ -235,7 +236,7 @@ export function ChartKindPicker({
 
       {open && (
         <div
-          className="fixed z-[120] loom-menu loom-card overflow-hidden"
+          className="fixed z-[120] loom-menu loom-card overflow-hidden shadow-loom-lg"
           style={pos ? { left: pos.left, top: pos.top, width: pos.width } : { visibility: "hidden" }}
         >
           <div className="p-2 border-b border-loom-border space-y-1.5">
@@ -244,9 +245,13 @@ export function ChartKindPicker({
               ref={inputRef}
               type="text"
               role="combobox"
-              aria-expanded
+              aria-expanded="true"
               aria-controls={listId}
-              aria-activedescendant={ordered[active] ? `${listId}-${ordered[active]!.value}` : undefined}
+              aria-activedescendant={
+                ordered[active] && selectable(active)
+                  ? `${listId}-${ordered[active]!.value}`
+                  : undefined
+              }
               aria-autocomplete="list"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -266,6 +271,7 @@ export function ChartKindPicker({
                   checked={fitsOnly}
                   onChange={(e) => setFitsOnly(e.target.checked)}
                   className="accent-[var(--loom-accent)]"
+                  aria-label={`Fits this table (${fitCount})`}
                 />
                 Fits this table ({fitCount})
               </label>
@@ -291,12 +297,19 @@ export function ChartKindPicker({
                     id={`${listId}-${entry.value}`}
                     role="option"
                     data-idx={i}
-                    aria-selected={isActive && sup.ok}
+                    aria-selected={isCurrent}
                     aria-disabled={!sup.ok}
                     title={sup.ok ? undefined : sup.reason}
                     onMouseMove={() => sup.ok && active !== i && setActive(i)}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(i)}
+                    onKeyDown={(e) => {
+                      if (!sup.ok) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        pick(i);
+                      }
+                    }}
                     className={`mx-1 px-2 py-1.5 rounded flex items-center gap-2 text-xs ${
                       sup.ok ? "cursor-pointer" : "cursor-not-allowed opacity-45"
                     } ${isActive && sup.ok ? "bg-loom-elevated text-loom-text" : "text-loom-text"}`}

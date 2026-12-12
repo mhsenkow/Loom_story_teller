@@ -29,7 +29,7 @@ function cloudFontLimits(env: OddEnv, plot: PlotRect): { minF: number; maxF: num
   return { minF, maxF };
 }
 
-/** Room for a group name or “groups left out” line. Matches the font `oddFont` actually paints. */
+/** Room for a group name or "groups left out" line. Matches the font `oddFont` actually paints. */
 function cloudChrome(env: OddEnv): number {
   if (env.mini) return 0;
   return chartTypeRamp(env.opts.axisFontSize).mark + 6;
@@ -91,7 +91,7 @@ function fitCloudMax(
       const width = panel.plot.right - panel.plot.left;
       panel.words.forEach(([word, v], rank) => {
         const measured = measureCloudWord(ctx, env, { word, v, rank, color: "", group: "" }, vmax, minF, fitted);
-        if (measured.w > width && measured.f > minF) factor = Math.min(factor, width * .97 / measured.w);
+        if (measured.w > width && measured.f > minF) factor = Math.min(factor, (width * 0.97) / measured.w);
       });
     }
     if (factor === 1) break;

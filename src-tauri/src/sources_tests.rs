@@ -690,18 +690,20 @@ fn hn_fema_covid_nyc311_iss_parse() {
 #[test]
 fn eonet_latest_geometry_points_and_polygons() {
     let rows = eonet_rows(&fixture("eonet.json")).unwrap();
-    assert_eq!(rows.len(), 3);
-    let typhoon = &rows[0];
-    assert_eq!(typhoon[0], s("EONET_24962"));
-    assert_eq!(typhoon[2], s("Severe Storms"));
-    assert_eq!(typhoon[3], s("JTWC"));
-    // Latest of 9 track points.
-    assert_eq!(typhoon[4], s("2026-10-02 12:00:00"));
-    assert_eq!(typhoon[5], Cell::F64(17.7));
-    assert_eq!(typhoon[6], Cell::F64(144.6));
-    assert_eq!(typhoon[7], Cell::F64(70.0));
-    assert_eq!(typhoon[8], s("kts"));
-    assert_eq!(typhoon[9], s("open"));
+    // One row per geometry (9 typhoon track points + 1 Starr fire + 1 polygon).
+    assert_eq!(rows.len(), 11);
+    let typhoon_latest = rows
+        .iter()
+        .find(|r| r[0] == s("EONET_24962") && r[4] == s("2026-10-02 12:00:00"))
+        .unwrap();
+    assert_eq!(typhoon_latest[2], s("Severe Storms"));
+    assert_eq!(typhoon_latest[3], s("JTWC"));
+    assert_eq!(typhoon_latest[5], Cell::F64(17.7));
+    assert_eq!(typhoon_latest[6], Cell::F64(144.6));
+    assert_eq!(typhoon_latest[7], Cell::F64(70.0));
+    assert_eq!(typhoon_latest[8], s("kts"));
+    assert_eq!(typhoon_latest[9], s("open"));
+    assert_eq!(rows.iter().filter(|r| r[0] == s("EONET_24962")).count(), 9);
     // Polygon → centroid of the first ring (closing vertex ignored).
     let fire = rows.iter().find(|r| r[0] == s("EONET_POLY")).unwrap();
     assert_eq!(fire[5], Cell::F64(38.5));
@@ -709,7 +711,7 @@ fn eonet_latest_geometry_points_and_polygons() {
     assert_eq!(fire[2], s("Wildfires"));
 
     let db = test_db();
-    assert_eq!(write_rows(&db, spec("eonet"), &rows).unwrap(), 3);
+    assert_eq!(write_rows(&db, spec("eonet"), &rows).unwrap(), 11);
     // Replace: a second poll swaps the snapshot.
     assert_eq!(write_rows(&db, spec("eonet"), &rows[..1]).unwrap(), 1);
     assert_eq!(

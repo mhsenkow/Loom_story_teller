@@ -237,8 +237,11 @@ export function WebSessionResume() {
       void (async () => {
         if (!(await probeConnection())) {
           pendingOffline = true;
-          if (!useLoomStore.getState().selectedFile) {
-            useLoomStore.getState().setToast("Offline — live feed can't refresh. Reopen a saved upload from Recent files; the feed resumes when you reconnect.");
+          const st = useLoomStore.getState();
+          if (!st.selectedFile) {
+            st.setToast(
+              "Offline — live feed can’t refresh. Reopen a saved upload from Recent files; the feed resumes when you reconnect.",
+            );
           }
           return;
         }
@@ -345,7 +348,7 @@ function waitForFileToast(link: ChartLink) {
     .setToast(`This shared chart uses ${chartLinkDatasetLabel(link)} — open that file and the chart appears`);
 }
 
-/** Refetch a catalog CSV (web:// with a source URL) and open it like Sidebar's Explore. */
+/** Refetch a catalog CSV (web:// with a source URL) and open it like Sidebar Explore. */
 async function openSharedCsv(path: string, url: string) {
   const name = path.replace(/^web:\/\//, "") || "dataset.csv";
   try {

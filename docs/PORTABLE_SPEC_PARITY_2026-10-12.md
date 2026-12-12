@@ -1,5 +1,7 @@
 # Portable Spec Parity — Chart Kind → Vega-Lite mapping
 
+> **Status:** Still useful — human-readable ChartKind → Vega-Lite portability matrix (linked from README). **Currency:** snapshot generated 2026-10-12 from `src/lib/chartSpecParity.ts`. That module and its Vitest suite are authoritative if this table and the registry diverge; refresh this doc when kinds or tiers change.
+
 _Generated 2026-10-12 from `src/lib/chartSpecParity.ts`._
 
 Loom uses Vega-Lite JSON as the portable chart definition ("the brain"),

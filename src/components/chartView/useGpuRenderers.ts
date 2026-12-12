@@ -1,7 +1,6 @@
+// WebGPU renderer lifecycle, geo atlas, and scatter upload/render passes (LOOM-141).
+import { useEffect, useMemo, type MutableRefObject, type RefObject } from "react";
 import { findChartDefinition } from "@/lib/chartDefinitions";
-// WebGPU renderer lifecycle, geo atlas, and scatter upload/pan passes (LOOM-141).
-import { useEffect, useMemo } from "react";
-import type { MutableRefObject, RefObject } from "react";
 import { DEFAULT_PAD } from "@/lib/canvasCharts/shared";
 import { densityAwarePointMarks, subsampleRowsForDensity } from "@/lib/chartLayout";
 import { resolveGpuScatterPads } from "@/lib/chartPlotRect";
@@ -361,6 +360,7 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
         points: gpuScatterPack.subPts.rows,
         rowIndices: gpuScatterPack.subIdx.rows,
         ...eff,
+        plot: { left: pad, top: pad, right: w - pad, bottom: h - pad },
         pad,
         w,
         h,

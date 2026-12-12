@@ -1,7 +1,7 @@
 // Main chart stage layout — canvases, overlays, status bar (LOOM-141).
 "use client";
 import { usesCartesianXZoom, usesScatterNavigation } from "@/lib/chartInteractionSurface";
-import { countFacetGroupsDropped, facetGroupPageCount, FACET_MAX_PANELS } from "@/lib/chartFacets";
+import { countFacetGroupsDropped, facetGroupPageCount } from "@/lib/chartFacets";
 import { ViewCohortBar } from "@/components/ViewCohortBar";
 import { ChartReading } from "@/components/ChartReading";
 import { SceneCameraControls } from "@/components/SceneCameraControls";
@@ -15,8 +15,7 @@ import { DataCubePivotBar, DataCubePivotTable } from "@/components/DataCubePivot
 import { FOOTNOTE_BAND_PX } from "@/lib/chartLayout";
 import { ARRANGE_PLOT_KINDS } from "@/lib/canvasArrangement";
 import { chromeHighlightRect } from "@/lib/chartChromeLink";
-import { formatAxisValue, formatUnitValue } from "@/lib/chartAxes";
-import { chartNumber } from "@/lib/chartNumbers";
+import { formatUnitValue } from "@/lib/chartAxes";
 import { aspectLabel } from "@/lib/chartViewport";
 import { chartFontStack } from "@/lib/fontCatalog";
 import { chartTypeRamp } from "@/lib/chartType";
@@ -278,6 +277,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 type="button"
                 className="min-h-8 px-2.5 text-2xs rounded-md border border-loom-accent/50 bg-loom-accent/15 text-loom-text"
                 onClick={finishArranging}
+                aria-label="Finish arranging chart layout"
               >
                 Done
               </button>
@@ -294,7 +294,9 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             {markAnnouncement}
           </div>
           <p id="loom-chart-keys-hint" className="sr-only">
-            Arrow keys move between marks, Enter pins, Escape clears.
+            {usesScatterNavigation(activeChart)
+              ? "Scatter chart: arrow keys pan the view, plus and minus zoom, zero resets. Focus the scatter overlay for the full shortcut list. Enter pins the hovered mark in Pan mode, Escape clears pins."
+              : "Arrow keys move between marks, Enter pins, Escape clears."}
             {orbitEnabled && " Shift plus arrows rotates the camera, plus and minus zoom, zero resets the view. Drag to rotate or pinch to zoom."}
           </p>
           {loadingSample && (
@@ -328,7 +330,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               </div>
               {dataTableRows.length === 0 ? (
                 <p className="px-3 py-3 text-2xs text-loom-muted leading-relaxed">
-                  Nothing to list yet. Wait for the chart to finish drawing, then tap Redraw chart.
+                  Nothing to list yet. Wait for the chart to finish drawing, then use Redraw chart in the tool rail.
                 </p>
               ) : (
                 <table className="w-full text-2xs font-mono text-loom-text">
@@ -365,6 +367,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           {!socialExportReady && activeChart && isMobile && !liveEdit && (
             <ChartToolRail orientation="horizontal" {...chartToolRailProps} />
           )}
+          {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- chart stage: pointer orbit/scrub; keyboard on this node or scatter overlay */}
           <div
             ref={containerRef}
             // Not role=img: the stage holds real buttons, and arrow keys must reach handleMarkKeyDown.
@@ -496,14 +499,14 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             (chartAspect === "9:16" || socialExportTarget?.presetId === "stories") && (
             <div className="absolute inset-0 z-[5] pointer-events-none" aria-hidden>
               <div
-                className="absolute inset-x-0 top-0 border-b border-dashed border-amber-400/40 bg-amber-400/10"
+                className="absolute inset-x-0 top-0 border-b border-dashed border-loom-warning/40 bg-loom-warning/10"
                 style={{ height: "14%" }}
               />
               <div
-                className="absolute inset-x-0 bottom-0 border-t border-dashed border-amber-400/40 bg-amber-400/10"
+                className="absolute inset-x-0 bottom-0 border-t border-dashed border-loom-warning/40 bg-loom-warning/10"
                 style={{ height: "20%" }}
               />
-              <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-mono text-amber-500/80 bg-loom-bg/70 px-1 rounded">
+              <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-mono text-loom-warning-text/90 bg-loom-bg/70 px-1 rounded">
                 Stories safe zone
               </span>
             </div>
@@ -626,6 +629,13 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               }}
               onClick={(e) => {
                 if (lastPointerTypeRef.current === "touch" || wasDrag(e)) return;
+                if (chartInteractionMode === "pan" && scatterTooltip && activeChart) {
+                  pinMark(hoverMark, scatterTooltip);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
                 if (chartInteractionMode === "pan" && scatterTooltip && activeChart) {
                   pinMark(hoverMark, scatterTooltip);
                 }
@@ -849,6 +859,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                     <button
                       type="button"
                       onClick={() => useLoomStore.getState().setFocusedSeries(null)}
+                      aria-label="Show all series"
                       className="text-2xs px-1.5 py-0.5 rounded-full text-loom-muted hover:text-loom-text bg-loom-surface/85 border border-loom-border/60"
                     >
                       All
@@ -935,7 +946,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             const vx0 = ((eff.xMin - sd.xMin) / xRange) * MW;
             const vy0 = MH - ((eff.yMax - sd.yMin) / yRange) * MH;
             return (
-              <div className="absolute top-2 right-2 z-[6] border border-loom-border rounded bg-loom-surface/80 overflow-hidden" style={{ width: MW, height: MH }}>
+              <div className="absolute top-2 right-2 z-[6] border border-loom-border rounded bg-loom-surface/80 overflow-hidden" style={{ width: MW, height: MH }} aria-hidden>
                 <svg width={MW} height={MH}>
                   {sd.points.slice(0, 500).map((p: { x: number; y: number }, i: number) => (
                     <circle key={i} cx={((p.x - sd.xMin) / xRange) * MW} cy={MH - ((p.y - sd.yMin) / yRange) * MH} r={1} fill="var(--loom-accent)" opacity={0.4} />
@@ -949,6 +960,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             <button
               type="button"
               onClick={() => setScatterView({ scale: 1, panX: 0, panY: 0 })}
+              aria-label="Reset pan and zoom"
               className="absolute bottom-2 right-2 z-10 px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface text-loom-text hover:bg-loom-elevated"
             >
               Reset view
@@ -958,6 +970,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             <button
               type="button"
               onClick={() => setCartesianXView(null)}
+              aria-label="Reset horizontal zoom"
               className="absolute bottom-2 right-2 z-10 px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface text-loom-text hover:bg-loom-elevated"
             >
               Reset X zoom
@@ -971,6 +984,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               <button
                 type="button"
                 onClick={() => setFacetPage?.(((facetPage ?? 0) + 1) % pages)}
+                aria-label={`Show next facet group (${facetPage + 1} of ${pages})`}
                 className="absolute top-2 left-2 z-[6] px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface/90 text-loom-text hover:bg-loom-elevated"
               >
                 More facet groups ({facetPage + 1}/{pages})
@@ -1102,6 +1116,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 <button
                   type="button"
                   onClick={() => setTooltipLink(null)}
+                  aria-label="Clear linked tooltip filter"
                   className="text-loom-muted hover:text-loom-text underline"
                 >
                   Clear

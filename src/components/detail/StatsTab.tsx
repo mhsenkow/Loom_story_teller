@@ -106,7 +106,11 @@ export default function StatsTab() {
       ) : (
         <>
           {(dq.nullHeavy.length > 0 || dq.constantCols.length > 0 || dq.duplicateSummary) && (
-            <div className="loom-card border border-loom-border/80 p-2 space-y-1.5">
+            <div
+              className="loom-card border border-loom-border/80 p-2 space-y-1.5"
+              role="region"
+              aria-label="Data health"
+            >
               <p className="text-xs font-semibold text-loom-text">Data health</p>
               {dq.nullHeavy.length > 0 && (
                 <div className="text-2xs text-loom-muted">
@@ -135,7 +139,7 @@ export default function StatsTab() {
             return (
               <div
                 key={String(col.name)}
-                id={col.name ? `loom-stat-${col.name}` : undefined}
+                id={col.name ? `loom-stat-${CSS.escape(col.name)}` : undefined}
                 className="loom-card space-y-1.5 scroll-mt-3 transition-shadow"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -210,7 +214,7 @@ function ProvenanceCard({
             Captured {new Date(provenance.capturedAt).toLocaleString()}
           </span>
         )}
-        {lastOk && (
+        {lastOk != null && (
           <span title={new Date(lastOk).toLocaleString()}>
             Verified live {new Date(lastOk).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
@@ -226,6 +230,7 @@ function ProvenanceCard({
               onClick={() => void openLink(link.href)}
               className="text-2xs px-2 py-1 rounded border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/10 transition-colors"
               title={link.href}
+              aria-label={`Open ${link.label} (opens in new tab)`}
             >
               {link.label} ↗
             </button>

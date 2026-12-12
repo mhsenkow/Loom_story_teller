@@ -24,8 +24,9 @@ export function assertUsgsBody(body: unknown): asserts body is { type?: string; 
 }
 
 function parseUsgs(body: unknown): Cell[][] {
-  assertUsgsBody(body);
-  const features = body.features;
+  if (!body || typeof body !== "object") return [];
+  const features = (body as { features?: unknown }).features;
+  if (!Array.isArray(features)) return [];
   const out: Cell[][] = [];
   for (const feat of features) {
     const f = feat as {
@@ -523,50 +524,52 @@ function parseEonet(body: unknown): Cell[][] {
         magnitudeUnit?: string | null;
       }[];
     };
-    // Latest geometry point (events like storms carry a track)
-    let latest: NonNullable<typeof ev.geometry>[number] | undefined;
-    let latestT = -Infinity;
-    for (const g of ev.geometry ?? []) {
-      const t = Date.parse(String(g.date ?? ""));
-      const tt = Number.isNaN(t) ? -Infinity : t;
-      if (!latest || tt >= latestT) {
-        latest = g;
-        latestT = tt;
-      }
-    }
-    if (!latest) continue;
-    const ll = eonetLonLat(latest.type, latest.coordinates);
-    if (!ll) continue;
-    out.push([
+    const closed = ev.closed ? "closed" : "open";
+    const base = [
       String(ev.id ?? ""),
       String(ev.title ?? ""),
       String(ev.categories?.[0]?.title ?? ""),
       String(ev.sources?.[0]?.id ?? ""),
-      isoOrNull(latest.date),
-      ll[1],
-      ll[0],
-      numOrNullVal(latest.magnitudeValue),
-      latest.magnitudeUnit != null ? String(latest.magnitudeUnit) : null,
-      ev.closed ? "closed" : "open",
-    ]);
+    ];
+    for (const g of ev.geometry ?? []) {
+      const ll = eonetLonLat(g.type, g.coordinates);
+      if (!ll) continue;
+      out.push([
+        ...base,
+        isoOrNull(g.date),
+        ll[1],
+        ll[0],
+        numOrNullVal(g.magnitudeValue),
+        g.magnitudeUnit != null ? String(g.magnitudeUnit) : null,
+        closed,
+      ]);
+    }
   }
   return out;
 }
 
-/** EONET geometry → [lon, lat]; Polygon → centroid (vertex mean) of the first ring. */
+function ringCentroidLonLat(ringRaw: unknown): [number, number] | null {
+  if (!Array.isArray(ringRaw)) return null;
+  let ring = ringRaw.filter(
+    (p): p is number[] => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])),
+  );
+  if (ring.length > 1) {
+    const [f, l] = [ring[0]!, ring[ring.length - 1]!];
+    if (f[0] === l[0] && f[1] === l[1]) ring = ring.slice(0, -1);
+  }
+  if (ring.length === 0) return null;
+  const lon = ring.reduce((n, p) => n + Number(p[0]), 0) / ring.length;
+  const lat = ring.reduce((n, p) => n + Number(p[1]), 0) / ring.length;
+  return [lon, lat];
+}
+
+/** EONET geometry → [lon, lat]; Polygon / MultiPolygon → centroid of the first ring (matches Rust/GDACS). */
 function eonetLonLat(type: string | undefined, coords: unknown): [number, number] | null {
   if (type === "Polygon" && Array.isArray(coords) && Array.isArray(coords[0])) {
-    let ring = (coords[0] as unknown[]).filter(
-      (p): p is number[] => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])),
-    );
-    if (ring.length > 1) {
-      const [f, l] = [ring[0]!, ring[ring.length - 1]!];
-      if (f[0] === l[0] && f[1] === l[1]) ring = ring.slice(0, -1);
-    }
-    if (ring.length === 0) return null;
-    const lon = ring.reduce((n, p) => n + Number(p[0]), 0) / ring.length;
-    const lat = ring.reduce((n, p) => n + Number(p[1]), 0) / ring.length;
-    return [lon, lat];
+    return ringCentroidLonLat(coords[0]);
+  }
+  if (type === "MultiPolygon" && Array.isArray(coords) && Array.isArray(coords[0]) && Array.isArray(coords[0][0])) {
+    return ringCentroidLonLat(coords[0][0]);
   }
   if (Array.isArray(coords) && coords.length >= 2) {
     const lon = Number(coords[0]);
@@ -683,8 +686,8 @@ function parseClimate(body: unknown): Cell[][] {
 }
 
 /**
- * Worker `{ columns, rows }` bodies (gdacs, buoys, mbta, aurora, asteroids,
- * steam, bitcoin, debt) → rows in registry column order, matched by column
+ * Worker `{ columns, rows }` bodies (`WORKER_TRANSFORM_COLUMNS` in
+ * sourceColumnContracts.ts) → rows in registry column order, matched by column
  * name and coerced to the registry type. A column the Worker doesn't send
  * comes through as null; missing numbers stay null (never 0).
  */

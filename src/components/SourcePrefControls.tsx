@@ -14,8 +14,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLoomStore } from "@/lib/store";
 import { assetForFile, type LibraryAsset } from "@/lib/dataLibrary";
 import { collectionAlive, holdingCollection, spanLabel } from "@/lib/collections";
-import { refForPath } from "@/lib/sourceRef";
-import type { SourceRef } from "@/lib/sourceRef";
+import { refForPath, type SourceRef } from "@/lib/sourceRef";
 import type { SourcePrefEntry } from "@/lib/sourcePreferences";
 
 const EMPTY: SourcePrefEntry = {};
@@ -55,8 +54,8 @@ export function SaveButton({ sourceRef, label, asset, className = "" }: { source
     <button
       type="button"
       aria-pressed={on}
-      aria-label={on ? `In a collection — ${label}` : `Collect ${label}`}
-      title={on ? "In a collection — it leaves if you don’t come back" : "Add to a collection"}
+      aria-label={on ? `In a collection — ${label}; tap to remove` : `Collect ${label}`}
+      title={on ? "In a collection — tap to remove" : "Add to a collection"}
       onClick={(e) => {
         e.stopPropagation();
         const state = useLoomStore.getState();
@@ -191,7 +190,7 @@ export function SourcePrefMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`More for ${label}`}
-        title="Love, less, hide or save"
+        title="Love, less, hide, or save"
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
@@ -230,7 +229,13 @@ export function SourcePrefMenu({
               {it.text}
             </button>
           ))}
-          <button type="button" role="menuitem" onClick={close} className="w-full text-left text-xs px-2.5 min-h-9 rounded text-loom-muted hover:bg-loom-elevated">
+          <button
+            type="button"
+            role="menuitem"
+            aria-label="Close menu"
+            onClick={close}
+            className="w-full text-left text-xs px-2.5 min-h-9 rounded text-loom-muted hover:bg-loom-elevated"
+          >
             Cancel
           </button>
         </div>

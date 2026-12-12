@@ -32,7 +32,7 @@ const TABS: { key: PanelTab; label: string; short?: string; icon?: boolean }[] =
 
 function GearIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="3" />
       <path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
     </svg>
@@ -143,13 +143,13 @@ export function DetailPanel() {
           <button
             type="button"
             className="absolute left-1/2 top-1.5 z-[1] min-h-11 min-w-14 -translate-x-1/2 rounded-full border-0 bg-transparent p-0 before:block before:mx-auto before:h-1 before:w-10 before:rounded-full before:bg-loom-border/80"
-            aria-label="Drag down to close"
+            aria-label="Close detail panel"
             onClick={togglePanel}
           />
           {!liveEdit && <span className="text-sm font-semibold text-loom-text tracking-tight">
             {TABS.find((t) => t.key === panelTab)?.label ?? "Details"}
           </span>}
-          <button type="button" onClick={togglePanel} className={`loom-btn-ghost min-h-11 min-w-11 flex items-center justify-center text-loom-muted text-lg leading-none rounded-md ${liveEdit ? "absolute right-2 top-4 z-10" : ""}`} aria-label="Close">
+          <button type="button" onClick={togglePanel} className={`loom-btn-ghost min-h-11 min-w-11 flex items-center justify-center text-loom-muted text-lg leading-none rounded-md ${liveEdit ? "absolute right-2 top-4 z-10" : ""}`} aria-label="Close detail panel">
             ×
           </button>
         </div>

@@ -1,8 +1,12 @@
+// =================================================================
+// Loom MCP — Cloudflare Worker (MCP handler, widget HTML routes)
+// =================================================================
+
 import type { ExportedHandler } from "@cloudflare/workers-types";
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
-import { CHART_KIND_OPTIONS, chartKindDataSupport } from "../../src/lib/recommendations";
+import { CHART_KIND_OPTIONS, chartKindDataSupport } from "../../src/lib/recs/mcpEntry";
 import {
   LOOM_URL,
   CHART_KIND_VALUES,
@@ -63,7 +67,7 @@ function widgetDocument(seed?: Record<string, unknown>) {
       escaped +
       "};<\/script>";
   }
-  // Strip outer html shell if present — inject into body
+  // Strip outer HTML shell if present — inject into body
   const bodyMatch = widgetHtml.match(/<body[^>]*>([\s\S]*)<\/body>/i);
   const inner = bodyMatch ? bodyMatch[1] : widgetHtml;
   const styleMatch = widgetHtml.match(/<style>([\s\S]*?)<\/style>/i);
@@ -71,6 +75,7 @@ function widgetDocument(seed?: Record<string, unknown>) {
   return (
     "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+    "<title>Loom chart recommendations</title>" +
     style +
     "</head><body>" +
     seedScript +
@@ -151,7 +156,7 @@ function createServer() {
           {
             type: "text" as const,
             text:
-              `Profiled ${profile.rowCount} rows × ${profile.columns.length} cols` +
+              `Profiled ${profile.rowCount} rows × ${profile.columns.length} columns` +
               (profile.sampledRows < profile.rowCount ? ` (sampled ${profile.sampledRows})` : "") +
               (profile.truncated ? " (truncated)" : "") +
               `: ${summary || "(empty)"}`,
@@ -306,6 +311,41 @@ const MCP_HTML_CSP =
 const MCP_MAX_BODY_BYTES = 2 * 1024 * 1024;
 const mcpRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
+/** Read POST body up to maxBytes; cancels the stream when the cap is exceeded. */
+async function readMcpBodyUpTo(request: Request, maxBytes: number): Promise<ArrayBuffer | "too-large"> {
+  const cl = request.headers.get("Content-Length");
+  if (cl) {
+    const n = Number(cl);
+    if (Number.isFinite(n) && n > maxBytes) return "too-large";
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return new ArrayBuffer(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore */
+      }
+      return "too-large";
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out.buffer;
+}
+
 function allowMcpRequest(ip: string, limit = 120, windowMs = 60_000): boolean {
   const now = Date.now();
   if (mcpRateBuckets.size > 1000) {
@@ -341,8 +381,8 @@ function withSecurityHeaders(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+const worker: ExportedHandler<Env> = {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.pathname === "/demo") {
@@ -418,6 +458,7 @@ export default {
       );
     }
 
+    let mcpRequest = request;
     if (request.method === "POST") {
       const ip =
         request.headers.get("CF-Connecting-IP") ||
@@ -429,19 +470,26 @@ export default {
           headers: { "Content-Type": "application/json", ...MCP_SECURITY_HEADERS },
         });
       }
-      const cl = Number(request.headers.get("Content-Length") ?? 0);
-      if (Number.isFinite(cl) && cl > MCP_MAX_BODY_BYTES) {
+      const body = await readMcpBodyUpTo(request, MCP_MAX_BODY_BYTES);
+      if (body === "too-large") {
         return new Response(JSON.stringify({ error: "MCP request payload too large (2MB max)" }), {
           status: 413,
           headers: { "Content-Type": "application/json", ...MCP_SECURITY_HEADERS },
         });
       }
+      mcpRequest = new Request(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body,
+      });
     }
 
-    const res = await mcpHandler(request, env, ctx);
+    const res = await mcpHandler(mcpRequest, env, ctx);
     return withSecurityHeaders(res);
   },
-} satisfies ExportedHandler<Env>;
+};
+
+export default worker;
 
 interface Env {
   OPENAI_APPS_CHALLENGE?: string;

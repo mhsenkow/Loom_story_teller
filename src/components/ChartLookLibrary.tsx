@@ -1,7 +1,7 @@
 "use client";
 
 // Personal visual presets, available across datasets and saved on this device.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useLoomStore } from "@/lib/store";
 import { MAX_CUSTOM_CHART_LOOKS } from "@/lib/customChartLooks";
 
@@ -11,6 +11,7 @@ export function ChartLookLibrary() {
   const apply = useLoomStore((s) => s.applyCustomChartLook);
   const remove = useLoomStore((s) => s.removeCustomChartLook);
   const [name, setName] = useState("");
+  const replaceHintId = useId();
   const replaces = looks.some(
     (look) => look.name.toLowerCase() === name.trim().toLowerCase(),
   );
@@ -29,6 +30,7 @@ export function ChartLookLibrary() {
       >
         <input
           aria-label="Look name"
+          aria-describedby={replaces ? replaceHintId : undefined}
           placeholder="Name this look…"
           maxLength={64}
           value={name}
@@ -44,7 +46,7 @@ export function ChartLookLibrary() {
         </button>
       </form>
       {replaces && (
-        <p role="status" className="text-2xs text-loom-muted">
+        <p id={replaceHintId} role="status" className="text-2xs text-loom-muted">
           Saving replaces your existing “{name.trim()}” look.
         </p>
       )}
@@ -56,7 +58,7 @@ export function ChartLookLibrary() {
       {looks.map((look) => (
         <div
           key={look.id}
-          className="flex gap-1 rounded-md border border-loom-border items-center px-1"
+          className="flex items-center gap-1 rounded-md border border-loom-border px-1"
         >
           <button
             type="button"
@@ -79,6 +81,7 @@ export function ChartLookLibrary() {
             type="button"
             onClick={() => remove(look.id)}
             aria-label={`Remove ${look.name} look`}
+            title={`Remove ${look.name}`}
             className="loom-btn-ghost min-h-9 min-w-9 text-loom-muted"
           >
             ×

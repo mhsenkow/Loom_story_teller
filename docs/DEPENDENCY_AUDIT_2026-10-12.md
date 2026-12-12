@@ -1,5 +1,7 @@
 # Dependency assessment (LOOM-462, LOOM-463)
 
+> **Status:** Historical snapshot (2026-10-12). Records dependency pins and decisions as of that audit — not a living dependency policy. For current advisory triage see [ADVISORY_TRIAGE.md](./ADVISORY_TRIAGE.md); re-run `npm audit` / `npm ls` before acting on version claims below.
+
 **Date:** 2026-10-12
 
 ## Next.js (LOOM-462)

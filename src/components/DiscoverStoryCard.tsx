@@ -49,7 +49,7 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
   onInspect: (story: DiscoverStory) => void;
   groupId?: string;
   variants?: DiscoverStory[];
-  onChooseVariant?: (groupId: string, storyId: string) => void;
+  onChooseVariant?: (groupId: string, storyId: string, chartKind: string) => void;
   now?: number;
 }) {
   const brief = discoverSourceBrief(story.kind);
@@ -90,13 +90,19 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
   const otherWays = hasVariants && (featured || tier === "lead")
     ? variants!.filter((variant) => variant.id !== story.id).slice(0, 2)
     : [];
-  const key = useMemo(() => socialKey(story.kind, story.chart), [story.kind, story.chart]);
+  const voteFeed = story.metricSourceKinds?.[0] ?? story.kind;
+  const votePath = story.streamPath.startsWith("metric://")
+    ? `stream://${voteFeed}`
+    : story.streamPath;
+  const key = useMemo(() => socialKey(voteFeed, story.chart), [voteFeed, story.chart]);
   const socialMeta = useMemo(
-    () => ({ title: story.hook, link: socialLinkFor(story.streamPath, story.fileName, story.chart) }),
-    [story.hook, story.streamPath, story.fileName, story.chart],
+    () => ({ title: story.hook, link: socialLinkFor(votePath, story.fileName, story.chart) }),
+    [story.hook, votePath, story.fileName, story.chart],
   );
   const latest = useLoomStore((s) => (s.socialEnabled ? s.socialSummary?.latest[key] : undefined));
   const openThread = useLoomStore((s) => s.openSocialThread);
+  const metricFeeds = story.metricSourceKinds?.length ?? 0;
+  const showTwoFeedsBadge = metricFeeds >= 2;
   return (
     <article
       className={`discover-story relative discover-tier-${tier} ${featured ? "discover-story-featured" : ""} ${pref.reaction === "hide" ? "opacity-60" : ""}`}
@@ -119,6 +125,7 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
             onClick={() => onOpen(story)}
             previewOnly
             hero={featured || tier === "lead"}
+            yUnit={measureUnit ?? null}
           />
           <span className="discover-story-kind">
             {discoverChartLabel(story.chartKind)}
@@ -130,6 +137,9 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
               {story.chart.analysisPreset.forecast && story.chart.analysisPreset.anomaly ? " · " : ""}
               {story.chart.analysisPreset.anomaly ? "Anomaly" : ""}
             </span>
+          )}
+          {showTwoFeedsBadge && (
+            <span className="discover-story-metric-chip">Two feeds</span>
           )}
           {recentlyUpdated && (
             <span className="discover-story-updated" title="Updated data">
@@ -143,7 +153,7 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
         <div className="discover-story-copy">
           <p className="discover-story-eyebrow" title={fields}>
             {pref.reaction === "love" && (
-              <span className="text-loom-accent" title="You love this source">
+              <span className="text-loom-accent" title="You love this source" aria-hidden>
                 ♥{" "}
               </span>
             )}
@@ -187,13 +197,13 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
               disabled={disabled}
               title={discoverChartLabel(variant.chartKind)}
               aria-label={`Show ${discoverChartLabel(variant.chartKind)}`}
-              onClick={() => onChooseVariant?.(groupId!, variant.id)}
+              onClick={() => onChooseVariant?.(groupId!, variant.id, variant.chartKind)}
             >
               <ChartCard
                 rec={variant.chart}
                 data={variant.sample}
                 isActive={false}
-                onClick={() => onChooseVariant?.(groupId!, variant.id)}
+                onClick={() => onChooseVariant?.(groupId!, variant.id, variant.chartKind)}
                 previewOnly
                 micro
               />
@@ -209,11 +219,13 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
             className="discover-story-chatter"
             onClick={() => openThread({ key, title: story.hook, link: socialMeta.link })}
             title={`${latest.name}: ${latest.body}`}
+            aria-label={`Open discussion — ${latest.name}: ${latest.body}`}
           >
-            <span className="sr-only">Latest comment from </span>
-            <strong>{latest.name}</strong>
+            <strong aria-hidden>{latest.name}</strong>
             <span aria-hidden> · {formatSocialAgo(latest.at, clock)} · </span>
-            <span className="discover-story-chatter-body">“{latest.body}”</span>
+            <span className="discover-story-chatter-body" aria-hidden>
+              “{latest.body}”
+            </span>
           </button>
         )}
       </div>
@@ -231,12 +243,15 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
         </p>
         {hasVariants && (
           <label className="discover-story-views">
-            <span className="sr-only">{variants!.length} views</span>
+            <span className="sr-only">{variants!.length} ways to see this</span>
             <select
               aria-label={`Chart perspective for ${story.hook}`}
               value={story.id}
               disabled={disabled}
-              onChange={(event) => onChooseVariant?.(groupId!, event.target.value)}
+              onChange={(event) => {
+                const next = variants?.find((v) => v.id === event.target.value);
+                onChooseVariant?.(groupId!, event.target.value, next?.chartKind ?? story.chartKind);
+              }}
             >
               {variants!.map((variant) => (
                 <option key={variant.id} value={variant.id}>

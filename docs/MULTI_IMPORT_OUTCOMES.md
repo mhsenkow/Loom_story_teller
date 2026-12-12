@@ -1,5 +1,7 @@
 # Multi-file import outcomes (LOOM-251)
 
+Acceptance spec for per-file success/failure when importing multiple files at once.
+
 **Target UX (proposal):** When importing multiple files, show per-file success/failure without discarding successful parses.
 
 | Outcome | User message | Store state |

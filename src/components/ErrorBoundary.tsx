@@ -83,6 +83,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 window.location.reload();
               }}
               className="loom-btn-primary text-xs"
+              aria-label="Reload Loom after update"
             >
               Reload Loom
             </button>
@@ -99,14 +100,15 @@ export class ErrorBoundary extends Component<Props, State> {
                 type="button"
                 onClick={this.reportIssue}
                 className="loom-btn-ghost text-xs border border-loom-border"
+                aria-label="Report this error"
               >
-                Report this
+                Report issue
               </button>
             </div>
           )}
           {!deploy && (
             <details className="text-left rounded border border-loom-border bg-loom-elevated/40 px-3 py-2">
-              <summary className="cursor-pointer text-2xs text-loom-muted">Error details</summary>
+              <summary className="cursor-pointer text-2xs text-loom-muted select-none">Technical details</summary>
               <p className="mt-2 text-2xs text-loom-muted break-words">{this.state.error.message}</p>
             </details>
           )}

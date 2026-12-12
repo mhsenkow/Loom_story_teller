@@ -38,6 +38,7 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
     setCubeAnim,
   } = args;
 
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- per-field deps avoid cube rebuild on unrelated encoding edits
   const dataCube = useMemo(() => {
     if (activeChart?.kind !== "dataCube" || !chartSampleRows?.rows?.length) return null;
     return buildDataCube(chartSampleRows.rows, chartSampleRows.columns, {
@@ -59,6 +60,7 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
     chartSampleRows,
   ]);
 
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- per-field deps avoid pivot rebuild on unrelated encoding edits
   const pivotTable = useMemo(() => {
     if (!cubeTableOpen || activeChart?.kind !== "dataCube" || !chartSampleRows?.rows?.length) return null;
     return buildPivotTable(
@@ -85,6 +87,7 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
     chartSampleRows,
   ]);
 
+  /** New Z encoding (or leaving data cube) rolls depth back to “all layers”. */
   useEffect(() => {
     setCubeSlice(null);
   }, [activeChart?.zField, activeChart?.kind, setCubeSlice]);
@@ -170,6 +173,7 @@ export function useDataCubeStage(args: UseDataCubeStageArgs) {
     [cubeAxes, applyCubeAxes, swapCubeAxes, sampleRows?.columns],
   );
 
+  /** [ and ] step the focused Z slice; Escape clears it (ignored when typing in form fields). */
   useEffect(() => {
     if (activeChart?.kind !== "dataCube" || !dataCube) return;
     const nz = dataCube.z.labels.length;

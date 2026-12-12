@@ -50,7 +50,7 @@ export const FOOTNOTE_BAND_PX = 44;
 export type ChartMargins = { top: number; right: number; bottom: number; left: number };
 
 /**
- * Per-side gutters so titles, ticks, axis names, and legends don’t collide.
+ * Per-side gutters so titles, ticks, axis names, and legends don't collide.
  * Uniform `resolveChartPad` uses the max side for mark renderers that still
  * expect a single inset (keeps the plot optically centered).
  */

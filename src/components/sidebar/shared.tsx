@@ -1,5 +1,13 @@
 "use client";
 
+// =================================================================
+// sidebar/shared — helpers for discover / CKAN sidebar sections
+// =================================================================
+// IPC error text, Data.gov filter/sort constants, explore filenames,
+// and the shared SectionHeading layout for library section titles.
+// =================================================================
+
+import { useId } from "react";
 import type { DataGovDataset, DataGovSortKey } from "@/lib/tauri";
 
 /** Tauri invoke rejects with string errors from Rust — normalize for UI. */
@@ -67,13 +75,25 @@ export function SectionHeading({
   lede?: string;
   meta?: string;
 }) {
+  const ledeId = useId();
   return (
-    <div className="px-1 mb-2.5">
+    <header className="px-1 mb-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-loom-text tracking-tight">{title}</h3>
-        {meta && <span className="text-2xs text-loom-muted tabular-nums shrink-0">{meta}</span>}
+        <h3
+          className="text-sm font-semibold text-loom-text tracking-tight"
+          {...(lede ? { "aria-describedby": ledeId } : {})}
+        >
+          {title}
+        </h3>
+        {meta ? (
+          <span className="text-2xs text-loom-muted tabular-nums shrink-0">{meta}</span>
+        ) : null}
       </div>
-      {lede && <p className="text-2xs text-loom-muted mt-0.5 leading-snug max-w-[36ch]">{lede}</p>}
-    </div>
+      {lede ? (
+        <p id={ledeId} className="text-2xs text-loom-muted mt-0.5 leading-snug max-w-[36ch]">
+          {lede}
+        </p>
+      ) : null}
+    </header>
   );
 }

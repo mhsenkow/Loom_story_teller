@@ -223,6 +223,15 @@
   background: color-mix(in srgb, var(--loom-surface) 88%, transparent);
   font-size: .5rem; font-weight: 600; letter-spacing: .03em; pointer-events: none;
 }
+.discover-story-metric-chip {
+  position: absolute; top: .4rem; left: .4rem; padding: .1rem .35rem;
+  border-radius: .2rem; color: var(--loom-accent);
+  background: color-mix(in srgb, var(--loom-surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--loom-accent) 35%, transparent);
+  font-size: .5rem; font-weight: 600; letter-spacing: .03em; pointer-events: none;
+}
+.discover-story-analysis-chip + .discover-story-metric-chip,
+.discover-story-metric-chip + .discover-story-analysis-chip { top: 1.35rem; }
 .discover-story-updated {
   position: absolute; top: .5rem; right: .5rem; width: .35rem; height: .35rem;
   border-radius: 50%; background: var(--loom-accent); opacity: .85;
@@ -457,7 +466,7 @@
   .discover-story-preview > div:has(canvas) { container-type: size; }
   @container (max-height: 6rem) { .discover-story-kind { display: none; } }
   .discover-layout-list .discover-story-preview { width: 5.5rem; }
-  .discover-layout-list .discover-story-preview > div { height: 4rem; }
+  .discover-layout-list .discover-story-preview > div { height: 8rem; }
   .discover-layout-list .discover-story-blurb { display: none; }
   .discover-scroll { padding-top: .4rem; padding-bottom: .25rem; }
 }
@@ -573,7 +582,7 @@ code, pre, .font-mono { font-variant-ligatures: none; }
   --color-warning: #ffaa00;
   --color-error: #ff4757;
   --focus-ring: 2px solid var(--color-accent);
-  --selection-bg: rgba(108, 92, 231, 0.35);
+  --selection-bg: color-mix(in srgb, var(--color-accent) 35%, transparent);
   --selection-text: #ffffff;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.18);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -646,7 +655,7 @@ html.light {
   --loom-border-strong: #8a8a82;
   --loom-warning-text: var(--color-warning-text);
   --btn-primary-fg: #ffffff;
-  --selection-bg: rgba(184, 78, 31, 0.22);
+  --selection-bg: color-mix(in srgb, var(--color-accent) 22%, transparent);
   --selection-text: #141414;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 1px rgba(0, 0, 0, 0.03);
   --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.05);
@@ -684,7 +693,7 @@ html.dark {
   --color-warning: #ffb020;
   --color-error: #ff5a68;
   --btn-primary-fg: #ffffff;
-  --selection-bg: rgba(123, 108, 240, 0.38);
+  --selection-bg: color-mix(in srgb, var(--color-accent) 38%, transparent);
   --selection-text: #ffffff;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.18);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -1027,7 +1036,7 @@ html[data-ui="monocle"] {
 }
 
 html[data-ui="bauhaus"] {
-  /* Josefin is display-lean; pair with system UI metrics so dense panels stay readable */
+  /* Futura / Century Gothic are display-lean; system UI in the stack keeps dense panels readable */
   --font-sans: Futura, "Century Gothic", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --track-ui: 0.02em;
@@ -1057,7 +1066,7 @@ html[data-ui="ikea"] {
 }
 
 html[data-ui="military"] {
-  /* Oswald alone is too condensed for body UI — fall back through Plex */
+  /* Narrow grotesks are too condensed for body UI — keep system faces in the stack */
   --font-sans: "Arial Narrow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Courier New", ui-monospace, monospace;
   --track-ui: 0.04em;
@@ -1241,6 +1250,8 @@ html[data-theme="brutal"] {
 
 html {
   font-size: calc(100% * var(--app-font-scale) * var(--font-optical));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 @layer base {
@@ -1256,6 +1267,7 @@ html {
     font-weight: var(--weight-ui);
     font-feature-settings: "ss01", "cv01", "kern";
     font-kerning: normal;
+    font-synthesis: none;
     text-rendering: optimizeLegibility;
     /* Clip on desktop shell only; allow scroll at high zoom (LOOM-356). */
     overflow-x: hidden;
@@ -2556,7 +2568,7 @@ html[data-theme="nes"] .discover-header { border-bottom: 3px solid var(--chart-3
   display: none;
 }
 
-/* Bundled faces are available in every legacy font-source mode. */
+/* data-font: bundled OFL families (see fonts.css). Works with legacy font-source modes. */
 html[data-font="inter"] { --font-sans: "Inter", system-ui, sans-serif; --leading-ui: 1.45; --font-optical: 1; }
 html[data-font="source-sans"] { --font-sans: "Source Sans 3", system-ui, sans-serif; --leading-ui: 1.45; --font-optical: 1; }
 html[data-font="source-serif"] { --font-sans: "Source Serif 4", Georgia, serif; --leading-ui: 1.45; --font-optical: 1; --font-serif: var(--font-sans); }

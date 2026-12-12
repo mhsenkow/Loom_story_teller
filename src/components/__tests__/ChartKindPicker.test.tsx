@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { ChartKindPicker } from "../ChartKindPicker";
 import type { ChartKind } from "@/lib/recommendations";
 
@@ -43,10 +43,10 @@ describe("ChartKindPicker (LOOM-673)", () => {
       fireEvent.click(screen.getByRole("button", { name: /Chart type/i }));
       const dialog = screen.getByRole("dialog");
       expect(dialog).toBeTruthy();
-      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(within(dialog).getByRole("combobox", { name: /Search chart types/i })).toBeTruthy();
       // Fits-this-table defaults on: unsupported kinds stay out of the gallery.
       expect(screen.queryByRole("option", { name: /Histogram/ })).toBeNull();
-      fireEvent.click(screen.getByLabelText("Fits this table"));
+      fireEvent.click(screen.getByLabelText(/Fits this table/));
       expect(screen.getByRole("option", { name: /Histogram/ })).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(screen.getByRole("option", { name: /^Bar/ }));
       expect(onChange).toHaveBeenCalledWith("bar", expect.objectContaining({ id: "p", kind: "bar" }));

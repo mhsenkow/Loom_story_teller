@@ -1,5 +1,7 @@
 # Loom — 700 concrete improvements for Cursor
 
+> **Status:** Archival dump — closed LOOM-700 backlog (LOOM-001…700) from 2026-10-12. Do not reopen or rewrite this file. Living work: [IMPROVEMENTS.md](../IMPROVEMENTS.md) (map), [NEXT_STEPS.md](./NEXT_STEPS.md), [PASS_IV.md](./PASS_IV.md).
+
 **Review date:** October 12, 2026. **Baseline:** working tree at `eff0f9c`, including existing uncommitted frontend, browser ingestion, native iOS and configuration changes. **Deliverable:** exactly 700 unchecked implementation/review tasks, identified as `LOOM-001` through `LOOM-700`.
 
 This is an implementation backlog, not a claim that Loom has 700 reproduced defects. It combines fixes, robustness work, accessibility, performance, architecture, delivery and product improvements. The existing October 7 `IMPROVEMENTS.md` was used as a review inventory and preserved unchanged. Obsolete claims were replaced where current inspection demonstrated changes; other older leads remain explicitly marked for validation. IDs are stable task references, not line numbers or a requirement to execute numerically.
@@ -578,7 +580,7 @@ Each item defines a separate acceptance outcome. Similar file targets do not imp
 
 - [x] **P1 · deps · Effort M · Evidence: Proposal**
 - **Completed (2026-10-12):** Vega 6 + Vega-Lite 5 pair documented; parity gate in import tests.
-- **Targets:** [`package.json`](../package.json), [`package-lock.json`](../package-lock.json), [`src/lib/vega.ts`](../src/lib/vega.ts), [`src/lib/dashboardMicrosite.ts`](../src/lib/dashboardMicrosite.ts).
+- **Targets:** [`package.json`](../package.json), [`package-lock.json`](../package-lock.json), [`src/lib/chartDefinitions.ts` (was `vega.ts`)](../src/lib/chartDefinitions.ts), [`src/lib/dashboardMicrosite.ts`](../src/lib/dashboardMicrosite.ts).
 - **Basis:** package.json declares Vega 6 and Vega-Lite 5; validate the actual installed peer relationship before selecting replacements.
 - **Implementation:** Inspect installed peers and fresh advisories. Choose a compatible supported pair, regenerate representative specs, and verify SVG export and generated microsites. Keep declarative specs as the portable chart contract.
 - **Done when:** npm ls reports a compatible pair and representative scatter, temporal, aggregate and faceted specs export successfully.
@@ -3969,7 +3971,7 @@ Each item defines a separate acceptance outcome. Similar file targets do not imp
 
 - [x] **P2 · code · Effort L · Evidence: Proposal**
 - **Completed (2026-10-12):** `chartSpecParity.ts` + `chartSpecParity.test.ts` — every ChartKind has native/stand-in/none portable tier with limitations; createChartRec drift fails the gate.
-- **Targets:** [`src/lib/vega.ts`](../src/lib/vega.ts), [`src/lib/recommendations.ts`](../src/lib/recommendations.ts), [`src/lib/chartSupport.ts`](../src/lib/chartSupport.ts).
+- **Targets:** [`src/lib/chartDefinitions.ts` (was `vega.ts`)](../src/lib/chartDefinitions.ts), [`src/lib/recommendations.ts`](../src/lib/recommendations.ts), [`src/lib/chartSupport.ts`](../src/lib/chartSupport.ts).
 - **Basis:** AGENTS explicitly establishes Vega-Lite specs as the portable brain; the old delete-vega.ts proposal conflicts with that contract.
 - **Implementation:** Inventory real builder usage and define what each chart can represent in portable spec, Canvas output and SVG export. Remove only proven dead symbols; mark custom-only renderers honestly.
 - **Done when:** Every supported chart has a documented portable representation or explicit custom-renderer limitation, and existing callers remain valid.
@@ -7349,7 +7351,7 @@ Each item defines a separate acceptance outcome. Similar file targets do not imp
 ### LOOM-613 — Prefetch export code based on intent and connection conditions
 
 - [x] **P3 · perf · Effort M · Evidence: Proposal**
-- **Targets:** [`src/components/DetailPanel.tsx`](../src/components/DetailPanel.tsx), [`src/components/ChartView.tsx`](../src/components/ChartView.tsx), [`src/lib/vega.ts`](../src/lib/vega.ts).
+- **Targets:** [`src/components/DetailPanel.tsx`](../src/components/DetailPanel.tsx), [`src/components/ChartView.tsx`](../src/components/ChartView.tsx), [`src/lib/chartDefinitions.ts` (was `vega.ts`)](../src/lib/chartDefinitions.ts).
 - **Basis:** Vega export is already lazy; automatic prefetch should not undo first-load savings or waste phone bandwidth.
 - **Implementation:** Consider prefetch after export intent, avoid doing it on app startup and respect data-saver/slow-connection constraints. Measure export latency and avoid labeling it instant without evidence.
 - **Done when:** The first-load budget remains unchanged and measured SVG export wait improves when the user opens Export on an eligible connection.

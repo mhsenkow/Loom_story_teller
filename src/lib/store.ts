@@ -1,8 +1,8 @@
 // =================================================================
 // Loom — Global State (Zustand)
 // =================================================================
-// Thin composition root (LOOM-552). Types live in store/types.ts;
-// actions live in store/*Slice.ts; initialState in store/helpers.ts.
+// Public re-export surface (LOOM-552). Implementation: store/index.ts;
+// types in store/types.ts; actions in store/*Slice.ts; defaults in store/helpers.ts.
 // =================================================================
 
 export { useLoomStore } from "./store/index";

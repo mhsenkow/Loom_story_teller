@@ -115,6 +115,12 @@ describe("discovery scan", () => {
     expect(getDiscoverScanSummary().restingKinds).toEqual(["crypto"]);
   });
 
+  it("discoverRestingScanToast warns when more than 30% of feeds are resting", async () => {
+    const { discoverRestingScanToast } = await import("../discoverStories");
+    expect(discoverRestingScanToast(2, 5)).toMatch(/resting/);
+    expect(discoverRestingScanToast(1, 5)).toBeNull();
+  });
+
   it("cleans up a source that finishes starting after its scan was cancelled", async () => {
     let finishStart!: () => void;
     vi.mocked(sourceStart).mockImplementation((kind: SourceKind) =>

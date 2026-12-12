@@ -338,7 +338,13 @@ describe("stories", () => {
       "/api/stories",
       {
         method: "POST",
-        headers: { Origin: ORIGIN, "Content-Type": "application/json", "CF-Connecting-IP": freshIp(), ...(init.headers as object) },
+        headers: {
+          Origin: ORIGIN,
+          "Sec-Fetch-Site": "same-origin",
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          ...(init.headers as object),
+        },
         body: typeof body === "string" ? body : JSON.stringify(body),
       },
       e,
@@ -436,6 +442,17 @@ describe("stories", () => {
     expect(res.status).toBe(400);
   });
 
+  it("replaces og tokens with site placeholder when no preview image is posted", async () => {
+    const html = `<html><meta property="og:image" content="__LOOM_OG_IMG__"><img src="__LOOM_SHARE_IMG__"></html>`;
+    const res = await publish({ html, title: "No image" });
+    expect(res.status).toBe(200);
+    const out = (await res.json()) as { id: string };
+    const stored = kv.data.get(`s:${out.id}:html`)?.value as string;
+    expect(stored).not.toContain("__LOOM_OG_IMG__");
+    expect(stored).not.toContain("__LOOM_SHARE_IMG__");
+    expect(stored).toContain(`${ORIGIN}/og.png`);
+  });
+
   it("hosts a valid og image beside the page and rewrites tokens", async () => {
     const png = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0));
     const html = `<html><meta property="og:url" content="__LOOM_PAGE_URL__"><meta property="og:image" content="__LOOM_OG_IMG__"></html>`;
@@ -525,7 +542,12 @@ describe("/api/feedback", () => {
       "/api/feedback",
       {
         method: "POST",
-        headers: { Origin: ORIGIN, "CF-Connecting-IP": freshIp(), ...(init.headers as object) },
+        headers: {
+          Origin: ORIGIN,
+          "Sec-Fetch-Site": "same-origin",
+          "CF-Connecting-IP": freshIp(),
+          ...(init.headers as object),
+        },
         body: typeof body === "string" ? body : JSON.stringify(body),
       },
       env,

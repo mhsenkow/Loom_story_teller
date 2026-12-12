@@ -2,6 +2,15 @@
   "name": "loom-storyteller",
   "version": "0.1.2",
   "private": true,
+  "description": "Find interesting data, turn it into a readable chart, and share it — in your browser, on your phone, or as a macOS app.",
+  "homepage": "https://loom.ibm.io",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mhsenkow/Loom_story_teller.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mhsenkow/Loom_story_teller/issues"
+  },
   "engines": {
     "node": ">=24 <25",
     "npm": ">=10"

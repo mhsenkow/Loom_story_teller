@@ -3,6 +3,7 @@ import {
   buildChartSharePageHtml,
   buildDashboardMicrositeHtml,
   formatMicrositeTimestamp,
+  hasPublishableOgImage,
   LOOM_OG_IMG_TOKEN,
   shareCardBlurb,
 } from "../dashboardMicrosite";
@@ -24,6 +25,12 @@ describe("dashboardMicrosite HTML escaping", () => {
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toMatch(/Data sources:<\/strong>\s*&lt;script&gt;/);
+  });
+
+  it("hasPublishableOgImage requires a data URL preview", () => {
+    expect(hasPublishableOgImage(null)).toBe(false);
+    expect(hasPublishableOgImage("https://example.com/x.png")).toBe(false);
+    expect(hasPublishableOgImage("data:image/png;base64,abc")).toBe(true);
   });
 
   it("uses hosted og:image token for data URLs", () => {

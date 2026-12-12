@@ -1,5 +1,7 @@
 # Upstream endpoint inventory (LOOM-436)
 
+> **Status:** Historical snapshot (2026-10-12) of the human upstream inventory. **Authoritative contracts:** `src/lib/sourceEndpoints.ts` and `src/lib/sourceRegistry.ts` (machine-checked by `upstreamParity` tests). Use this file for orientation; verify hosts and columns against those modules before changing feeds.
+
 **Date:** 2026-10-12
 
 Desktop (`src-tauri/src/sources.rs` + `stream.rs`) and the catalog Worker (`workers/catalog-proxy.ts`) each fetch upstreams. Shared column contracts live in `src/lib/sourceRegistry.ts`. Transforms for web live in `workers/sourceTransforms.ts`.

@@ -1,6 +1,7 @@
 # Nightly live-feed probe: subrequest budget, parser drift, discover coverage,
 # and feeds resting for 48 h+. Short upstream outages appear in the job
 # summary without failing the run. Local mirror: `npm run probe:feeds`.
+# Also runnable via workflow_dispatch. Permissions: contents read-only.
 name: Feed health
 
 on:

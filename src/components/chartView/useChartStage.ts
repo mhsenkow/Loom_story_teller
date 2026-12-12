@@ -1,6 +1,5 @@
 // Stage host sizing, frame fit, and canvas ResizeObservers (LOOM-141).
-import { useEffect, useMemo } from "react";
-import type { RefObject } from "react";
+import { useEffect, useMemo, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { arrangedFrameSize } from "@/lib/canvasArrangement";
 import { fitChartFrame, type ChartAspectId, type DetectedDevice } from "@/lib/chartViewport";
 import { chartStageGutter } from "@/lib/chartSpace";
@@ -21,11 +20,11 @@ export type UseChartStageArgs = {
   chartDevice: DetectedDevice | "auto";
   chartVisualOverrides: ChartVisualOverrides;
   hostSize: { w: number; h: number };
-  setHostSize: React.Dispatch<React.SetStateAction<{ w: number; h: number }>>;
+  setHostSize: Dispatch<SetStateAction<{ w: number; h: number }>>;
   containerSize: { w: number; h: number };
-  setContainerSize: React.Dispatch<React.SetStateAction<{ w: number; h: number }>>;
+  setContainerSize: Dispatch<SetStateAction<{ w: number; h: number }>>;
   canvasSized: boolean;
-  setCanvasSized: React.Dispatch<React.SetStateAction<boolean>>;
+  setCanvasSized: Dispatch<SetStateAction<boolean>>;
   stageHostRef: RefObject<HTMLDivElement | null>;
   containerRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;

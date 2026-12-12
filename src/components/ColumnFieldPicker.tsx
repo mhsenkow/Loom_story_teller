@@ -130,9 +130,7 @@ export function ColumnFieldPicker({
         !rootRef.current?.contains(target) &&
         !popupRef.current?.contains(target)
       ) {
-        setOpen(false);
-        setQuery("");
-        setTypeFilter("all");
+        close(false);
       }
     };
     document.addEventListener("pointerdown", onDown);
@@ -287,6 +285,9 @@ export function ColumnFieldPicker({
           <div
             ref={popupRef}
             data-loom-field-picker
+            role="dialog"
+            aria-modal="false"
+            tabIndex={-1}
             className="fixed z-[120] loom-menu loom-card overflow-hidden shadow-loom-lg flex flex-col"
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -314,7 +315,7 @@ export function ColumnFieldPicker({
                 ref={inputRef}
                 type="text"
                 role="combobox"
-                aria-expanded
+                aria-expanded="true"
                 aria-controls={listId}
                 aria-label={
                   ariaLabel ? `Search ${ariaLabel} columns` : "Search columns"
@@ -370,7 +371,7 @@ export function ColumnFieldPicker({
               ref={listRef}
               id={listId}
               role="listbox"
-              aria-label="Columns"
+              aria-label={ariaLabel ? `${ariaLabel} columns` : "Columns"}
               className="overflow-y-auto py-1 min-h-0"
               style={{ maxHeight: 280 }}
             >
@@ -402,6 +403,13 @@ export function ColumnFieldPicker({
                     }
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(i)}
+                    onKeyDown={(e) => {
+                      if (disabled) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        pick(i);
+                      }
+                    }}
                     className={`mx-1 px-2 py-1.5 rounded flex items-center gap-2 text-xs font-mono ${
                       disabled
                         ? "cursor-not-allowed opacity-45"
@@ -426,8 +434,8 @@ export function ColumnFieldPicker({
                         {kind === "quantitative"
                           ? "#"
                           : kind === "temporal"
-                            ? "time"
-                            : "abc"}
+                            ? "Time"
+                            : "Abc"}
                       </span>
                     ) : null}
                   </div>

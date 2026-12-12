@@ -1,5 +1,5 @@
 // =================================================================
-// User SQL capability policy (read-only SELECT / WITH)
+// Loom — User SQL policy (read-only SELECT / WITH)
 // =================================================================
 // Enforced on every user-facing DuckDB query path (file, stream, source).
 // Ingestion and internal maintenance SQL bypass this module.

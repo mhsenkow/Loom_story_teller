@@ -1,6 +1,5 @@
+// Chart typography panel — presets, size ramp, weight, and live preview.
 "use client";
-
-// Typography edits use the chart's existing undo history, including presets and reset.
 import { useId } from "react";
 import { FontPicker } from "./FontPicker";
 import { chartFontStack, fontChoiceForFamily } from "@/lib/fontCatalog";
@@ -65,6 +64,7 @@ export function ChartTypographyControls({
           <button
             key={preset.name}
             type="button"
+            aria-label={`Apply ${preset.name} typography preset: ${preset.family}, 12 px`}
             onClick={() =>
               onEdit({
                 fontFamily: preset.family,
@@ -89,18 +89,23 @@ export function ChartTypographyControls({
             aria-label="Decrease chart text size"
             disabled={ramp.base <= 11}
             onClick={() =>
-              onEdit({ axisFontSize: Math.max(11, ramp.base - 1) })
+              onEdit(
+                { axisFontSize: Math.max(11, ramp.base - 1) },
+                "axisFontSize",
+              )
             }
           >
             A−
           </button>
           <select
             id={`${id}-size`}
-            aria-label="Chart text size"
             className="loom-input loom-panel-select"
             value={resolveChartAxisFontSize(value.axisFontSize)}
             onChange={(event) =>
-              onEdit({ axisFontSize: Number(event.target.value) })
+              onEdit(
+                { axisFontSize: Number(event.target.value) },
+                "axisFontSize",
+              )
             }
           >
             {[
@@ -121,7 +126,10 @@ export function ChartTypographyControls({
             aria-label="Increase chart text size"
             disabled={ramp.base >= 16}
             onClick={() =>
-              onEdit({ axisFontSize: Math.min(16, ramp.base + 1) })
+              onEdit(
+                { axisFontSize: Math.min(16, ramp.base + 1) },
+                "axisFontSize",
+              )
             }
           >
             A+
@@ -160,11 +168,13 @@ export function ChartTypographyControls({
           </label>
           <select
             id={`${id}-weight`}
-            aria-label="Title weight"
             className="loom-input loom-panel-select"
             value={weight}
             onChange={(event) =>
-              onEdit({ titleFontWeight: Number(event.target.value) })
+              onEdit(
+                { titleFontWeight: Number(event.target.value) },
+                "titleFontWeight",
+              )
             }
           >
             {weights.map((w) => (
@@ -180,7 +190,6 @@ export function ChartTypographyControls({
         <label className="loom-type-italic">
           <input
             type="checkbox"
-            aria-label="Title italic"
             checked={value.titleItalic ?? false}
             onChange={(event) => onEdit({ titleItalic: event.target.checked })}
           />{" "}

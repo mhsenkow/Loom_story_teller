@@ -1,14 +1,14 @@
-import { addDensityCell, densityDomain, densityFraction, densityMeasure, densityPlot, densityValue, type DensityCell } from "./densityCells";
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Canvas 2D pareto, correlation matrix, dumbbell, ridgeline, hexbin, funnel and parallel renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
+import { chartNumber } from "../chartNumbers";
+import { addDensityCell, densityDomain, densityFraction, densityMeasure, densityPlot, densityValue, type DensityCell } from "./densityCells";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { formatDataValue, linear, niceTicks } from "../chartAxes";
 import { DEFAULT_TOP_N, clampTopN } from "../chartFacets";
-import { resolveChartInk } from "../chartInk";
+import { drawEmptyMessage, resolveChartInk } from "../chartInk";
 import { contrastingInk, fitTextEllipsis } from "../chartLayout";
 import { type PlotRect, drawAxisFrame, drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks, drawColorRamp } from "../chartLooks";
 import { sampleContinuous } from "../chartPalettes";
@@ -25,6 +25,8 @@ import { groupedDistributions } from "./distributions";
 import { numRange } from "./primitives";
 import { formatDeltaLabel } from "../deltaCompare";
 import { DEFAULT_COLORS, preferMeasureAxes } from "./shared";
+import { canvasThemeBg, canvasThemeBorder, canvasThemeMuted, canvasThemeText } from "./chartTheme";
+
 export function renderFullPareto(
   ctx: CanvasRenderingContext2D,
   rows: unknown[][],
@@ -128,7 +130,7 @@ export function renderFullPareto(
   ctx.lineTo(rect.right, y80);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+  ctx.fillStyle = canvasThemeMuted(opts);
   ctx.font = axisFont(opts, 10);
   ctx.textAlign = "right";
   ctx.textBaseline = flip ? "top" : "bottom";
@@ -137,7 +139,7 @@ export function renderFullPareto(
   // Right-hand cumulative % axis ticks (0–100%) so the cumulative curve is honestly readable.
   ctx.save();
   ctx.strokeStyle = opts?.themeBorder ?? "rgba(128,128,128,0.45)";
-  ctx.fillStyle = cols[1] ?? opts?.themeMuted ?? "#8b8b98";
+  ctx.fillStyle = cols[1] ?? canvasThemeMuted(opts);
   ctx.font = axisFont(opts, 10);
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
@@ -254,7 +256,7 @@ export function renderFullCorrMatrix(
   ctx.globalAlpha = 1;
 
   // Axis labels along left / bottom
-  ctx.fillStyle = opts?.axisLabelColor ?? opts?.themeMuted ?? "#8b8b98";
+  ctx.fillStyle = opts?.axisLabelColor ?? canvasThemeMuted(opts);
   ctx.font = axisFont(opts, 10);
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
@@ -284,7 +286,7 @@ export function renderFullCorrMatrix(
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.font = axisFont(opts, 9);
-  ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+  ctx.fillStyle = canvasThemeMuted(opts);
   const caveat =
     method === "spearman"
       ? "Spearman ρ (rank) — monotonic, not linear"
@@ -396,7 +398,7 @@ export function renderFullDumbbell(
     if (deltaLbl && bandH >= 12) {
       ctx.globalAlpha = 1;
       ctx.font = axisFont(opts, 9);
-      ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+      ctx.fillStyle = canvasThemeMuted(opts);
       ctx.textBaseline = "middle";
       const midX = (x0 + x1) / 2;
       const preferRight = x1 >= x0;
@@ -478,7 +480,7 @@ export function renderFullRidgeline(
     ctx.closePath();
     // Opaque base so the ridge in front hides the one behind it
     ctx.globalAlpha = 1;
-    ctx.fillStyle = opts?.themeBg ?? "#111114";
+    ctx.fillStyle = canvasThemeBg(opts);
     ctx.fill();
     ctx.fillStyle = color;
     ctx.globalAlpha = alpha;
@@ -538,7 +540,18 @@ export function renderFullHexbin(
     const key = `${col},${row}`;
     addDensityCell(counts, key, r[measure.index], ri);
   });
-  if (counts.size === 0) return;
+  if (counts.size === 0) {
+    if (opts?.mini) {
+      const ink = resolveChartInk({
+        themeBg: opts.themeBg,
+        themeText: opts.themeText,
+        themeMuted: opts.themeMuted,
+        themeBorder: opts.themeBorder,
+      });
+      drawEmptyMessage(ctx, w, h, "No cells", ink, opts.fontFamily ?? "Inter", true);
+    }
+    return;
+  }
 
   const domain = densityDomain(counts.values(), measure.aggregate);
   if (!opts?.mini) drawChartGrid(ctx, w, h, rect, opts, { x: [xMin, xMax], y: [yMin, yMax] });
@@ -620,21 +633,32 @@ export function renderFullFunnel(
   const agg: YAggregateOption = yi < 0 ? "count" : (opts?.yAggregate ?? "sum");
 
   const groups = new Map<string, number[]>();
+  const stageOrder: string[] = [];
+  const seenStage = new Set<string>();
   for (const r of rows) {
     const k = String(r[xi]);
+    if (!seenStage.has(k)) {
+      seenStage.add(k);
+      stageOrder.push(k);
+    }
     const value = agg === "count" ? 1 : chartNumber(r[yi]);
     if (!Number.isFinite(value)) continue;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(value);
   }
-  const entries = [...groups.entries()]
-    .map(([label, vals]) => ({ label, value: aggregateValues(vals.filter(v => !isNaN(v)), agg) }))
-    .filter(e => e.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, opts?.topN != null ? clampTopN(opts.topN) : 12);
+  const keys = stageOrder.slice(
+    0,
+    opts?.topN != null ? clampTopN(opts.topN) : 12,
+  );
+  const entries = keys
+    .map((label) => ({
+      label,
+      value: aggregateValues(groups.get(label)!.filter((v) => !isNaN(v)), agg),
+    }))
+    .filter((e) => e.value > 0);
   if (entries.length === 0) return;
 
-  const maxVal = entries[0]!.value;
+  const maxVal = Math.max(...entries.map((e) => e.value));
   const plotW = w - 2 * pad;
   const minW = plotW * 0.16;
   const maxW = plotW * 0.92;
@@ -679,7 +703,7 @@ export function renderFullFunnel(
       ctx.fillText(fitted, cx, (y0 + y1) / 2);
     } else {
       // Too narrow: label beside the stage
-      ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.textAlign = "left";
       const lx = cx + Math.max(topW, botW) / 2 + 8;
       ctx.fillText(fitTextEllipsis(ctx, text, Math.max(30, w - pad - lx)), lx, (y0 + y1) / 2);
@@ -786,18 +810,18 @@ export function renderFullParallel(
   ctx.globalAlpha = 1;
   axes.forEach((ax, i) => {
     const x = axisXs[i]!;
-    ctx.strokeStyle = opts?.axisLineColor ?? opts?.themeBorder ?? "#2a2a30";
+    ctx.strokeStyle = opts?.axisLineColor ?? canvasThemeBorder(opts);
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(x, plotTop);
     ctx.lineTo(x, plotBot);
     ctx.stroke();
-    ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+    ctx.fillStyle = canvasThemeText(opts);
     ctx.font = chartFont(fontSize, fontFamily, 600);
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.fillText(fitTextEllipsis(ctx, ax.name, spacing - 8), x, plotBot + 6);
-    ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+    ctx.fillStyle = canvasThemeMuted(opts);
     ctx.font = chartFont(fontSize, fontFamily);
     ctx.textBaseline = "bottom";
     ctx.fillText(formatDataValue(ax.max), x, plotTop - 3);

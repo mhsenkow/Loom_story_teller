@@ -1,10 +1,25 @@
 # USAFacts feeds — connection, data, analysis, and chart coverage
 
+**Authority for `usafacts_*`:** this file. Before changing a series, ACS variable, column, or opening chart, read here first; then edit the [code map](#code-map) below. Bump `SOURCE_CACHE_KIND_REV` in [`src/lib/workerCatalogPolicy.ts`](../src/lib/workerCatalogPolicy.ts) when a payload's columns change.
+
 Status: 2026-11-18. Six feeds come through the keyless **USAFacts Data gateway** (`https://data.mcp.usafacts.org/mcp`, MCP "streamable HTTP", no session). It is a public beta with no SLA and fronts 24 federal sources: BEA, BLS, Census (ACS, PEP, Pulse), FRED, Treasury, CDC, CMS, FEC, USAspending, and more. This doc covers:
 - how Loom calls it,
 - what each feed holds,
 - how forecasts and anomalies reach the first look,
 - which charts each feed opens with, and why.
+
+## Contents
+
+- [Feeds](#feeds)
+- [Code map](#code-map)
+- [Calling the gateway](#calling-the-gateway)
+- [Failure ladder (Worker)](#failure-ladder-worker)
+- [Columns](#columns)
+- [Forecasts and anomalies in the first look](#forecasts-and-anomalies-in-the-first-look)
+- [Chart coverage](#chart-coverage)
+- [Tests](#tests)
+
+## Feeds
 
 | Kind | Rows | Source (via the gateway) | Fallback |
 |------|------|--------------------------|----------|
@@ -15,12 +30,19 @@ Status: 2026-11-18. Six feeds come through the keyless **USAFacts Data gateway**
 | `usafacts_budget_lines` | one per month × line (14 lines) | same Treasury query, reshaped long | direct Fiscal Data API |
 | `usafacts_household` | one per quarter since 1990 | FRED, 14 series (Fed Board, BEA, BLS, Census, Labor Dept.) | one `fredgraph.csv` per series |
 
-Where the code lives:
-- **Pure transforms:** `workers/usafacts.ts`, re-exported by `workers/sourceTransforms.ts`.
-- **Worker network layer:** `workers/catalog-proxy.ts`. Look for `usafactsCall`, `usafactsMemoized`, `budgetPayloads`, `treasuryPages`, `fredGraphCsv`, the fetchers, and `DURABLE_SOURCE_KINDS`.
-- **Desktop mirror:** `src-tauri/src/sources.rs`, with the same columns, rounding, and errors. Rows match the Worker cell for cell.
-- **Opening charts:** `usafactsStory` in `src/lib/recs/sourceStory.ts`.
-- **First-look hooks:** `src/lib/discoverHooks.ts`, built on `src/lib/seriesSignals.ts`.
+## Code map
+
+Primary (keep these three aligned):
+
+- **Registry (kinds, columns, types, poll, `derivedFrom`):** [`src/lib/sourceRegistry.ts`](../src/lib/sourceRegistry.ts) — the six `usafacts_*` `SourceDef`s.
+- **Pure transforms (Worker + Vitest):** [`workers/usafacts.ts`](../workers/usafacts.ts), re-exported by [`workers/sourceTransforms.ts`](../workers/sourceTransforms.ts).
+- **Desktop mirror:** [`src-tauri/src/sources.rs`](../src-tauri/src/sources.rs) — same columns, rounding, and errors as the Worker; rows match cell for cell.
+
+Also:
+
+- **Worker network layer:** [`workers/catalog-proxy.ts`](../workers/catalog-proxy.ts) — look for `usafactsCall`, `usafactsMemoized`, `budgetPayloads`, `treasuryPages`, `fredGraphCsv`, the `usafacts_*` fetchers, and `DURABLE_SOURCE_KINDS`.
+- **Opening charts:** `usafactsStory` in [`src/lib/recs/sourceStory.ts`](../src/lib/recs/sourceStory.ts).
+- **First-look hooks:** [`src/lib/discoverHooks.ts`](../src/lib/discoverHooks.ts), built on [`src/lib/seriesSignals.ts`](../src/lib/seriesSignals.ts).
 
 ## Calling the gateway
 
@@ -48,7 +70,7 @@ Where the code lives:
 
 Desktop has no memo. It retries the same way, uses the same keyless fallbacks, then the Worker copy (`https://loom.ibm.io/api/source/<kind>`).
 
-Cache keys: bump `SOURCE_CACHE_KIND_REV` in `src/lib/workerCatalogPolicy.ts` when a payload's columns change (currently states 3, nation 2). Memo names hash the request shape, so they reset on their own.
+Cache keys: bump `SOURCE_CACHE_KIND_REV` in [`src/lib/workerCatalogPolicy.ts`](../src/lib/workerCatalogPolicy.ts) when a payload's columns change (currently states 3, nation 2). Memo names hash the request shape, so they reset on their own.
 
 ## Columns
 
@@ -81,7 +103,7 @@ Cache keys: bump `SOURCE_CACHE_KIND_REV` in `src/lib/workerCatalogPolicy.ts` whe
 
 ## Forecasts and anomalies in the first look
 
-Loom's Analyze tools (`timeSeriesAnalysis.ts`) now reach stories:
+Loom's Analyze tools ([`timeSeriesAnalysis.ts`](../src/lib/timeSeriesAnalysis.ts)) now reach stories:
 - **Calendar-aware forecasts** (`forecastCalendar`). Monthly, quarterly, and yearly series on month starts step in whole months. The Analyze preview used to refuse monthly dates as "irregular", and the overlay drifted off month starts.
 - **Analysis presets.** A curated single-series line can carry `analysisPreset` (a forecast band and/or anomaly rings). `analysisPresetPatch` applies it when the chart becomes active (`setActiveChart`, `openDataset`, and the swipe / view paths), never over settings the person already made. For example, "Interest's bite out of every tax dollar" opens with the recent-trend forecast drawn.
 - **Series signals** (`seriesSignals.ts`) let hooks say what's alarming in plain words:
@@ -111,7 +133,7 @@ Principles:
 - Authored axes survive the curated-chart guard when they are bounded:
   - 52 states;
   - 14 budget lines with `topN`;
-  - fiscal-year axes, now recognised as time-like.
+  - fiscal-year axes, now recognized as time-like.
 
 | Feed | Opening charts (≈ kinds) |
 |------|--------------------------|
@@ -133,8 +155,8 @@ Renderer fixes made along the way, which apply to every feed:
 
 | File | Covers |
 |------|--------|
-| `src/lib/__tests__/usafactsTransforms.test.ts` | ACS, FRED, and BLS transforms; errors; fallback parity |
-| `src/lib/__tests__/usafactsBudget.test.ts` | Treasury, household, and BEA transforms; calendar forecasts; series signals; analysis presets |
-| `src/lib/__tests__/usafactsCharts.test.ts` | Golden payloads in `fixtures/usafacts/` for all six feeds. Every curated chart keeps its fields, passes Discover's checks, and has evidence; every feed keeps its headline; labels; circular pairs |
-| `workers/__tests__/catalogProxyHandlers.test.ts` | Memo, retry, dropped variable, KV last-good, fill-only fallbacks, Treasury paging and direct fallback, household per-series fallback, BEA columns |
-| `src-tauri/src/sources_tests.rs` | The desktop mirror |
+| [`src/lib/__tests__/usafactsTransforms.test.ts`](../src/lib/__tests__/usafactsTransforms.test.ts) | ACS, FRED, and BLS transforms; errors; fallback parity |
+| [`src/lib/__tests__/usafactsBudget.test.ts`](../src/lib/__tests__/usafactsBudget.test.ts) | Treasury, household, and BEA transforms; calendar forecasts; series signals; analysis presets |
+| [`src/lib/__tests__/usafactsCharts.test.ts`](../src/lib/__tests__/usafactsCharts.test.ts) | Golden payloads in [`fixtures/usafacts/`](../src/lib/__tests__/fixtures/usafacts/) for all six feeds. Every curated chart keeps its fields, passes Discover's checks, and has evidence; every feed keeps its headline; labels; circular pairs |
+| [`workers/__tests__/catalogProxyHandlers.test.ts`](../workers/__tests__/catalogProxyHandlers.test.ts) | Memo, retry, dropped variable, KV last-good, fill-only fallbacks, Treasury paging and direct fallback, household per-series fallback, BEA columns |
+| [`src-tauri/src/sources_tests.rs`](../src-tauri/src/sources_tests.rs) | The desktop mirror |

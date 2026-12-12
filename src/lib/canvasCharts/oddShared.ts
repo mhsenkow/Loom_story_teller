@@ -99,6 +99,7 @@ export function hitRect(
   hits.push({ shape: "rect", x, y, w, h, match, rowIndex, summary, mark: markRect });
 }
 
+/** Annular sector hit target (polar charts, wind rose petals). */
 export function hitArc(
   env: OddEnv,
   cx: number,
@@ -167,7 +168,6 @@ export function numericColumn(rows: unknown[][], i: number): boolean {
 }
 
 /** Numeric feature columns: preferred encodings first, then other numeric columns (≤ max). */
-
 export function featureColumns(rows: unknown[][], env: OddEnv, xi: number, prefer: number[], max = 6): number[] {
   const out: number[] = [];
   for (const i of prefer) if (i >= 0 && i !== xi && !out.includes(i) && numericColumn(rows, i)) out.push(i);

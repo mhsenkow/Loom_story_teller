@@ -1,13 +1,13 @@
-import { CHART_DEFINITION_LIST, chartDefinition } from "../chartDefinitions";
 // =================================================================
 // createChartRec — build one ChartRecommendation (Vega-Lite spec + encodings) for a kind.
 // (split from recommendations.ts — LOOM-195; public API re-exported there)
 // =================================================================
 
+import { CHART_DEFINITION_LIST, chartDefinition } from "../chartDefinitions";
 import { clampGroupInto } from "../channelGroups";
 import { chartTimeWindowLabel, fieldLooksFutureDated, fieldTimeGrain } from "../chartTime";
 import { parseChartEmojiMap, type ChartEmojiMap } from "../chartEmoji";
-import { COLORS, defaultLineAreaAggregate, inferType, measureColumns } from "./columns";
+import { COLORS, defaultLineAreaAggregate, inferType, measureColumns, yFieldSupportsLogScale } from "./columns";
 import { isGeoRegionField } from "../geoFields";
 import { buildGeoMapRec, isGeoMapKind } from "../geoMapsRec";
 import { buildGpuSceneRec, isGpuSceneKind } from "../gpuScenesRec";
@@ -663,7 +663,8 @@ export function createChartRec(
       const agg = aggForMeasure("sum");
       // Canvas funnel ignores colorField
       colorField = null;
-      enc.x = { field: xField, type: "nominal", sort: "-y" };
+      // Paint keeps category order (row-first for text, natural order for numbers/dates).
+      enc.x = { field: xField, type: "nominal", sort: null };
       enc.y = yField
         ? { field: yField, type: "quantitative", aggregate: agg }
         : { aggregate: "count", type: "quantitative" };
@@ -796,7 +797,7 @@ export function createChartRec(
           timeField: extra?.timeField ?? geo.timeField,
           shapeField: shapeField || undefined,
           emojiField: emojiField || undefined,
-      emojiMap,
+          emojiMap,
           tooltipFields: extra?.tooltipFields,
           tooltipKeyField: extra?.tooltipKeyField,
           timeWindowField: timeWindowField || undefined,
@@ -942,7 +943,12 @@ export function createChartRec(
     comparePrevious: comparePrevious || undefined,
     barStackMode: kind === "bar" && barFacetId ? barStackMode : undefined,
     rollingWindow: (kind === "line" || kind === "area") && rollingWindow ? rollingWindow : undefined,
-    yScale: yScale && yScale !== "linear" ? yScale : undefined,
+    yScale:
+      yScale && yScale !== "linear"
+        ? yScale === "log" && !yFieldSupportsLogScale(yField, columns)
+          ? undefined
+          : yScale
+        : undefined,
     seriesNormalize: (kind === "line" || kind === "area") && seriesNormalize ? seriesNormalize : undefined,
     normalizeBaseKey:
       (kind === "line" || kind === "area") && seriesNormalize === "index100" && extra?.normalizeBaseKey

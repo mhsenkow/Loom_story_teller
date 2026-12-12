@@ -1,3 +1,9 @@
+// =================================================================
+// SceneCameraControls — 3D orbit toolbar
+// =================================================================
+// Preset views, zoom, and reset for scatter3d / firefly scenes (outside the canvas).
+// =================================================================
+
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
@@ -30,9 +36,9 @@ export function SceneCameraControls({ camera, onChange }: {
         <span className="hidden xl:inline text-loom-muted">Drag to rotate · Shift + arrows</span>
       </div>
       <div className="flex items-center gap-1">
-        <button type="button" aria-label="Zoom out in 3D" title="Zoom out (−)" disabled={camera.zoom <= ORBIT_ZOOM_MIN} className={button} onClick={() => onChange(value => ({ ...value, zoom: orbitZoom(value.zoom / 1.2) }))}>−</button>
+        <button type="button" aria-label="Zoom out, 3D camera" title="Zoom out (−)" disabled={camera.zoom <= ORBIT_ZOOM_MIN} className={button} onClick={() => onChange(value => ({ ...value, zoom: orbitZoom(value.zoom / 1.2) }))}>−</button>
         <output aria-label="Camera zoom" className="min-w-10 text-center tabular-nums text-loom-label">{Math.round(camera.zoom * 100)}%</output>
-        <button type="button" aria-label="Zoom in 3D" title="Zoom in (+)" disabled={camera.zoom >= ORBIT_ZOOM_MAX} className={button} onClick={() => onChange(value => ({ ...value, zoom: orbitZoom(value.zoom * 1.2) }))}>+</button>
+        <button type="button" aria-label="Zoom in, 3D camera" title="Zoom in (+)" disabled={camera.zoom >= ORBIT_ZOOM_MAX} className={button} onClick={() => onChange(value => ({ ...value, zoom: orbitZoom(value.zoom * 1.2) }))}>+</button>
         <button type="button" aria-label="Reset 3D camera" title="Reset rotation and zoom (0)" className={`${button} px-2`} onClick={() => onChange({ ...DEFAULT_ORBIT_CAMERA })}>Reset</button>
       </div>
     </div>

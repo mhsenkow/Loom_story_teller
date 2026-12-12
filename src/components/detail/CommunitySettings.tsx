@@ -31,6 +31,7 @@ export function CommunitySettings() {
           checked={enabled}
           onChange={(e) => setEnabled(e.target.checked)}
           className="rounded border-loom-border accent-loom-accent"
+          aria-label="Show votes and comments"
         />
         <span className="text-xs text-loom-text">Show votes and comments</span>
       </label>
@@ -40,12 +41,13 @@ export function CommunitySettings() {
             Name on your comments
           </label>
           <div className="flex items-center gap-2 mb-2">
-            <input aria-label="community display name"
+            <input
               id="community-display-name"
               className="loom-input text-xs py-1.5 px-2 flex-1 min-w-0"
               value={draft}
               maxLength={24}
               placeholder={fallback}
+              aria-label="Name on your comments"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

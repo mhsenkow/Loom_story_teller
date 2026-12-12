@@ -134,7 +134,7 @@ export function CanvasArrangeOverlay(p: Props) {
       : []),
     ...p.annotations.map((a) => ({
       id: `note:${a.id}`,
-      label: `Note: ${a.text.slice(0, 24)}`,
+      label: `Note: ${a.text.trim().slice(0, 24)}`,
       rect: annotationRect(a, p.width, p.height),
       bounds: canvas,
       minW: 64,
@@ -388,6 +388,7 @@ export function CanvasArrangeOverlay(p: Props) {
   return (
     <div
       className="absolute inset-0 z-30 pointer-events-none"
+      role="group"
       aria-label="Canvas arrangement"
     >
       {targets.map((t) => {
@@ -497,7 +498,10 @@ export function CanvasArrangeOverlay(p: Props) {
                     p.onCommit(changeFor(t, r, h), `arrange:${t.id}`);
                   }}
                 >
-                  <span className="h-2.5 w-2.5 rounded-sm border-2 border-loom-accent bg-loom-surface shadow-sm" />
+                  <span
+                    aria-hidden
+                    className="h-2.5 w-2.5 rounded-sm border-2 border-loom-accent bg-loom-surface shadow-sm"
+                  />
                 </button>
               ))}
           </div>

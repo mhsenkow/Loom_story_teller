@@ -1,3 +1,8 @@
+// =================================================================
+// CkanDiscoverToolbar — CKAN portal search / sort / page filter
+// =================================================================
+// Shared sentence UI for Data.gov and data.gov.uk discover tabs.
+// =================================================================
 "use client";
 
 import { useId } from "react";
@@ -41,8 +46,8 @@ export function CkanDiscoverToolbar({
         }}
       >
         <span className="library-sentence-lead">searching</span>
-        <label htmlFor={searchId}>
-          <span className="sr-only">Search catalog</span>
+        <label htmlFor={searchId} className="sr-only">
+          Search catalog
           <input
             id={searchId}
             type="search"
@@ -64,8 +69,8 @@ export function CkanDiscoverToolbar({
       </form>
       <span className="library-sentence-phrase">
         <span aria-hidden>by</span>
-        <label htmlFor={sortId}>
-          <span className="sr-only">Sort</span>
+        <label htmlFor={sortId} className="sr-only">
+          Sort catalog results
           <select
             id={sortId}
             value={sort}
@@ -82,8 +87,8 @@ export function CkanDiscoverToolbar({
       </span>
       <span className="library-sentence-phrase">
         <span aria-hidden>up to</span>
-        <label htmlFor={maxId}>
-          <span className="sr-only">Max results</span>
+        <label htmlFor={maxId} className="sr-only">
+          Max results
           <select
             id={maxId}
             value={rowLimit}
@@ -104,8 +109,8 @@ export function CkanDiscoverToolbar({
       </span>
       <span className="library-sentence-phrase">
         <span aria-hidden>matching</span>
-        <label htmlFor={filterId}>
-          <span className="sr-only">Filter this page</span>
+        <label htmlFor={filterId} className="sr-only">
+          Filter this page
           <input
             id={filterId}
             type="search"
@@ -121,7 +126,7 @@ export function CkanDiscoverToolbar({
 
 function SearchIcon() {
   return (
-    <svg aria-hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
       <circle cx="10.5" cy="10.5" r="6.5" />
       <path d="m16 16 4 4" />
     </svg>

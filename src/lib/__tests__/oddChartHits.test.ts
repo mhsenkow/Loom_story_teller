@@ -59,6 +59,17 @@ const enc: Record<string, [number, number, number, number]> = {
   mosaic: [0, 2, 1, -1],
   pyramid: [0, 2, -1, 3],
   slope: [0, 2, -1, 3],
+  gantt: [0, 7, 1, 3],
+  rangeBar: [0, 2, 1, 3],
+  bullet: [0, 2, -1, 3],
+  alluvial: [0, 2, 1, -1],
+  dotPlot: [0, 2, 1, -1],
+  combo: [7, 2, -1, 3],
+  divergingBar: [0, 2, -1, 3],
+  candlestick: [7, 2, -1, 3],
+  fan: [7, 2, -1, 3],
+  windRose: [2, 3, -1, -1],
+  icicle: [0, 2, 1, -1],
 };
 
 const W = 640;

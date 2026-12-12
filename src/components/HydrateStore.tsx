@@ -1,9 +1,9 @@
 // =================================================================
 // HydrateStore — Load persisted state and persist on change
 // =================================================================
-// On mount: read localStorage and hydrate appSettings, recentFiles,
-// lastSession, queryHistory, tablePrefs. Subscribe to store and
-// write back when these slices change.
+// On mount: hydrate persisted slices from localStorage / IndexedDB; subscribe
+// and write back on change. Separate effects for source prefs, data library,
+// social, custom chart looks, and path-scoped table prefs.
 // =================================================================
 
 "use client";
@@ -57,7 +57,7 @@ import {
   setCachedVizPreferences,
   emptyVizPreferenceModel,
 } from "@/lib/vizPreferences";
-import { stagedHydrateWebFileCache } from "@/lib/webHydration";
+import { cancelWebCacheHydration, stagedHydrateWebFileCache } from "@/lib/webHydration";
 import { hydrateChartViewThumbnails } from "@/lib/chartViewThumbnails";
 import { isDesktop } from "@/lib/tauri";
 import { WEB_VAULT_PATH, isWebVaultPath } from "@/lib/webDataFolder";
@@ -72,13 +72,13 @@ export function HydrateStore() {
   };
 
   useEffect(() => {
+    // Owned by this one mount, independent of chart panel visibility.
     useLoomStore.setState({ customChartLooks: getCustomChartLooks() });
     return useLoomStore.subscribe((s, prev) => {
       if (s.customChartLooks !== prev.customChartLooks && !setPersistedCustomChartLooks(s.customChartLooks)) {
         notifyStorageFailure();
       }
     });
-    // Persistence is owned by this one mount, independent of chart panel visibility.
   }, []);
 
   useEffect(() => {
@@ -123,8 +123,13 @@ export function HydrateStore() {
     let adopting = false;
     const adopt = () => {
       adopting = true;
-      try { useLoomStore.setState({ dataLibrary: parseDataLibrary(JSON.parse(localStorage.getItem(DATA_LIBRARY_KEY) ?? 'null')) }); }
-      catch { /* Preserve the current library if storage cannot be read. */ }
+      try {
+        useLoomStore.setState({
+          dataLibrary: parseDataLibrary(JSON.parse(localStorage.getItem(DATA_LIBRARY_KEY) ?? "null")),
+        });
+      } catch {
+        /* Preserve the current library if storage cannot be read. */
+      }
       adopting = false;
     };
     adopt();
@@ -134,8 +139,11 @@ export function HydrateStore() {
       catch { notifyStorageFailure(); }
     });
     const onStorage = (e: StorageEvent) => { if (e.key === DATA_LIBRARY_KEY || e.key === null) adopt(); };
-    window.addEventListener('storage', onStorage);
-    return () => { unsubscribe(); window.removeEventListener('storage', onStorage); };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const skipFirstPersist = useRef({
@@ -177,7 +185,7 @@ export function HydrateStore() {
     queryViews,
     dashboards,
     vizPreferences,
-    selectedFile
+    selectedFile,
   } = useLoomStore(
     useShallow((s) => ({
       setAppSettings: s.setAppSettings,
@@ -260,10 +268,11 @@ export function HydrateStore() {
     if (recent.length) setRecentFiles(recent as import("@/lib/store").FileEntry[]);
 
     // Browser uploads: index first, sample rows in background (LOOM-304).
+    let webCacheHydrationCancelled = false;
     if (typeof window !== "undefined" && !isDesktop()) {
       void stagedHydrateWebFileCache({
         onIndex(entries) {
-          if (!entries.length) return;
+          if (webCacheHydrationCancelled || !entries.length) return;
           const s = useLoomStore.getState();
           const have = new Set(s.files.map((f) => f.path));
           const extra = entries.filter((e) => !have.has(e.path));
@@ -276,6 +285,7 @@ export function HydrateStore() {
           }
         },
         onSample(path, payload) {
+          if (webCacheHydrationCancelled) return;
           const s = useLoomStore.getState();
           s.setWebFileCache({ ...s.webFileCache, [path]: payload });
         },
@@ -360,7 +370,23 @@ export function HydrateStore() {
       const empty = emptyVizPreferenceModel();
       setCachedVizPreferences(empty);
     }
-  }, []);
+
+    return () => {
+      webCacheHydrationCancelled = true;
+      cancelWebCacheHydration();
+    };
+  }, [
+    setAppSettings,
+    setRecentFiles,
+    setLastSession,
+    setQueryHistory,
+    setQuerySnippets,
+    setTableViews,
+    setChartViews,
+    setQueryViews,
+    setDashboards,
+    setVizPreferences,
+  ]);
 
   useEffect(() => {
     if (skipFirstPersist.current.appSettings) {

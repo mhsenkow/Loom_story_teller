@@ -7,9 +7,9 @@
 // session resume, and the web buffers all read from this list.
 //
 // Adding a source: add an entry here, a Worker route in
-// workers/catalog-proxy.ts, a parser in webStreams.ts, an insert in
-// src-tauri/src/sources.rs (same table + columns), and chart recs /
-// SQL snippets in recommendations.ts.
+// workers/catalog-proxy.ts, a parser in sourceParsers.ts, an insert in
+// src-tauri/src/sources.rs (same table + columns), chart recs / SQL in
+// recommendations.ts, and a discover hook in discoverStories.ts.
 // =================================================================
 
 export const SOURCE_KINDS = [
@@ -227,7 +227,8 @@ export const SOURCE_DEFS: SourceDef[] = [
   def({
     kind: "eonet",
     label: "Natural events (NASA)",
-    description: "Open wildfires, storms, volcanoes, and floods tracked by NASA EONET — great on a map.",
+    description:
+      "Open wildfires, storms, volcanoes, and floods tracked by NASA EONET — one row per track point so storms can trail on a map.",
     attribution: "NASA EONET · public domain",
     homepage: "https://eonet.gsfc.nasa.gov/",
     fileName: "NASA Natural Events",
@@ -329,7 +330,7 @@ export const SOURCE_DEFS: SourceDef[] = [
     homepage: "https://carbonintensity.org.uk/",
     fileName: "UK Grid Carbon",
     table: "uk_carbon",
-    units: {"forecast": "gCO₂/kWh", "actual": "gCO₂/kWh"},
+    units: { forecast: "gCO₂/kWh", actual: "gCO₂/kWh" },
     columns: ["ts", "forecast", "actual", "intensity_index"],
     types: ["TIMESTAMP", "INTEGER", "INTEGER", "VARCHAR"],
     pollMs: 1_800_000,

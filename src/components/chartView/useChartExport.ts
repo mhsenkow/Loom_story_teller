@@ -1,4 +1,4 @@
-// LOOM-141
+// PNG/SVG export handler registration for the Export tab (LOOM-141).
 import { useEffect, type MutableRefObject, type RefObject } from "react";
 import { useLoomStore } from "@/lib/store";
 import type { ChartRecommendation } from "@/lib/recommendations";
@@ -14,13 +14,13 @@ import { resolveChartPad } from "@/lib/chartLayout";
 import { DEFAULT_PAD } from "@/lib/canvasCharts/shared";
 import { isGpuSceneKind, extractGpuScenePoints, renderGpuSceneCanvas, type GpuSceneKind } from "@/lib/gpuScenes";
 import { isWebGpuGlobeKind } from "@/lib/geoMaps";
-import { hasCanvasArrangement } from "@/lib/canvasArrangement";
+import { ARRANGEMENT_KEYS, hasCanvasArrangement } from "@/lib/canvasArrangement";
 import { renderDataCubeCanvas } from "@/lib/dataCube";
 import { ensureChartFontLoaded, resolveChartFontFamily } from "@/lib/fontCatalog";
 import { resolveChartAxisFontSize } from "@/lib/chartType";
 import { applyChartSpecColors } from "@/lib/chartSpecColors";
 import { svgExportMode } from "@/lib/chartSupport";
-import { ARRANGEMENT_KEYS } from "@/lib/canvasArrangement";
+import { svgExportFootnote } from "@/lib/specParityUi";
 
 export type ChartExportState = {
   activeChart: ChartRecommendation | null;
@@ -57,13 +57,14 @@ export type UseChartExportArgs = {
   } | null>;
 };
 
+/** Registers PNG compositing and Vega SVG export handlers on the chart store. */
 export function useChartExport(ctx: UseChartExportArgs): void {
   const {
     setPngExportHandler, setSvgExportHandler, setSvgExportLabel, vegaSpec, savedChartVisualOverrides,
     exportStateRef, canvasRef, canvas2DRef, axesOverlayRef, focusLayerRef, cubeFrameRef,
   } = ctx;
-    // Register PNG/SVG export handlers for the Export tab
-    useEffect(() => {
+
+  useEffect(() => {
       setPngExportHandler(async (): Promise<Blob | null> => {
         const { activeChart: ac, gpuReady: gpu, chartVisualOverrides: overrides } = exportStateRef.current;
         const canvas = canvasRef.current;
@@ -251,72 +252,87 @@ export function useChartExport(ctx: UseChartExportArgs): void {
           return null;
         }
       });
-      const svgMode = svgExportMode(vegaSpec, exportStateRef.current.activeChart?.kind);
-      setSvgExportLabel(
-        (svgMode === "approx" || ARRANGEMENT_KEYS.some((key) => savedChartVisualOverrides[key] != null))
-          ? "Vega approximation — use PNG to preserve canvas arrangement"
-          : null,
-      );
-      setSvgExportHandler(
-        svgMode === "off"
-          ? null
-          : async (): Promise<string | null> => {
-        const { vegaSpec: spec, sampleRows: rows, colors: exportColors, continuousStops: exportStops } = exportStateRef.current;
-        if (!spec || !rows?.rows?.length) return null;
-        try {
-          const { compile } = await import("vega-lite");
-          const vega = await import("vega");
-          // Cap SVG row materialization at 5,000 evenly-sampled rows so large datasets
-          // don't freeze the main thread or blow memory in Vega's DOM/SVG compiler.
-          const MAX_SVG_ROWS = 5_000;
-          const srcRows = rows.rows;
-          const sampledRows =
-            srcRows.length <= MAX_SVG_ROWS
-              ? srcRows
-              : Array.from({ length: MAX_SVG_ROWS }, (_, k) =>
-                  srcRows[Math.floor((k * srcRows.length) / MAX_SVG_ROWS)]!,
-                );
-          const values = sampledRows.map((row) => {
-            const obj: Record<string, unknown> = {};
-            rows.columns.forEach((col, i) => { obj[col] = row[i]; });
-            return obj;
-          });
-          // Specs carry dark-theme text colors; an exported file needs the current theme's
-          // colors on an opaque background so it reads wherever it's opened.
-          const { vegaExportConfigForTheme } = await import("@/lib/vegaThemeConfig");
-          const current = useLoomStore.getState();
-          const visual = resolveThemeChartStyle(resolveRuntimeTheme(current.appSettings.theme), current.chartVisualOverrides);
-          await ensureChartFontLoaded(resolveChartFontFamily(visual.fontFamily, current.appSettings.font, current.appSettings.faces), current.appSettings.faces, visual.titleFontWeight ?? 600);
-          const exportConfig = vegaExportConfigForTheme(resolveRuntimeTheme(current.appSettings.theme), { ...visual, colorblindCharts: current.appSettings.colorblindCharts, fontFamily: resolveChartFontFamily(visual.fontFamily, current.appSettings.font, current.appSettings.faces) });
-          const base = (spec as { config?: Record<string, unknown> }).config ?? {};
-          const specWithData = {
-            ...applyChartSpecColors(spec as Record<string, unknown>, exportColors ?? [], exportStops ?? []),
-            data: { values },
-            config: {
-              ...base,
-              ...exportConfig,
-              axis: { ...(base.axis as object | undefined), ...(exportConfig.axis as object) },
-              title: { ...(base.title as object | undefined), ...(exportConfig.title as object) },
-              legend: { ...(base.legend as object | undefined), ...(exportConfig.legend as object) },
-            },
-          };
-          const compiled = compile(specWithData as Parameters<typeof compile>[0]);
-          const view = new vega.View(vega.parse(compiled.spec), { renderer: "none" });
-          await view.runAsync();
-          const svg = await view.toSVG();
-          view.finalize();
-          return svg;
-        } catch (e) {
-          console.warn("SVG export failed:", e);
-          return null;
-        }
-      },
-      );
-      return () => {
-        setPngExportHandler(null);
-        setSvgExportHandler(null);
-        setSvgExportLabel(null);
-      };
-    }, [setPngExportHandler, setSvgExportHandler, setSvgExportLabel, vegaSpec, savedChartVisualOverrides]);
-
+    const chartKind = exportStateRef.current.activeChart?.kind;
+    const svgMode = svgExportMode(vegaSpec, chartKind);
+    const hasArrangement = ARRANGEMENT_KEYS.some((key) => savedChartVisualOverrides[key] != null);
+    setSvgExportLabel(svgExportFootnote(chartKind, hasArrangement));
+    setSvgExportHandler(
+      svgMode === "off"
+        ? null
+        : async (): Promise<string | null> => {
+            const { vegaSpec: spec, sampleRows: rows, colors: exportColors, continuousStops: exportStops } =
+              exportStateRef.current;
+            if (!spec || !rows?.rows?.length) return null;
+            try {
+              const { compile } = await import("vega-lite");
+              const vega = await import("vega");
+              // Cap SVG rows at 5,000 evenly spaced samples so large tables don't stall Vega.
+              const MAX_SVG_ROWS = 5_000;
+              const srcRows = rows.rows;
+              const sampledRows =
+                srcRows.length <= MAX_SVG_ROWS
+                  ? srcRows
+                  : Array.from({ length: MAX_SVG_ROWS }, (_, k) =>
+                      srcRows[Math.floor((k * srcRows.length) / MAX_SVG_ROWS)]!,
+                    );
+              const values = sampledRows.map((row) => {
+                const obj: Record<string, unknown> = {};
+                rows.columns.forEach((col, i) => {
+                  obj[col] = row[i];
+                });
+                return obj;
+              });
+              // Specs carry dark-theme text colors; an exported file needs the current theme's
+              // colors on an opaque background so it reads wherever it's opened.
+              const { vegaExportConfigForTheme } = await import("@/lib/vegaThemeConfig");
+              const current = useLoomStore.getState();
+              const visual = resolveThemeChartStyle(
+                resolveRuntimeTheme(current.appSettings.theme),
+                current.chartVisualOverrides,
+              );
+              await ensureChartFontLoaded(
+                resolveChartFontFamily(visual.fontFamily, current.appSettings.font, current.appSettings.faces),
+                current.appSettings.faces,
+                visual.titleFontWeight ?? 600,
+              );
+              const exportConfig = vegaExportConfigForTheme(resolveRuntimeTheme(current.appSettings.theme), {
+                ...visual,
+                colorblindCharts: current.appSettings.colorblindCharts,
+                fontFamily: resolveChartFontFamily(
+                  visual.fontFamily,
+                  current.appSettings.font,
+                  current.appSettings.faces,
+                ),
+              });
+              const base = (spec as { config?: Record<string, unknown> }).config ?? {};
+              const specWithData = {
+                ...applyChartSpecColors(spec as Record<string, unknown>, exportColors ?? [], exportStops ?? []),
+                data: { values },
+                config: {
+                  ...base,
+                  ...exportConfig,
+                  axis: { ...(base.axis as object | undefined), ...(exportConfig.axis as object) },
+                  title: { ...(base.title as object | undefined), ...(exportConfig.title as object) },
+                  legend: { ...(base.legend as object | undefined), ...(exportConfig.legend as object) },
+                },
+              };
+              const compiled = compile(specWithData as Parameters<typeof compile>[0]);
+              const view = new vega.View(vega.parse(compiled.spec), { renderer: "none" });
+              await view.runAsync();
+              const svg = await view.toSVG();
+              view.finalize();
+              return svg;
+            } catch (e) {
+              console.warn("[Loom] SVG export failed:", e);
+              return null;
+            }
+          },
+    );
+    return () => {
+      setPngExportHandler(null);
+      setSvgExportHandler(null);
+      setSvgExportLabel(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers snapshot DOM via refs; re-bind when export spec/overrides change
+  }, [setPngExportHandler, setSvgExportHandler, setSvgExportLabel, vegaSpec, savedChartVisualOverrides]);
 }

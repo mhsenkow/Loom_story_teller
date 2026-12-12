@@ -39,6 +39,7 @@ export function ScatterModeBar(props: ScatterModeBarProps): ReactNode {
           type="button"
           onClick={() => onSetMode(mode)}
           aria-pressed={chartInteractionMode === mode}
+          aria-label={`${label}: ${tip}`}
           title={tip}
           className={`px-2 py-1 text-2xs rounded min-h-8 sm:min-h-0 ${chartInteractionMode === mode ? "bg-loom-accent/25 text-loom-text border border-loom-accent/50" : "text-loom-muted border border-transparent hover:border-loom-border"}`}
         >
@@ -49,6 +50,7 @@ export function ScatterModeBar(props: ScatterModeBarProps): ReactNode {
         <>
           <span
             className="ml-auto loom-badge text-2xs text-loom-accent border-loom-accent/30 max-w-[140px] truncate"
+            role="status"
             title="Point size and opacity scale down when many rows would overplot. Zoom in to reveal more points."
           >
             {densityHint}
@@ -57,6 +59,7 @@ export function ScatterModeBar(props: ScatterModeBarProps): ReactNode {
             type="button"
             onClick={onApplyClarity}
             className="px-2 py-1 text-2xs font-medium rounded border border-loom-accent/50 bg-loom-accent/10 text-loom-accent min-h-8"
+            aria-label="Apply Clarity preset: smaller marks, lower opacity, no stroke"
             title="One-click Clarity preset: small marks, low opacity, no stroke"
           >
             Clarity
@@ -118,7 +121,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     <div className={whyPanelClassName ?? "rounded-lg border border-loom-border bg-loom-surface/95 p-2.5 shadow-sm"} role="note">
       <div className="flex items-start justify-between gap-2 mb-1">
         <span className="text-2xs font-medium text-loom-text">Why this chart</span>
-        <button type="button" className="text-loom-muted hover:text-loom-text text-xs leading-none px-1" onClick={onCloseWhy} aria-label="Close why">
+        <button type="button" className="text-loom-muted hover:text-loom-text text-xs leading-none px-1" onClick={onCloseWhy} aria-label="Close chart explanation">
           ×
         </button>
       </div>

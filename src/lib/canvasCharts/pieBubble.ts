@@ -17,13 +17,14 @@ import { DEFAULT_COLORS } from "./shared";
 import { directedUnit } from "../channelInvert";
 import { chartFont, chartTypeRamp } from "../chartType";
 import { markSymbols } from "../markSymbols";
-import { drawSizeKey, resolveChartInk } from "../chartInk";
-
+import { drawEmptyMessage, drawSizeKey, resolveChartInk } from "../chartInk";
+import { canvasThemeBg, canvasThemeMuted, canvasThemeText } from "./chartTheme";
+import { scaleDomain, scaleY, type YScaleKind } from "../dsTransforms";
 /** Top slices + "Other" so a pie never has more than 8 wedges. */
 export function pieSlices(rows: unknown[][], xi: number, yi: number, agg: YAggregateOption) {
   const groups = new Map<string, number[]>();
   for (const r of rows) {
-    const k = String(r[xi]);
+    const k = String(r[xi] ?? "");
     const value = yi < 0 || agg === "count" ? 1 : chartNumber(r[yi]);
     if (!Number.isFinite(value)) continue;
     if (!groups.has(k)) groups.set(k, []);
@@ -88,7 +89,7 @@ export function renderFullPie(ctx: CanvasRenderingContext2D, rows: unknown[][], 
     ctx.arc(cx, cy, innerR, start + sweep, start, true);
     ctx.closePath();
     fillMaterialPath(ctx, cy - radius, cy + radius, opts);
-    ctx.strokeStyle = opts?.themeBg ?? "#1a1a1f";
+    ctx.strokeStyle = canvasThemeBg(opts);
     ctx.lineWidth = 2;
     ctx.globalAlpha = 1;
     ctx.stroke();
@@ -120,12 +121,12 @@ export function renderFullPie(ctx: CanvasRenderingContext2D, rows: unknown[][], 
 
   // Total in the hole
   if (!opts?.mini && innerR > 26) {
-    ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+    ctx.fillStyle = canvasThemeText(opts);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = chartFont(Math.max(chartTypeRamp(opts?.axisFontSize).titleCompact, Math.min(22, innerR * 0.38)), fontFamily, 600);
     ctx.fillText(formatDataValue(total), cx, cy - chartTypeRamp(opts?.axisFontSize).titleCompact * 0.4);
-    ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+    ctx.fillStyle = canvasThemeMuted(opts);
     ctx.font = chartFont(chartTypeRamp(opts?.axisFontSize).mark, fontFamily);
     ctx.fillText(fitTextEllipsis(ctx, agg === "count" ? "total rows" : "total", innerR * 1.6), cx, cy + chartTypeRamp(opts?.axisFontSize).mark * 0.85);
   }
@@ -140,19 +141,19 @@ export function renderFullPie(ctx: CanvasRenderingContext2D, rows: unknown[][], 
       ? rect.top + pieH + 14 + Math.floor(i / 2) * rowH
       : cy - legendH / 2 + i * rowH + rowH / 2;
     if (!e) {
-      ctx.fillStyle = opts?.themeMuted ?? "#8b8b98";
+      ctx.fillStyle = canvasThemeMuted(opts);
       ctx.fillText(fitTextEllipsis(ctx, `+${hiddenCount} more`, colW - 4), lx, ly);
       return;
     }
     ctx.fillStyle = cols[i % cols.length]!;
     ctx.globalAlpha = 1;
     ctx.fillRect(lx, ly - 5, 10, 10);
-    ctx.fillStyle = opts?.themeText ?? "#e8e8ec";
+    ctx.fillStyle = canvasThemeText(opts);
     const maxText = colW - 22;
     const pctText = pct(e.value);
     const pctW = ctx.measureText(pctText).width;
     ctx.fillText(fitTextEllipsis(ctx, e.label, Math.max(20, maxText - pctW - 8)), lx + 16, ly);
-    ctx.fillStyle = opts?.axisLabelColor ?? "#6b6b78";
+    ctx.fillStyle = canvasThemeMuted(opts);
     ctx.textAlign = "right";
     ctx.fillText(pctText, lx + colW - 4, ly);
     ctx.textAlign = "left";
@@ -181,11 +182,40 @@ export function renderFullBubble(
   const palette = opts?.colors ?? DEFAULT_COLORS;
   const fontFamily = opts?.fontFamily ?? "Inter";
   const [xMin, xMax] = numRange(rows, xi);
-  const [yMin, yMax] = numRange(rows, yi);
+  let [yMin, yMax] = numRange(rows, yi);
+  const yScaleKind = (opts?.yScale ?? "linear") as YScaleKind;
+  if (yScaleKind === "log") {
+    const positives: number[] = [];
+    for (const r of rows) {
+      const y = chartNumber(r[yi]);
+      if (Number.isFinite(y) && y > 0) positives.push(y);
+    }
+    if (!positives.length) {
+      if (!opts?.mini) {
+        drawEmptyMessage(
+          ctx,
+          w,
+          h,
+          "Log scale needs positive Y values",
+          resolveChartInk(opts ?? {}),
+          fontFamily,
+          false,
+          opts?.axisFontSize,
+        );
+      }
+      return;
+    }
+    yMin = Math.min(...positives);
+    yMax = Math.max(...positives);
+  }
+  if (yScaleKind !== "linear") {
+    const d = scaleDomain(yMin, yMax, yScaleKind);
+    yMin = d.min;
+    yMax = d.max;
+  }
   const [sizeMin, sizeMax] = sizeIdx >= 0 ? numRange(rows, sizeIdx) : [0, 1];
   const sizeRange = sizeMax - sizeMin || 1;
   const xRange = xMax - xMin || 1;
-  const yRange = yMax - yMin || 1;
   const rect = plotOf(w, h, pad, opts);
   const plotW = Math.max(1, rect.right - rect.left);
   const plotH = Math.max(1, rect.bottom - rect.top);
@@ -212,7 +242,7 @@ export function renderFullBubble(
   if (opts) {
     opts.scales = {
       x: (v: number) => rect.left + ((v - xMin) / (xMax - xMin || 1)) * plotW,
-      y: (v: number) => rect.bottom - ((v - yMin) / (yMax - yMin || 1)) * plotH,
+      y: (v: number) => rect.bottom - scaleY(v, yMin, yMax, yScaleKind) * plotH,
       valueAxis: "y",
       rect: plotOf(w, h, pad, opts),
     };
@@ -229,6 +259,7 @@ export function renderFullBubble(
   for (const r of rows) {
     const x = chartNumber(r[xi]), y = chartNumber(r[yi]);
     if (isNaN(x) || isNaN(y)) continue;
+    if (yScaleKind === "log" && y <= 0) continue;
     let cat = 0;
     if (ci >= 0) {
       const k = String(r[ci]);
@@ -244,7 +275,7 @@ export function renderFullBubble(
       }
     }
     const sx = rect.left + ((x - xMin) / xRange) * plotW;
-    const sy = rect.bottom - ((y - yMin) / yRange) * plotH;
+    const sy = rect.bottom - scaleY(y, yMin, yMax, yScaleKind) * plotH;
     bubbles.push({ sx, sy, r: radius, cat, row: r });
   }
 
@@ -257,10 +288,8 @@ export function renderFullBubble(
     const symbol = symbols.of(b.row);
     if (symbol.glyph) {
       drawEmojiMark(ctx, symbol.glyph, b.sx, b.sy, b.r, Math.max(alpha, 0.9));
-    } else if (symbol.shape !== "circle") {
-      drawMark(ctx, symbol.shape, b.sx, b.sy, b.r, color, alpha, opts);
     } else {
-      drawMark(ctx, "circle", b.sx, b.sy, b.r, color, alpha, opts);
+      drawMark(ctx, symbol.shape, b.sx, b.sy, b.r, color, alpha, opts);
     }
     if (drawStroke && !symbol.glyph && symbol.shape === "circle") {
       ctx.globalAlpha = Math.min(alpha + 0.25, 0.85);
@@ -302,5 +331,3 @@ export function renderFullBubble(
     });
   }
 }
-
-// --- Violin ---

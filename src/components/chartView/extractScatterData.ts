@@ -6,6 +6,7 @@ import { gpuCategoryIndex } from "@/lib/gpuPalette";
 import { type ChartRecommendation } from "@/lib/recommendations";
 import type { GPUScatterPoint } from "@/lib/webgpu";
 
+/** Packed scatter slice plus plot bounds; `rowIndices` map GPU points back to source rows. */
 export type ScatterDataBounds = {
   points: GPUScatterPoint[];
   rowIndices: number[];
@@ -13,10 +14,11 @@ export type ScatterDataBounds = {
   xMax: number;
   yMin: number;
   yMax: number;
-  /** Rows dropped because log Y requires positive values. */
+  /** Nonzero when log-Y dropped rows; drives the “log omitted” on-chart notice. */
   droppedLogCount?: number;
 };
 
+/** Plot bounds after scatter zoom/pan (same center, scaled span). */
 export function getEffectiveScatterBounds(
   sd: { xMin: number; xMax: number; yMin: number; yMax: number },
   view: { scale: number; panX: number; panY: number },
@@ -42,6 +44,7 @@ type ChartSampleRows = {
 
 type ActiveChartForScatter = ChartRecommendation | null;
 
+/** Build GPU scatter points and padded bounds from sample rows and the active chart encoding. */
 export function extractScatterDataFromRows(
   chartSampleRows: ChartSampleRows,
   activeChart: ActiveChartForScatter,
@@ -146,6 +149,7 @@ export function extractScatterDataFromRows(
   };
 }
 
+/** Memoized scatter extract for chart sample rows and the active recommendation. */
 export function useExtractScatterData(chartSampleRows: ChartSampleRows, activeChart: ActiveChartForScatter) {
   const extractScatterData = useCallback(
     (): ScatterDataBounds | null => extractScatterDataFromRows(chartSampleRows, activeChart),

@@ -61,12 +61,13 @@ export function DeployMismatchBanner() {
     <div
       className="fixed bottom-[max(1rem,calc(var(--safe-bottom)+0.5rem))] left-4 right-4 md:left-auto md:right-4 md:max-w-md z-[200] p-3 rounded-lg border border-loom-warning/40 bg-loom-surface shadow-lg text-xs text-loom-text space-y-2"
       role="status"
+      aria-live="polite"
     >
       <p>{state.message}</p>
       {state.canReload && (
         <button
           type="button"
-          className="loom-btn-primary text-xs"
+          className="loom-btn-primary text-xs min-h-11"
           onClick={() => {
             const next = pendingBuildId.current;
             if (next) storeBuildId(next);

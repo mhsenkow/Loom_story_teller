@@ -22,7 +22,7 @@ pub(crate) fn escape_path_for_sql(path: &str) -> String {
     path.replace('\'', "''")
 }
 
-const NEEDS_HELPER_MSG: &str = "This file type needs a signed DuckDB helper Loom doesn’t ship yet (avoids macOS Gatekeeper blocks). Open a CSV for now, or export CSV from your tool.";
+const NEEDS_HELPER_MSG: &str = "This file type needs a signed DuckDB helper Loom doesn't ship yet (avoids macOS Gatekeeper blocks). Open a CSV for now, or export CSV from your tool.";
 
 /// SQLite database file, or a "file|table" entry from a SQLite scan.
 pub(crate) fn is_sqlite_path(file_path: &str) -> bool {

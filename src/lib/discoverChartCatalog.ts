@@ -1,4 +1,4 @@
-// Discovery's complete chart vocabulary, analytical families and recipe identity.
+// Discover's complete chart vocabulary, analytical families, and recipe identity.
 import type { ChartKind, ChartRecommendation } from "./recs/types";
 
 export const DISCOVER_FAMILIES = {
@@ -79,6 +79,7 @@ export const DISCOVER_CHART_FAMILY: Record<ChartKind, DiscoverFamily> = {
   globe: "geography",
   globeTrail: "geography",
   arcMap: "geography",
+  vectorMap: "geography",
   radar: "dimensional",
   parallel: "dimensional",
   chernoff: "dimensional",
@@ -91,6 +92,18 @@ export const DISCOVER_CHART_FAMILY: Record<ChartKind, DiscoverFamily> = {
   dataCube: "dimensional",
   isoScatter: "dimensional",
   heatmap: "relationship",
+  // Category lanes × time spans — not a continuous ordered trend like line/combo.
+  gantt: "comparison",
+  fan: "trend",
+  candlestick: "trend",
+  combo: "trend",
+  rangeBar: "comparison",
+  bullet: "comparison",
+  dotPlot: "comparison",
+  divergingBar: "comparison",
+  alluvial: "connections",
+  windRose: "distribution",
+  icicle: "composition",
 };
 
 export function discoverFamily(kind: string): DiscoverFamily {
@@ -160,9 +173,7 @@ export function discoverQuestionKey(
     chart.rowField ?? "",
     chart.zField ?? "",
     chart.yField
-      ? ["relationship", "distribution", "dimensional", "geography"].includes(
-          discoverFamily(chart.kind),
-        )
+      ? ["relationship", "distribution", "dimensional", "geography"].includes(family)
         ? "rows"
         : (chart.yAggregate ?? "sum")
       : "count",

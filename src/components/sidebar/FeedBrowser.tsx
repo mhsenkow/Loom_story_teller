@@ -49,7 +49,7 @@ import {
   type FeedSort,
   type FeedWhere,
 } from "@/lib/feedBrowser";
-import { isFeedResting, loadFeedHealth } from "@/lib/sourceHealth";
+import { feedDirectoryHealthNote, isFeedResting, loadFeedHealth } from "@/lib/sourceHealth";
 import { SourceCard } from "./SourceCard";
 import { WikiStreamSection } from "./WikiStreamSection";
 
@@ -239,6 +239,10 @@ export function FeedBrowser({
     [result, prefs, lastUpdated, expanded, feedHealth],
   );
   const active = filtersActive(state);
+  const directoryHealthTip = useMemo(
+    () => feedDirectoryHealthNote(feedHealth),
+    [feedHealth],
+  );
   const clear = () =>
     setState((s) => ({ ...DEFAULT_FEED_BROWSER_STATE, sort: s.sort }));
 
@@ -290,7 +294,9 @@ export function FeedBrowser({
     >
       <header className="library-feed-header">
         <div className="library-feed-masthead">
-          <h2>Discover.</h2>
+          <h2 title={view === "directory" ? directoryHealthTip ?? undefined : undefined}>
+            Discover.
+          </h2>
           <div className="library-sentence">
             {collectionControl ? (
               <span className="library-sentence-phrase">
@@ -405,6 +411,11 @@ export function FeedBrowser({
             <Chip
               on={!!state.healthyOnly}
               onClick={() => patch({ healthyOnly: !state.healthyOnly })}
+              label={
+                state.healthyOnly
+                  ? "Verified live only, click to show all"
+                  : "Show only verified live feeds"
+              }
             >
               Verified live
             </Chip>
@@ -429,6 +440,7 @@ export function FeedBrowser({
               <button
                 type="button"
                 className="discover-clear-inline"
+                aria-label="Clear all filters"
                 onClick={clear}
               >
                 Clear
@@ -470,7 +482,7 @@ export function FeedBrowser({
               title={
                 state.markedOnly
                   ? "Showing hearted, marked, and curious sources"
-                  : "Only sources you’ve marked"
+                  : "Show only sources you’ve marked"
               }
               onClick={() => patch({ markedOnly: !state.markedOnly })}
             >
@@ -492,6 +504,7 @@ export function FeedBrowser({
             </span>
             <button
               type="button"
+              aria-expanded={state.showHidden}
               onClick={() => patch({ showHidden: !state.showHidden })}
               className="underline underline-offset-2 hover:text-loom-accent max-md:min-h-9"
             >
@@ -506,7 +519,7 @@ export function FeedBrowser({
       <div
         className="library-feed-results"
         tabIndex={0}
-        aria-label="Dataset results"
+        aria-label="Feed and pack results"
       >
         {view === "digest" ? (
           <div className="feed-digest space-y-3" data-testid="feed-digest">
@@ -596,7 +609,6 @@ export function FeedBrowser({
           <input
             id={searchId}
             type="search"
-            aria-label="Search feeds and packs"
             value={state.query}
             onChange={(e) => patch({ query: e.target.value })}
             placeholder="Find a dataset, topic, or field…"

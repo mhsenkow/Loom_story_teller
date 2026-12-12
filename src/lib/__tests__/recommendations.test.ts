@@ -158,6 +158,13 @@ describe("recommendations", () => {
       expect(rec!.yField).toBe("value");
     });
 
+    it("funnel spec preserves category order instead of ranking by value", () => {
+      const rec = createChartRec("funnel", mixedColumns, "category", "value", null, "loom_active");
+      expect(rec).not.toBeNull();
+      const enc = rec!.spec as { encoding: { x: { sort: null } } };
+      expect(enc.encoding.x.sort).toBeNull();
+    });
+
     it("returns histogram recommendation", () => {
       const rec = createChartRec(
         "histogram",

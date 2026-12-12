@@ -1,10 +1,12 @@
-# Build macOS app bundles and attach them to a GitHub Release when you push a version tag.
+# Build macOS app bundles and attach them to a GitHub Release on version tags.
 #
 # Usage:
 #   git tag v0.2.0
 #   git push origin v0.2.0
 #
-# Match package.json / tauri version when tagging.
+# Match package.json / tauri.conf version when tagging.
+# Permissions: contents write so GITHUB_TOKEN can create/update the Release
+# and upload .dmg assets (tauri-action). No other secrets required for unsigned CI builds.
 name: Release Tauri (macOS)
 
 on:
@@ -32,14 +34,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Quality gate (web + Worker + Rust check)
+      - name: Quality gate (web + Worker + MCP + Rust)
         run: |
           npm run preflight
           npx tsc --noEmit
+          npm run lint
           npm run check:worker
+          cd mcp && npm ci && npx tsc --noEmit -p tsconfig.json
           npm run test:run
+          npm run test:coverage
           npm run build
-          cd src-tauri && cargo check
+          npm run bundle-budget
+          cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
       - name: Build app and upload to release
         uses: tauri-apps/tauri-action@v0

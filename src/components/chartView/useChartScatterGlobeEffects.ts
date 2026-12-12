@@ -1,4 +1,4 @@
-// Reset scatter view on chart change; aim globe camera at data (LOOM-141).
+// Reset scatter pan/zoom on chart change; aim globe camera at sample data (LOOM-141).
 import { useEffect } from "react";
 import { globeCameraForData } from "@/lib/geoMaps";
 import type { ChartRecommendation } from "@/lib/recommendations";
@@ -18,6 +18,7 @@ export function useChartScatterGlobeEffects(args: {
 
   useEffect(() => {
     if (activeChart?.kind !== "globe" && activeChart?.kind !== "globeTrail") return;
+    // Fresh rows at effect time (parent passes `sampleRows` only to drive deps).
     const sr = useLoomStore.getState().sampleRows;
     if (!sr) return;
     const cam = globeCameraForData(sr.rows, sr.columns, activeChart.xField ?? "", activeChart.yField ?? "");

@@ -442,7 +442,7 @@ export function expandRecommendationsWithExtras(
       }
     }
 
-    // Promote dual numerics → dumbbell / slope / pyramid when schema fits
+    // Promote dual numerics → compare/range chart kinds when schema fits
     if (
       (rec.kind === "bar" || rec.kind === "scatter" || rec.kind === "lollipop") &&
       rec.yField &&
@@ -495,6 +495,60 @@ export function expandRecommendationsWithExtras(
               deltaDisplay: "diff",
               subtitle: `slope ${rec.yField} → ${other}`,
               score: Math.max(54, rec.score - 5),
+            });
+          }
+        }
+        if (oddChartDataSupport(columns, "rangeBar").ok) {
+          const rb = buildOddChartRec("rangeBar", columns, rec.xField, rec.yField, null, "data", {
+            sizeField: other,
+          });
+          if (rb) {
+            pushVariant({
+              ...rb,
+              id: `${rec.id}-as-rangeBar`,
+              subtitle: `${rec.yField}–${other} interval per ${rec.xField}`,
+              score: Math.max(53, rec.score - 6),
+            });
+          }
+        }
+        if (oddChartDataSupport(columns, "divergingBar").ok) {
+          const div = buildOddChartRec("divergingBar", columns, rec.xField, rec.yField, null, "data", {
+            sizeField: other,
+            yAggregate: "sum",
+          });
+          if (div) {
+            pushVariant({
+              ...div,
+              id: `${rec.id}-as-divergingBar`,
+              subtitle: `${rec.yField} ↔ ${other} from center`,
+              score: Math.max(52, rec.score - 6),
+            });
+          }
+        }
+        if (oddChartDataSupport(columns, "bullet").ok) {
+          const bull = buildOddChartRec("bullet", columns, rec.xField, rec.yField, null, "data", {
+            sizeField: other,
+            yAggregate: "mean",
+          });
+          if (bull) {
+            pushVariant({
+              ...bull,
+              id: `${rec.id}-as-bullet`,
+              subtitle: `${rec.yField} vs ${other} target`,
+              score: Math.max(52, rec.score - 7),
+            });
+          }
+        }
+        if (oddChartDataSupport(columns, "dotPlot").ok) {
+          const dotColor =
+            rec.colorField && rec.colorField !== rec.xField ? rec.colorField : null;
+          const dp = buildOddChartRec("dotPlot", columns, rec.xField, rec.yField, dotColor, "data", {});
+          if (dp) {
+            pushVariant({
+              ...dp,
+              id: `${rec.id}-as-dotPlot`,
+              ...(rec.topN != null ? { topN: rec.topN } : {}),
+              score: Math.max(51, rec.score - 7),
             });
           }
         }
@@ -571,7 +625,7 @@ export function getRecommendationReason(rec: ChartRecommendation): string {
     case "pie":
       return "Part-to-whole by category";
     case "heatmap":
-      return "Two categories + count → density or contingency";
+      return "Two category axes — cell color is count or an aggregate";
     case "strip":
       return "One numeric, optional category → spread across axis";
     case "box":

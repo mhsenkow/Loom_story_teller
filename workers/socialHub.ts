@@ -9,7 +9,7 @@
 // with getByName(`social-v1:${kind}`) and merge summaries in the route.
 //
 // Device tokens and addresses arrive raw over RPC and are hashed here
-// (socialService) with a secret kept in this object's own storage.
+// (SocialService) with a secret kept in this object's own storage.
 // =================================================================
 
 import { DurableObject } from "cloudflare:workers";

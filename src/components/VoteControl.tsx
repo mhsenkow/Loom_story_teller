@@ -17,7 +17,7 @@ type Props = {
   meta: { title: string; link?: string };
   /** "card" is compact for story cards; "stage" sits on the chart. */
   variant?: "card" | "stage";
-  /** Show the 💬 count button that opens the thread. */
+  /** Show the comment-count control that opens the thread. */
   showComments?: boolean;
   className?: string;
 };
@@ -44,6 +44,7 @@ export function VoteControl({ socialKey, meta, variant = "card", showComments = 
       role="group"
       aria-label={`Community votes for ${meta.title}`}
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <button
         type="button"
@@ -54,7 +55,7 @@ export function VoteControl({ socialKey, meta, variant = "card", showComments = 
         title={mine === 1 ? "Remove your upvote" : "Upvote — show more charts like this"}
         onClick={vote(1)}
       >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
           <path d="M8 3.5 13 10H3z" fill="currentColor" />
         </svg>
       </button>
@@ -62,7 +63,8 @@ export function VoteControl({ socialKey, meta, variant = "card", showComments = 
         className="social-vote-score"
         data-sign={score > 0 ? "up" : score < 0 ? "down" : "zero"}
         title={`${up} up · ${down} down`}
-        aria-label={`${up} up, ${down} down`}
+        aria-label={`Score ${score}; ${up} up, ${down} down`}
+        aria-live="polite"
       >
         {score > 0 ? formatSocialCount(score) : score < 0 ? `−${formatSocialCount(-score)}` : up + down > 0 ? "0" : "Vote"}
       </span>
@@ -75,7 +77,7 @@ export function VoteControl({ socialKey, meta, variant = "card", showComments = 
         title={mine === -1 ? "Remove your downvote" : "Downvote — show fewer charts like this"}
         onClick={vote(-1)}
       >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
           <path d="M8 12.5 3 6h10z" fill="currentColor" />
         </svg>
       </button>
@@ -90,7 +92,7 @@ export function VoteControl({ socialKey, meta, variant = "card", showComments = 
             openThread({ key: socialKey, title: meta.title, link: meta.link });
           }}
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
             <path
               d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"
               fill="none"

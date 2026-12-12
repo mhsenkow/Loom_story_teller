@@ -14,7 +14,7 @@ export function ChartEditToolbar() {
       aria-label="Chart edit history"
       className="flex items-center justify-between gap-2 px-2 py-1 border-b border-loom-border bg-loom-surface"
     >
-      <span className="text-2xs text-loom-muted">
+      <span className="text-2xs text-loom-muted" role="status" aria-live="polite">
         {undoCount
           ? `${undoCount} edit${undoCount === 1 ? "" : "s"}`
           : "Experiment freely"}
@@ -24,19 +24,23 @@ export function ChartEditToolbar() {
           type="button"
           onClick={undo}
           disabled={!undoCount}
-          title="Undo chart edit (⌘/Ctrl Z)"
-          className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40"
+          aria-label="Undo chart edit"
+          aria-keyshortcuts="Meta+Z Control+Z"
+          title="Undo chart edit (⌘/Ctrl+Z)"
+          className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          ↶ Undo
+          <span aria-hidden="true">↶</span> Undo
         </button>
         <button
           type="button"
           onClick={redo}
           disabled={!redoCount}
-          title="Redo chart edit (⌘/Ctrl Shift Z)"
-          className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40"
+          aria-label="Redo chart edit"
+          aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
+          title="Redo chart edit (⌘/Ctrl+Shift+Z)"
+          className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          ↷ Redo
+          <span aria-hidden="true">↷</span> Redo
         </button>
       </div>
     </div>

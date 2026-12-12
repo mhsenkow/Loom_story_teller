@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ChartCard } from "@/components/ChartCard";
 import { isOllamaConfigured } from "@/lib/ollama";
-import { type ChartKind, type ChartRecommendation } from "@/lib/recommendations";
+import type { ChartRecommendation } from "@/lib/recommendations";
 import { getDataBackedRecommendationReason } from "@/lib/recommendationEvidence";
 import type { ColumnInfo, QueryResult } from "@/lib/store";
 import EmptyState from "@/components/EmptyState";
@@ -12,11 +12,11 @@ type QuestionFamily = "all" | "trend" | "rank" | "compare" | "spread" | "parts" 
 
 const QUESTION_FAMILIES: { id: QuestionFamily; label: string; kinds?: Set<string> }[] = [
   { id: "all", label: "All" },
-  { id: "trend", label: "Trend", kinds: new Set(["line", "area", "slope", "sparkGrid", "stripes", "connectedScatter", "calendar", "horizon", "bump"]) },
+  { id: "trend", label: "Trend", kinds: new Set(["line", "area", "slope", "sparkGrid", "stripes", "connectedScatter", "calendar", "horizon", "bump", "gantt", "fan", "candlestick", "combo"]) },
   { id: "rank", label: "Rank", kinds: new Set(["bar", "lollipop", "pareto", "funnel", "waterfall", "radialBar", "isoBars"]) },
-  { id: "compare", label: "Compare", kinds: new Set(["scatter", "bubble", "dumbbell", "pyramid", "heatmap", "hexbin", "corrMatrix", "radar", "parallel"]) },
-  { id: "spread", label: "Spread", kinds: new Set(["histogram", "box", "violin", "strip", "ridgeline", "density", "ecdf", "qq", "errorBars"]) },
-  { id: "parts", label: "Parts", kinds: new Set(["pie", "treemap", "sunburst", "waffle", "isotype", "forceBubble", "sankey", "alluvial"]) },
+  { id: "compare", label: "Compare", kinds: new Set(["scatter", "bubble", "dumbbell", "pyramid", "heatmap", "hexbin", "corrMatrix", "radar", "parallel", "bullet", "dotPlot", "divergingBar"]) },
+  { id: "spread", label: "Spread", kinds: new Set(["histogram", "box", "violin", "strip", "ridgeline", "density", "ecdf", "qq", "errorBars", "windRose", "rangeBar"]) },
+  { id: "parts", label: "Parts", kinds: new Set(["pie", "treemap", "sunburst", "waffle", "isotype", "forceBubble", "sankey", "alluvial", "icicle"]) },
   { id: "map", label: "Map", kinds: new Set(["choropleth", "quakeTerrain", "geoWorld", "geoUs", "geoPoint", "geoFlow"]) },
   { id: "dual", label: "Dual", kinds: new Set(["line", "area", "scatter", "bubble", "bar"]) },
 ];
@@ -79,7 +79,8 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
                 onClick={onStartDeepScan}
                 disabled={columnStatsLength === 0 || !hasSampleRows}
                 className="text-xs px-3 rounded-md border border-loom-border text-loom-text font-medium min-h-11 disabled:opacity-45"
-                title="Swipe through more chart ideas · Keep / Skip"
+                title="Swipe through more chart ideas — Keep or Skip"
+                aria-label="Swipe through chart ideas"
               >
                 ✦ Swipe ideas
               </button>
@@ -87,6 +88,8 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
                 type="button"
                 onClick={onOpenChartEditor}
                 className="text-xs px-3 rounded-md border border-loom-accent/50 bg-loom-accent/10 text-loom-accent font-medium min-h-11"
+                title="Edit chart encoding"
+                aria-label="Edit chart"
               >
                 Edit
               </button>
@@ -106,11 +109,11 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
             aria-pressed={suggestionsExpanded}
           >
             {suggestionsExpanded ? (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6" />
               </svg>
             ) : (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <rect x="3" y="3" width="7" height="7" />
                 <rect x="14" y="3" width="7" height="7" />
                 <rect x="3" y="14" width="7" height="7" />
@@ -125,7 +128,7 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
             title="Hide ideas — more room for the chart"
             aria-label="Hide ideas"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>
           </button>
@@ -148,10 +151,11 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
                 hover:bg-loom-accent/20 transition-colors font-medium text-center
                 ${suggestionsExpanded ? "shrink-0" : "w-full"}
               `}
+              aria-label="Suggest next chart from ranked ideas"
               title={
                 topSuggestionsCount > 1
-                  ? `Cycle ${topSuggestionsCount} top picks (score + variety). First: ${topSuggestionsFirstTitle ?? ""}`
-                  : `Apply best by score: ${bestSuggestion?.title ?? ""}`
+                  ? `Cycle ${topSuggestionsCount} top picks (score and variety). First: ${topSuggestionsFirstTitle ?? ""}`
+                  : `Apply top-scored idea: ${bestSuggestion?.title ?? ""}`
               }
             >
               Suggest chart
@@ -170,7 +174,8 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
               disabled:opacity-45 disabled:cursor-not-allowed
               ${suggestionsExpanded ? "shrink-0" : "w-full"}
             `}
-            title="Deep scan · swipe Keep / Skip to train ideas"
+            aria-label="Deep scan chart ideas"
+            title="Deep scan — swipe Keep or Skip to refine ideas"
           >
             Deep scan
           </button>
@@ -185,7 +190,8 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
               onClick={() => void onTellStory()}
               disabled={!hasSampleRows || chartRecsCount === 0}
               className="text-2xs py-1.5 px-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-accent transition-colors font-medium text-center disabled:opacity-45 disabled:cursor-not-allowed"
-              title="Build a multi-chart dashboard story (trend → breakdown → distribution → relationship)"
+              aria-label="Build a multi-chart story"
+              title="Build a dashboard story: trend, breakdown, distribution, relationship"
             >
               Tell a story
             </button>
@@ -195,7 +201,8 @@ export function SuggestionRailHeader(props: SuggestionRailHeaderProps): ReactNod
                 onClick={() => (aiSuggesting ? onCancelSuggestWithAI?.() : void onSuggestWithAI())}
                 disabled={!aiSuggesting && columnStatsLength === 0}
                 className="text-2xs py-1.5 px-1.5 rounded border border-loom-border text-loom-muted hover:border-loom-accent hover:text-loom-text hover:bg-loom-accent/10 transition-colors font-medium text-center disabled:opacity-45 disabled:cursor-not-allowed"
-                title={aiSuggesting ? "Stop the in-flight ask" : "Local Ollama chart idea (requires ollama serve)"}
+                aria-label={aiSuggesting ? "Stop AI suggestion" : "Ask local AI for a chart idea"}
+                title={aiSuggesting ? "Stop AI suggestion" : "Suggest a chart with local Ollama (ollama serve)"}
               >
                 {aiSuggesting ? "Cancel" : "Ask AI"}
               </button>
@@ -233,7 +240,7 @@ export function SuggestionsRestoreTab(props: SuggestionsRestoreTabProps): ReactN
           <>Ideas · {chartRecsCount}</>
         ) : (
           <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M9 18l6-6-6-6" />
             </svg>
             <span className="text-2xs font-medium tracking-wide" style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}>
@@ -243,7 +250,13 @@ export function SuggestionsRestoreTab(props: SuggestionsRestoreTabProps): ReactN
         )}
       </button>
       {isMobile && (
-        <button type="button" onClick={onOpenChartEditor} className="min-h-10 px-4 text-xs font-medium text-loom-accent border-l border-loom-border">
+        <button
+          type="button"
+          onClick={onOpenChartEditor}
+          className="min-h-10 px-4 text-xs font-medium text-loom-accent border-l border-loom-border"
+          title="Edit chart encoding"
+          aria-label="Edit chart"
+        >
           Edit chart
         </button>
       )}
@@ -264,7 +277,7 @@ export function SuggestionsEmptyRail({ suggestionsRailOpen, restoreTab, header }
         {header}
         <div className="flex-1 flex items-center justify-center p-4">
           <EmptyState compact variant="quiet" title="No ideas yet">
-            Ideas need a column of numbers or dates. Try another dataset, or pick fields in the Chart panel.
+            Ideas need at least one numeric or date column. Try another dataset, or choose fields in Chart.
           </EmptyState>
         </div>
       </div>
@@ -351,7 +364,7 @@ export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode 
               micro={!mobileRail && !suggestionsExpanded}
               onClick={() => onSelectRec(rec)}
             />
-            <p className="text-[10px] leading-snug text-loom-muted line-clamp-2 mt-0.5 px-0.5" title={getDataBackedRecommendationReason(rec, sampleRows, columnStats)}>
+            <p className="text-2xs leading-snug text-loom-muted line-clamp-2 mt-0.5 px-0.5" title={getDataBackedRecommendationReason(rec, sampleRows, columnStats)}>
               {getDataBackedRecommendationReason(rec, sampleRows, columnStats)}
             </p>
           </div>

@@ -19,15 +19,11 @@ import {
   discreteSeriesColors,
   getThemeUiColors,
   resolveChartColors,
-  sampleContinuous,
-  VIZ_SEMANTIC,
   type ThemeUiColors,
 } from "@/lib/chartPalettes";
 import { buildBarFacetGrid } from "@/lib/chartTooltip";
-import { classifyKeys } from "@/lib/chartAxes";
 import type { YAggregateOption } from "@/lib/recommendations";
 import { useLoomStore } from "@/lib/store";
-import { densityAwarePointMarks } from "@/lib/chartLayout";
 import { isOddChartKind, renderOddChart, ODD_CHART_KIND_OPTIONS } from "@/lib/oddCharts";
 import { isGpuSceneKind, extractGpuScenePoints, renderGpuSceneCanvas, GPU_SCENE_KIND_OPTIONS } from "@/lib/gpuScenes";
 import { buildDataCube, renderDataCubeCanvas } from "@/lib/dataCube";
@@ -36,21 +32,33 @@ import { isAtlasLoaded } from "@/lib/geoAtlas";
 import { partitionRowsByFacet, clampTopN, DEFAULT_TOP_N } from "@/lib/chartFacets";
 import { cancelScheduledIdleCallback, scheduleIdleCallback } from "@/lib/idleCallback";
 import { buildFlowGraph, layoutForceNetwork, layoutArcDiagram, strokeArcLink } from "@/lib/flowGraphs";
-import { buildCorrMatrix, buildPareto, rollingMean, normalizeSeriesValues, scaleY, scaleDomain, type YScaleKind } from "@/lib/dsTransforms";
+import { buildPareto, type YScaleKind } from "@/lib/dsTransforms";
 import { groupedChannelsForThumb, getCachedThumbBitmap, setCachedThumbBitmap, thumbBitmapCacheKey } from "@/lib/chartThumbnailCache";
 import { screenDevicePixelRatio } from "@/lib/chartStagePixels";
-import { aggregateValues } from "@/lib/canvasCharts/plumbing";
 import { chartFont, resolveChartAxisFontSize } from "@/lib/chartType";
 import { ensureChartFontLoaded, resolveChartFontFamily } from "@/lib/fontCatalog";
 import { fitTextEllipsis } from "@/lib/chartLayout";
 import { aggregateThumbnailRows } from "@/lib/chartThumbnailAggregation";
 import { renderFullScatter } from "@/lib/canvasCharts/scatter";
 import { renderFullHeatmap, renderFullLine } from "@/lib/canvasCharts/lineHeatmap";
-import { renderFullHexbin } from "@/lib/canvasCharts/statCharts";
-import { preferMeasureAxes } from "@/lib/canvasCharts/shared";
+import {
+  renderFullCorrMatrix,
+  renderFullDumbbell,
+  renderFullHexbin,
+  renderFullParallel,
+} from "@/lib/canvasCharts/statCharts";
 import { drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
 import { renderFullArea } from "@/lib/canvasCharts/distributions";
+import { type BarModel, barsShouldBeHorizontal, computeBarModel, renderFullBar } from "@/lib/canvasCharts/bar";
+import { renderFullBubble } from "@/lib/canvasCharts/pieBubble";
+import { renderFullLollipop, renderFullRadar, renderFullWaterfall } from "@/lib/canvasCharts/violinRadar";
+import { renderFullForceBubble, renderFullTreemap } from "@/lib/canvasCharts/flowCharts";
+import { renderFullSunburst } from "@/lib/canvasCharts/sunburst";
+import { resolveLayoutDirection } from "@/lib/chartSupport";
+import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
+import { pieSlices } from "@/lib/canvasCharts/pieBubble";
 import { chartNumber } from "@/lib/chartNumbers";
+import { discoverEntityField, thumbLeaderEntity } from "@/lib/thumbEntityFocus";
 
 const FALLBACK_COLORS = discreteSeriesColors(resolveChartColors({ paletteId: "categorical" }), 8);
 
@@ -98,6 +106,7 @@ export function ChartCard({
   micro = false,
   nativeTitle = true,
   previewOnly = false,
+  yUnit = null,
 }: {
   rec: ChartRecommendation;
   data: QueryResult | null;
@@ -107,12 +116,14 @@ export function ChartCard({
   compact?: boolean;
   /** Large preview for deep-scan swipe deck */
   hero?: boolean;
-  /** Shape-first thumb — denser canvas, thinner chrome (What’s interesting / dense rails) */
+  /** Shape-first thumb — denser canvas, thinner chrome (What's interesting / dense rails) */
   micro?: boolean;
   /** Browser tooltip on hover — off when a sibling Data chip owns the TLDR. */
   nativeTitle?: boolean;
   /** Non-interactive canvas for a story card that owns its own text and action. */
   previewOnly?: boolean;
+  /** Hero axis caption — from SOURCE_BY_KIND units on Discover cards. */
+  yUnit?: string | null;
 }) {
   const theme = useChartTheme();
   const themeStyle = useMemo(() => resolveThemeChartStyle(theme), [theme]);
@@ -167,7 +178,8 @@ export function ChartCard({
     const ph = Math.round(height * dpr);
 
     // Item 38: reuse cached bitmap when the card scrolls back into view.
-    const cacheKey = thumbBitmapCacheKey(rec.id, theme, pw, ph);
+    const analysisStamp = rec.analysisPreset ? JSON.stringify(rec.analysisPreset) : "";
+    const cacheKey = thumbBitmapCacheKey(rec.id, theme, pw, ph, analysisStamp);
     const cached = getCachedThumbBitmap(cacheKey);
     if (cached) {
       canvas.width = pw;
@@ -211,6 +223,18 @@ export function ChartCard({
     const cIdx = seriesField ? grouped.columns.indexOf(seriesField) : -1;
     if (!rows.length) return;
 
+    const entityField = discoverEntityField(rec);
+    const entityIdx = entityField ? grouped.columns.indexOf(entityField) : -1;
+    const leaderEntity = thumbLeaderEntity(rec, grouped.columns, rows);
+    const thumbFocus = leaderEntity && entityIdx >= 0
+      ? entityIdx === cIdx || entityIdx === xIdx
+        ? leaderEntity
+        : null
+      : null;
+    const thumbEntityFocus =
+      leaderEntity && entityIdx >= 0 && entityIdx !== cIdx
+        ? { fieldIdx: entityIdx, value: leaderEntity }
+        : null;
     const paintPanel = (
       panelRows: unknown[][],
       ox: number,
@@ -274,6 +298,9 @@ export function ChartCard({
         layoutDirection: rec.layoutDirection,
         pointEncoding: { ...rec, colorField: grouped.colorField, shapeField: grouped.shapeField },
         hero,
+        focusedSeries: thumbFocus,
+        entityFocus: thumbEntityFocus,
+        yUnit: hero ? yUnit : null,
       });
       ctx.restore();
     };
@@ -315,7 +342,7 @@ export function ChartCard({
     if (typeof createImageBitmap === "function") {
       createImageBitmap(canvas).then((bmp) => setCachedThumbBitmap(cacheKey, bmp)).catch(() => {});
     }
-  }, [rec, data, hero, micro, COLORS, SEQ, ui, fontFamily, axisFontSize, themeStyle, theme]);
+  }, [rec, data, hero, micro, yUnit, COLORS, SEQ, ui, fontFamily, axisFontSize, themeStyle, theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -422,7 +449,7 @@ export function ChartCard({
         />
         {micro && (
           <span
-              className={`
+            className={`
               absolute bottom-1 left-1 z-[1] max-w-[85%] truncate px-1 py-px text-2xs font-mono font-semibold rounded
               loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label
               ${kindColor(rec.kind)}
@@ -535,8 +562,15 @@ export function ChartCard({
               </span>
             )}
             {rec.kind === "corrMatrix" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label" title="Pearson linear correlation — ranks and outliers can disagree with Spearman">
-                Pearson · not Spearman
+              <span
+                className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label"
+                title={
+                  (rec.corrMethod ?? "pearson") === "spearman"
+                    ? "Spearman rank correlation — robust to outliers; differs from Pearson on linear relationships"
+                    : "Pearson linear correlation — ranks and outliers can disagree with Spearman"
+                }
+              >
+                {(rec.corrMethod ?? "pearson") === "spearman" ? "Spearman ρ" : "Pearson r"}
               </span>
             )}
             {rec.timeWindow && rec.timeWindow !== "all" && (
@@ -555,7 +589,7 @@ function kindColor(kind: string): string {
   // Theme-aware tint via chart palette tokens (see globals.css --chart-*)
   const n =
     kind === "scatter" || kind === "bubble" || kind === "forceBubble" || kind === "hexbin" ? 1
-    :     kind === "bar" || kind === "pareto" || kind === "lollipop" || kind === "waterfall" || kind === "dumbbell" || kind === "funnel" ? 2
+    : kind === "bar" || kind === "pareto" || kind === "lollipop" || kind === "waterfall" || kind === "dumbbell" || kind === "funnel" ? 2
     : kind === "histogram" || kind === "area" ? 3
     : kind === "line" || kind === "parallel" ? 4
     : kind === "heatmap" || kind === "treemap" || kind === "corrMatrix" ? 5
@@ -610,14 +644,50 @@ type PaintArgs = {
   colorField: string | null;
   layoutDirection?: "auto" | "up" | "down" | "right" | "left" | null;
   hero: boolean;
+  focusedSeries?: string | null;
+  entityFocus?: { fieldIdx: number; value: string } | null;
+  yUnit?: string | null;
 };
+
+function thumbRenderOpts(a: PaintArgs, miniChrome = false): ChartRenderOpts {
+  return {
+    mini: !miniChrome,
+    showGrid: miniChrome,
+    legendPosition: "none",
+    colors: a.colors,
+    continuousStops: a.seq,
+    opacity: 0.85,
+    pointSize: 5,
+    fieldNames: a.columns,
+    colorField: a.cIdx >= 0 ? a.columns[a.cIdx] : undefined,
+    yAggregate: a.yAggregate,
+    yScale: a.yScale,
+    yUnit: a.yUnit ?? undefined,
+    themeBg: a.ui.bg,
+    themeBorder: a.ui.border,
+    themeText: a.ui.text,
+    themeMuted: a.ui.muted,
+    fontFamily: a.fontFamily,
+    axisFontSize: a.axisFontSize,
+    lineCap: a.themeStyle.lineCap,
+    lineJoin: a.themeStyle.lineJoin,
+    lineWidth: a.themeStyle.lineWidth,
+    barCornerRadius: a.themeStyle.barCornerRadius,
+    topN: a.topN,
+    layoutDirection: a.layoutDirection,
+    focusedSeries: a.focusedSeries ?? undefined,
+    entityFocus: a.entityFocus ?? undefined,
+    corrMethod: a.pointEncoding.corrMethod ?? undefined,
+  };
+}
 
 /**
  * Item 33 — renderer audit:
- * Full mini renderers: scatter, heatmap, hexbin, line, area, geo, dataCube, gpuScene, oddCharts.
- * Custom card drawers: bar, pareto, corrMatrix, histogram, strip, box, pie, bubble, violin,
- *   radar, waterfall, lollipop, dumbbell, ridgeline, funnel, parallel, treemap, sunburst,
- *   forceBubble, sankey, network, arcDiagram.
+ * Full mini renderers: scatter, heatmap, hexbin, line, area, bar, bubble, corrMatrix, radar,
+ *   waterfall, lollipop, dumbbell, parallel, treemap, sunburst, forceBubble, geo, dataCube,
+ *   gpuScene, oddCharts.
+ * Custom card drawers: pareto, histogram, strip, box, pie, violin, ridgeline, funnel,
+ *   sankey, network, arcDiagram.
  * Adding a new kind should use the full renderer in mini mode when available.
  */
 function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArgs) {
@@ -644,17 +714,46 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
       residualOverlay: a.residualOverlay, anomalyHighlight: a.anomalyHighlight,
       shapeField: a.pointEncoding.shapeField, emojiField: a.pointEncoding.emojiField,
       emojiMap: a.pointEncoding.emojiMap, channelInvert: a.pointEncoding.channelInvert ?? undefined,
+      focusedSeries: a.focusedSeries ?? undefined,
+      entityFocus: a.entityFocus ?? undefined,
     }, {
       glowIdx: a.columns.indexOf(a.pointEncoding.glowField ?? ""),
       outlineIdx: a.columns.indexOf(a.pointEncoding.outlineField ?? ""),
       opacityIdx: a.columns.indexOf(a.pointEncoding.opacityField ?? ""),
     });
   } else if (kind === "bar") {
-    drawBar(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, a.topN, a.barStackMode ?? "grouped", a.yAggregate, a.yScale, a.themeStyle.barCornerRadius, a.themeStyle, ui.text);
+    const ropts = thumbRenderOpts(a);
+    const barColorIdx = cIdx >= 0 && cIdx !== xIdx ? cIdx : -1;
+    const barAgg = yIdx < 0 ? "count" as const : (a.yAggregate ?? "sum");
+    const topN = clampTopN(a.topN, DEFAULT_TOP_N);
+    const barFacetPayload =
+      barColorIdx >= 0
+        ? buildBarFacetGrid(rows, xIdx, yIdx, barColorIdx, barAgg, a.barStackMode ?? "grouped", topN) ?? undefined
+        : undefined;
+    let barModel: BarModel | undefined;
+    if (!barFacetPayload) barModel = computeBarModel(rows, xIdx, yIdx, barAgg, topN);
+    const autoBarHoriz = !!barModel && barsShouldBeHorizontal(ctx, barModel, w, h, pad, ropts);
+    const barLayout = resolveLayoutDirection(a.layoutDirection, autoBarHoriz);
+    renderFullBar(
+      ctx,
+      rows,
+      xIdx,
+      yIdx,
+      barColorIdx,
+      w,
+      h,
+      pad,
+      ropts,
+      barFacetPayload,
+      barLayout.horizontal,
+      barModel,
+      cIdx >= 0 && cIdx === xIdx,
+      barLayout.reverse,
+    );
   } else if (kind === "pareto") {
     drawPareto(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.topN);
   } else if (kind === "corrMatrix") {
-    drawCorrMatrixThumb(ctx, rows, a.columns, w, h, pad, SEQ);
+    renderFullCorrMatrix(ctx, rows, a.columns, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "histogram") {
     drawHistogram(ctx, rows, xIdx, w, h, pad, COLORS);
   } else if (kind === "line") {
@@ -672,12 +771,18 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
       colorField: a.columns[cIdx],
       yAggregate: a.yAggregate,
       yScale: a.yScale,
+      yUnit: a.yUnit ?? undefined,
       comparePrevious: a.comparePrevious,
       rollingWindow: a.rollingWindow,
       seriesNormalize: a.seriesNormalize,
       anomalyHighlight: a.anomalyHighlight,
+      focusedSeries: a.focusedSeries ?? undefined,
       themeBg: ui.bg,
       themeBorder: ui.border,
+      themeText: ui.text,
+      themeMuted: ui.muted,
+      fontFamily: a.fontFamily,
+      axisFontSize: a.axisFontSize,
       lineWidth: a.themeStyle.lineWidth,
       lineCap: a.themeStyle.lineCap,
       lineJoin: a.themeStyle.lineJoin,
@@ -704,27 +809,33 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
       colorField: a.columns[cIdx],
       yAggregate: a.yAggregate,
       yScale: a.yScale,
+      yUnit: a.yUnit ?? undefined,
       comparePrevious: a.comparePrevious,
       rollingWindow: a.rollingWindow,
       seriesNormalize: a.seriesNormalize,
+      focusedSeries: a.focusedSeries ?? undefined,
       themeBg: ui.bg,
       themeBorder: ui.border,
+      themeText: ui.text,
+      themeMuted: ui.muted,
+      fontFamily: a.fontFamily,
+      axisFontSize: a.axisFontSize,
     }, y2Idx);
   } else if (kind === "pie") {
-    drawPie(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.themeStyle, ui.text, a.topN);
+    drawPie(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.themeStyle, ui.text, a.topN, a.yAggregate, a.focusedSeries);
   } else if (kind === "bubble" && yIdx >= 0) {
-    drawBubble(ctx, rows, xIdx, yIdx, cIdx, sizeIdx, w, h, pad, COLORS, a.yScale);
+    renderFullBubble(ctx, rows, a.columns, xIdx, yIdx, cIdx, sizeIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "violin" && yIdx >= 0) {
     drawViolin(ctx, rows, xIdx, yIdx, w, h, pad, COLORS);
   } else if (kind === "radar") {
-    drawRadar(ctx, rows, a.columns, xIdx, yIdx, cIdx, w, h, pad, COLORS, ui);
+    renderFullRadar(ctx, rows, a.columns, xIdx, yIdx, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "waterfall") {
-    drawWaterfall(ctx, rows, xIdx, yIdx, w, h, pad, COLORS);
+    renderFullWaterfall(ctx, rows, xIdx, yIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "lollipop") {
-    drawLollipop(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.topN);
+    renderFullLollipop(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "dumbbell" && yIdx >= 0) {
     // Item 36: dumbbell without a second measure → show empty message.
-    if (sizeIdx >= 0) drawDumbbell(ctx, rows, xIdx, yIdx, sizeIdx, w, h, pad, COLORS, a.yAggregate);
+    if (sizeIdx >= 0) renderFullDumbbell(ctx, rows, xIdx, yIdx, sizeIdx, cIdx, w, h, pad, thumbRenderOpts(a));
     else showEmpty("Needs two measures");
   } else if (kind === "ridgeline" && yIdx >= 0) {
     drawRidgeline(ctx, rows, xIdx, yIdx, w, h, pad, COLORS);
@@ -735,13 +846,13 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
   } else if (kind === "funnel") {
     drawFunnel(ctx, rows, xIdx, yIdx, w, h, pad, COLORS, a.topN);
   } else if (kind === "parallel") {
-    drawParallel(ctx, rows, a.columns, cIdx, w, h, pad, COLORS, ui);
+    renderFullParallel(ctx, rows, a.columns, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "treemap") {
-    drawTreemap(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, a.topN);
+    renderFullTreemap(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "sunburst") {
-    drawSunburst(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, ui, a.topN);
+    renderFullSunburst(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "forceBubble") {
-    drawForceBubble(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS, a.topN);
+    renderFullForceBubble(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, thumbRenderOpts(a));
   } else if (kind === "sankey") {
     drawSankey(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, COLORS);
   } else if (kind === "network") {
@@ -782,6 +893,8 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
           emojiField: a.pointEncoding.emojiField,
           emojiMap: a.pointEncoding.emojiMap,
           channelInvert: a.pointEncoding.channelInvert ?? undefined,
+          timeField: a.timeField,
+          trailId: a.trailId,
         },
       );
     }
@@ -867,6 +980,9 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
         pyramidScaleMode: a.pyramidScaleMode ?? undefined,
         deltaDisplay: a.deltaDisplay ?? undefined,
         layoutDirection: a.layoutDirection,
+        shapeField: a.pointEncoding.shapeField,
+        emojiField: a.pointEncoding.emojiField,
+        emojiMap: a.pointEncoding.emojiMap,
       },
       true,
     );
@@ -881,51 +997,6 @@ function numericRange(rows: unknown[][], idx: number): [number, number] {
   }
   if (min === max) { min -= 1; max += 1; }
   return [min, max];
-}
-
-/** Order x keys like the axis would: numerically when both parse, else natural text order (ISO dates sort correctly). */
-function compareXKeys(a: string, b: string): number {
-  const na = Number(a), nb = Number(b);
-  if (a !== "" && b !== "" && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
-  return a.localeCompare(b, undefined, { numeric: true });
-}
-
-/** Mean of y per distinct x (or row count when there is no y), sorted along x — mirrors the full line/area renderers. */
-function seriesByX(rows: unknown[][], xi: number, yi: number, aggregate?: YAggregateOption | null): number[] {
-  const byX = new Map<string, number[]>();
-  for (const row of rows) {
-    const key = String(row[xi]);
-    if (yi >= 0 && (row[yi] == null || row[yi] === "")) continue;
-    const value = yi >= 0 ? chartNumber(row[yi]) : 1;
-    if (!Number.isFinite(value)) continue;
-    const group = byX.get(key) ?? [];
-    group.push(value);
-    byX.set(key, group);
-  }
-  return [...byX.entries()]
-    .sort((a, b) => compareXKeys(a[0], b[0]))
-    .map(([, group]) => aggregateValues(group, yi < 0 ? "count" : aggregate ?? "mean"));
-}
-
-function groupRows(rows: unknown[][], ci: number, limit: number): unknown[][][] {
-  const groups = new Map<string, unknown[][]>();
-  for (const r of rows) {
-    const k = String(r[ci]);
-    const list = groups.get(k);
-    if (list) list.push(r);
-    else groups.set(k, [r]);
-  }
-  return [...groups.values()].sort((a, b) => b.length - a.length).slice(0, limit);
-}
-
-function strokeSeries(ctx: CanvasRenderingContext2D, ys: number[], yMin: number, yMax: number, w: number, h: number, pad: number, yScale: YScaleKind = "linear") {
-  ctx.beginPath();
-  ys.forEach((y, i) => {
-    const sx = pad + (i / Math.max(ys.length - 1, 1)) * (w - 2 * pad);
-    const sy = h - pad - scaleY(y, yMin, yMax, yScale) * (h - 2 * pad);
-    if (i === 0) ctx.moveTo(sx, sy);
-    else ctx.lineTo(sx, sy);
-  });
 }
 
 function drawPareto(
@@ -974,164 +1045,6 @@ function drawPareto(
   ctx.stroke();
 }
 
-function drawCorrMatrixThumb(
-  ctx: CanvasRenderingContext2D,
-  rows: unknown[][],
-  columns: string[],
-  w: number,
-  h: number,
-  pad: number,
-  colors: string[],
-) {
-  const idxs: number[] = [];
-  const labels: string[] = [];
-  for (let i = 0; i < columns.length && labels.length < 6; i++) {
-    let hits = 0;
-    const probe = Math.min(rows.length, 24);
-    for (let r = 0; r < probe; r++) if (Number.isFinite(Number(rows[r]![i]))) hits++;
-    if (probe > 0 && hits / probe >= 0.5) {
-      idxs.push(i);
-      labels.push(columns[i]!);
-    }
-  }
-  const matrix = buildCorrMatrix(rows, idxs, labels);
-  if (!matrix || matrix.labels.length < 2) return;
-  const n = matrix.labels.length;
-  const cellW = (w - 2 * pad) / n;
-  const cellH = (h - 2 * pad) / n;
-  const stops = colors.length ? colors : FALLBACK_COLORS;
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      const corr = matrix.matrix[r]![c]!;
-      ctx.fillStyle = sampleContinuous(stops, (corr + 1) / 2);
-      ctx.globalAlpha = 0.4 + Math.abs(corr) * 0.6;
-      ctx.fillRect(pad + c * cellW + 0.5, pad + r * cellH + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1));
-    }
-  }
-  ctx.globalAlpha = 1;
-}
-
-function fillBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number, style: ChartVisualOverrides, themeText: string) {
-  ctx.beginPath();
-  if (!radius || typeof ctx.roundRect !== "function") ctx.rect(x, y, w, h);
-  else ctx.roundRect(x, y, w, h, Math.min(radius, Math.abs(w) / 2, Math.abs(h) / 2));
-  fillMaterialPath(ctx, y, y + h, { markMaterial: style.markMaterial, lineJoin: style.lineJoin, lineWidth: style.lineWidth, themeText });
-}
-
-function drawBar(
-  ctx: CanvasRenderingContext2D,
-  rows: unknown[][],
-  xi: number,
-  yi: number,
-  ci: number,
-  w: number,
-  h: number,
-  pad: number,
-  colors: string[],
-  topN: number | null = null,
-  stackMode: "grouped" | "stacked" | "percent" = "grouped",
-  aggregate?: YAggregateOption | null,
-  yScale: YScaleKind = "linear",
-  radius = 0,
-  style: ChartVisualOverrides = {},
-  themeText = "#808080",
-) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const plotH = h - 2 * pad;
-  const chartW = w - 2 * pad;
-  const barColorIdx = ci >= 0 && ci !== xi ? ci : -1;
-  const agg: YAggregateOption = yi < 0 ? "count" : aggregate ?? "sum";
-  const limit = topN ?? DEFAULT_TOP_N;
-  const facet = barColorIdx >= 0 ? buildBarFacetGrid(rows, xi, yi, barColorIdx, agg, stackMode, limit) : null;
-
-  if (facet && facet.grid.length > 0 && facet.subLabels.length > 0) {
-    const { xLabels, subLabels, grid } = facet;
-    const nx = xLabels.length;
-    const ns = subLabels.length;
-    const groupW = chartW / nx;
-    if (stackMode === "grouped") {
-      let maxVal = 0;
-      for (let gi = 0; gi < nx; gi++) {
-        for (let si = 0; si < ns; si++) maxVal = Math.max(maxVal, grid[gi]![si]!);
-      }
-      if (maxVal <= 0) return;
-      const innerW = Math.max(1, (groupW - 4) / ns);
-      for (let gi = 0; gi < nx; gi++) {
-        for (let si = 0; si < ns; si++) {
-          const val = grid[gi]![si]!;
-          const barH = (val / maxVal) * plotH;
-          const x = pad + gi * groupW + 2 + si * innerW;
-          ctx.fillStyle = COL[si % COL.length];
-          ctx.globalAlpha = 0.85;
-          fillBar(ctx, x, h - pad - barH, Math.max(1, innerW - 1), barH, radius, style, themeText);
-        }
-      }
-    } else {
-      let maxStack = 0;
-      const totals = xLabels.map((_, gi) => {
-        let t = 0;
-        for (let si = 0; si < ns; si++) t += grid[gi]![si]!;
-        maxStack = Math.max(maxStack, t);
-        return t;
-      });
-      if (maxStack <= 0) return;
-      const barW = Math.max(2, groupW * 0.65);
-      for (let gi = 0; gi < nx; gi++) {
-        const total = totals[gi]! || 1;
-        let acc = 0;
-        let lastSi = -1;
-        for (let si = 0; si < ns; si++) if (grid[gi]![si]! > 0) lastSi = si;
-        const x = pad + gi * groupW + (groupW - barW) / 2;
-        for (let si = 0; si < ns; si++) {
-          const val = grid[gi]![si]!;
-          if (val <= 0) continue;
-          const share = stackMode === "percent" ? val / total : val / maxStack;
-          const segH = share * plotH;
-          ctx.fillStyle = COL[si % COL.length];
-          ctx.globalAlpha = 0.85;
-          fillBar(ctx, x, h - pad - acc - segH, barW, segH, si === lastSi ? radius : 0, style, themeText);
-          acc += segH;
-        }
-      }
-    }
-    ctx.globalAlpha = 1;
-    return;
-  }
-
-  const groups = new Map<string, number[]>();
-  for (const row of rows) {
-    const key = String(row[xi]);
-    if (yi >= 0 && (row[yi] == null || row[yi] === "")) continue;
-    const value = yi < 0 ? 1 : chartNumber(row[yi]);
-    if (!Number.isFinite(value)) continue;
-    const group = groups.get(key) ?? [];
-    group.push(value);
-    groups.set(key, group);
-  }
-  const all = [...groups.entries()].map(([key, values]) => [key, aggregateValues(values, agg)] as [string, number]);
-  // Same rule as the full bar (computeBarModel): months / years / numbers keep their order,
-  // categories rank by value — "jobs added each month" must not read as a leaderboard.
-  const keys = classifyKeys(all.map((e) => e[0]));
-  const entries = keys.kind !== "band" && keys.sorted.length >= 3 && keys.sorted.length <= Math.max(40, limit)
-    ? (() => { const byKey = new Map(all); return keys.sorted.map((k) => [k, byKey.get(k) ?? 0] as [string, number]); })()
-    : all.sort((a, b) => b[1] - a[1]).slice(0, limit);
-  if (entries.length === 0) return;
-  const values = entries.map((entry) => entry[1]);
-  const { min, max } = scaleDomain(yScale === "log" ? Math.min(...values) : Math.min(0, ...values), Math.max(0, ...values), yScale);
-  const baseline = yScale === "log" ? min : 0;
-  const zeroY = h - pad - scaleY(baseline, min, max, yScale) * plotH;
-  const barW = Math.max(2, (w - 2 * pad) / entries.length - 2);
-
-  entries.forEach(([, val], i) => {
-    const y = h - pad - scaleY(val, min, max, yScale) * plotH;
-    const x = pad + i * ((w - 2 * pad) / entries.length);
-    ctx.fillStyle = COL[0];
-    ctx.globalAlpha = 0.8;
-    fillBar(ctx, x, Math.min(y, zeroY), barW, Math.max(1, Math.abs(zeroY - y)), radius, style, themeText);
-  });
-  ctx.globalAlpha = 1;
-}
-
 function drawHistogram(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, w: number, h: number, pad: number, colors: string[]) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const [min, max] = numericRange(rows, xi);
@@ -1152,79 +1065,6 @@ function drawHistogram(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: num
     ctx.globalAlpha = 0.8;
     ctx.fillRect(pad + i * barW, h - pad - barH, Math.max(1, barW - 1), barH);
   });
-  ctx.globalAlpha = 1;
-}
-
-function drawLine(
-  ctx: CanvasRenderingContext2D,
-  rows: unknown[][],
-  xi: number,
-  yi: number,
-  ci: number,
-  w: number,
-  h: number,
-  pad: number,
-  colors: string[],
-  y2Idx = -1,
-  comparePrevious = false,
-  rollingWindow: 7 | 30 | null = null,
-  seriesNormalize: "index100" | "zscore" | null = null,
-  aggregate?: YAggregateOption | null,
-  yScale: YScaleKind = "linear",
-  lineWidth = 1.75,
-  lineCap: CanvasLineCap = "round",
-  lineJoin: CanvasLineJoin = "round",
-) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const transform = (ys: number[]) => {
-    let v = ys;
-    if (rollingWindow) v = rollingMean(v, rollingWindow);
-    if (seriesNormalize) v = normalizeSeriesValues(v, seriesNormalize);
-    return v;
-  };
-  const series = (ci >= 0 && ci !== xi
-    ? groupRows(rows, ci, 6).map((g) => seriesByX(g, xi, yi, aggregate))
-    : [seriesByX(rows, xi, yi, aggregate)]).map(transform);
-  const extras: { ys: number[]; dashed: boolean; color: string }[] = [];
-  if (y2Idx >= 0 && y2Idx !== yi) {
-    extras.push({
-      ys: transform(seriesByX(rows, xi, y2Idx, aggregate)),
-      dashed: true,
-      color: COL[Math.min(1, COL.length - 1)]!,
-    });
-  }
-  if (comparePrevious && series[0] && series[0].length >= 4) {
-    const mid = Math.floor(series[0].length / 2);
-    extras.push({
-      ys: series[0].slice(0, mid),
-      dashed: true,
-      color: COL[0]!,
-    });
-  }
-  const all = [...series.flat(), ...extras.flatMap((e) => e.ys)].filter((v) => Number.isFinite(v));
-  if (all.length === 0) return;
-  const { min: yMin, max: yMax } = scaleDomain(Math.min(...all), Math.max(...all), yScale);
-  ctx.lineWidth = lineWidth;
-  ctx.lineCap = lineCap;
-  ctx.lineJoin = lineJoin;
-  ctx.globalAlpha = 0.9;
-  series.forEach((ys, i) => {
-    if (ys.length === 0) return;
-    ctx.strokeStyle = COL[i % COL.length];
-    ctx.setLineDash([]);
-    strokeSeries(ctx, ys, yMin, yMax, w, h, pad, yScale);
-    ctx.stroke();
-  });
-  extras.forEach((e) => {
-    if (e.ys.length < 2) return;
-    ctx.strokeStyle = e.color;
-    ctx.globalAlpha = 0.75;
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash(e.dashed ? [3, 2] : []);
-    strokeSeries(ctx, e.ys, yMin, yMax, w, h, pad, yScale);
-    ctx.stroke();
-  });
-  ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
 
@@ -1279,7 +1119,10 @@ function drawBox(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, y
     const s = [...vals].sort((a, b) => a - b);
     return { label, ...quartiles(s), min: s[0] ?? 0, max: s[s.length - 1] ?? 0 };
   });
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    drawEmptyMessage(ctx, w, h, "No groups to plot", resolveChartInk({ themeBg: ui.bg, themeText: ui.text, themeMuted: ui.muted, themeBorder: ui.border }), undefined, true);
+    return;
+  }
   const allVals = entries.flatMap(e => [e.min, e.max]);
   const min = Math.min(...allVals);
   const max = Math.max(...allVals);
@@ -1307,99 +1150,51 @@ function drawBox(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, y
   ctx.globalAlpha = 1;
 }
 
-function drawArea(
+function drawPie(
   ctx: CanvasRenderingContext2D,
   rows: unknown[][],
   xi: number,
   yi: number,
-  ci: number,
   w: number,
   h: number,
   pad: number,
   colors: string[],
-  y2Idx = -1,
-  comparePrevious = false,
-  rollingWindow: 7 | 30 | null = null,
-  seriesNormalize: "index100" | "zscore" | null = null,
-  aggregate?: YAggregateOption | null,
-  yScale: YScaleKind = "linear",
+  style: ChartVisualOverrides,
+  themeText: string,
+  topN: number | null = null,
+  aggregate: YAggregateOption | null = null,
+  entityHighlight: string | null = null,
 ) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
-  const transform = (ys: number[]) => {
-    let v = ys;
-    if (rollingWindow) v = rollingMean(v, rollingWindow);
-    if (seriesNormalize) v = normalizeSeriesValues(v, seriesNormalize);
-    return v;
-  };
-  const series = (ci >= 0 && ci !== xi
-    ? groupRows(rows, ci, 4).map((g) => seriesByX(g, xi, yi, aggregate))
-    : [seriesByX(rows, xi, yi, aggregate)]).map(transform);
-  const overlays: number[][] = [];
-  if (y2Idx >= 0 && y2Idx !== yi) overlays.push(transform(seriesByX(rows, xi, y2Idx, aggregate)));
-  if (comparePrevious && series[0] && series[0].length >= 4) {
-    overlays.push(series[0].slice(0, Math.floor(series[0].length / 2)));
+  const agg: YAggregateOption = yi < 0 ? "count" : aggregate ?? "sum";
+  let entries = pieSlices(rows, xi, yi, agg);
+  const limit = topN != null ? clampTopN(topN) : null;
+  if (limit != null && entries.length > limit) {
+    const head = entries.slice(0, Math.max(1, limit - 1));
+    const tail = entries.slice(Math.max(1, limit - 1));
+    entries = [
+      ...head,
+      {
+        label: `Other (${tail.length})`,
+        value: tail.reduce((s, e) => s + e.value, 0),
+        other: tail.map((e) => e.label),
+      },
+    ];
   }
-  const all = [...series.flat(), ...overlays.flat()].filter((v) => Number.isFinite(v));
-  if (all.length === 0) return;
-  // Area marks are anchored at zero like the full chart (or the min when all-negative).
-  const { min: yMin, max: yMax } = scaleDomain(
-    seriesNormalize || yScale === "log" ? Math.min(...all) : Math.min(0, ...all),
-    seriesNormalize ? Math.max(...all) : Math.max(0, ...all), yScale,
-  );
-  series.forEach((ys, j) => {
-    if (ys.length === 0) return;
-    const color = COL[j % COL.length];
-    strokeSeries(ctx, ys, yMin, yMax, w, h, pad, yScale);
-    ctx.lineTo(w - pad, h - pad);
-    ctx.lineTo(pad, h - pad);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = series.length > 1 ? 0.35 : 0.45;
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.95;
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash([]);
-    strokeSeries(ctx, ys, yMin, yMax, w, h, pad, yScale);
-    ctx.stroke();
-  });
-  overlays.forEach((ys, oi) => {
-    if (ys.length < 2) return;
-    ctx.strokeStyle = COL[(series.length + oi) % COL.length]!;
-    ctx.globalAlpha = 0.8;
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash([3, 2]);
-    strokeSeries(ctx, ys, yMin, yMax, w, h, pad, yScale);
-    ctx.stroke();
-  });
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
-}
-
-function drawPie(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[], style: ChartVisualOverrides, themeText: string, topN: number | null = null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, number>();
-  for (const r of rows) {
-    const k = String(r[xi]);
-    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
-    if (yi >= 0 && isNaN(v)) continue;
-    groups.set(k, (groups.get(k) ?? 0) + (yi >= 0 ? v : 1));
-  }
-  // Item 39: use rec.topN and fold the tail into an "Other" bin.
-  const limit = topN ?? 6;
-  const sorted = [...groups.entries()].sort((a, b) => b[1] - a[1]);
-  const top = sorted.slice(0, limit);
-  const otherVal = sorted.slice(limit).reduce((s, [, v]) => s + v, 0);
-  const entries = otherVal > 0 ? [...top, ["Other", otherVal] as [string, number]] : top;
-  const total = entries.reduce((s, [, v]) => s + v, 0);
+  const total = entries.reduce((s, e) => s + e.value, 0);
   if (total === 0) return;
   const cx = w / 2, cy = h / 2;
   const radius = Math.min(w, h) / 2 - pad;
   let start = -Math.PI / 2;
-  entries.forEach(([, val], i) => {
+  entries.forEach((entry, i) => {
+    const val = entry.value;
     const sweep = (val / total) * Math.PI * 2;
     ctx.fillStyle = COL[i % COL.length];
-    ctx.globalAlpha = 0.85;
+    const dim =
+      entityHighlight &&
+      entry.label !== entityHighlight &&
+      !entry.other.includes(entityHighlight);
+    ctx.globalAlpha = dim ? 0.18 : 0.85;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.arc(cx, cy, radius, start, start + sweep);
@@ -1407,68 +1202,6 @@ function drawPie(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, y
     fillMaterialPath(ctx, cy - radius, cy + radius, { markMaterial: style.markMaterial, lineJoin: style.lineJoin, themeText });
     start += sweep;
   });
-  ctx.globalAlpha = 1;
-}
-
-function drawBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, ci: number, si: number, w: number, h: number, pad: number, colors: string[], yScale: YScaleKind = "linear") {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const [xMin, xMax] = numericRange(rows, xi);
-  const [rawMin, rawMax] = numericRange(rows, yi);
-  const { min: yMin, max: yMax } = scaleDomain(rawMin, rawMax, yScale);
-  const [sMin, sMax] = si >= 0 ? numericRange(rows, si) : [0, 1];
-  const sRange = sMax - sMin || 1;
-  const xRange = xMax - xMin || 1;
-  const plotW = Math.max(1, w - 2 * pad);
-  const plotH = Math.max(1, h - 2 * pad);
-  let nValid = 0;
-  for (const r of rows) {
-    if (!isNaN(chartNumber(r[xi])) && !isNaN(chartNumber(r[yi]))) nValid++;
-  }
-  const marks = densityAwarePointMarks({
-    n: nValid,
-    plotW,
-    plotH,
-    hasSizeEncoding: si >= 0,
-    pointSize: 10,
-  });
-  const { minR, maxR, opacity: alpha, drawStroke } = marks;
-  const catMap = new Map<string, number>();
-  let nextCat = 0;
-
-  type B = { sx: number; sy: number; r: number; cat: number };
-  const bubbles: B[] = [];
-  for (const r of rows) {
-    const x = chartNumber(r[xi]), y = chartNumber(r[yi]);
-    if (isNaN(x) || isNaN(y)) continue;
-    let cat = 0;
-    if (ci >= 0) {
-      const k = String(r[ci]);
-      if (!catMap.has(k)) catMap.set(k, nextCat++);
-      cat = catMap.get(k)!;
-    }
-    let radius = (minR + maxR) / 2;
-    if (si >= 0) {
-      const s = chartNumber(r[si]);
-      if (!isNaN(s)) radius = minR + Math.sqrt((s - sMin) / sRange) * (maxR - minR);
-    }
-    const sx = pad + ((x - xMin) / xRange) * plotW;
-    const sy = h - pad - scaleY(y, yMin, yMax, yScale) * plotH;
-    bubbles.push({ sx, sy, r: radius, cat });
-  }
-  bubbles.sort((a, b) => b.r - a.r);
-  for (const b of bubbles) {
-    ctx.fillStyle = COL[b.cat % COL.length];
-    ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.arc(b.sx, b.sy, b.r, 0, Math.PI * 2);
-    ctx.fill();
-    if (drawStroke) {
-      ctx.globalAlpha = Math.min(alpha + 0.2, 0.8);
-      ctx.strokeStyle = COL[b.cat % COL.length];
-      ctx.lineWidth = 0.5;
-      ctx.stroke();
-    }
-  }
   ctx.globalAlpha = 1;
 }
 
@@ -1483,7 +1216,10 @@ function drawViolin(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
     groups.get(k)!.push(v);
   }
   const entries = [...groups.entries()].slice(0, 8);
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    drawEmptyMessage(ctx, w, h, "No groups to plot", resolveChartInk({}), undefined, true);
+    return;
+  }
   const allVals = entries.flatMap(([, vs]) => vs);
   const gMin = Math.min(...allVals);
   const gMax = Math.max(...allVals);
@@ -1515,249 +1251,6 @@ function drawViolin(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
     ctx.closePath();
     ctx.fill();
   });
-  ctx.globalAlpha = 1;
-}
-
-function drawRadar(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNames: string[], _xi: number, _yi: number, ci: number, w: number, h: number, pad: number, colors: string[], ui: ThemeUiColors) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  if (!rows.length || !columnNames.length) return;
-
-  const numericAxes: number[] = [];
-  for (let c = 0; c < columnNames.length; c++) {
-    if (c === ci) continue;
-    const sample = rows.slice(0, 20);
-    const numCount = sample.filter(r => !isNaN(chartNumber(r[c])) && r[c] !== null && r[c] !== "" && typeof r[c] !== "boolean").length;
-    if (numCount >= sample.length * 0.5) numericAxes.push(c);
-  }
-  if (numericAxes.length < 3) return;
-  const axes = preferMeasureAxes(numericAxes, columnNames).slice(0, 6);
-  const n = axes.length;
-  const ranges = axes.map(c => numericRange(rows, c));
-
-  const cx = w / 2, cy = h / 2;
-  const radius = Math.min(w, h) / 2 - pad - 4;
-
-  ctx.strokeStyle = ui.muted;
-  ctx.lineWidth = 0.5;
-  ctx.globalAlpha = 0.35;
-  for (let ring = 1; ring <= 3; ring++) {
-    const r = radius * (ring / 3);
-    ctx.beginPath();
-    for (let i = 0; i <= n; i++) {
-      const angle = (Math.PI * 2 * (i % n)) / n - Math.PI / 2;
-      if (i === 0) ctx.moveTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
-      else ctx.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
-    }
-    ctx.closePath();
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < n; i++) {
-    const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  const groups = new Map<string, unknown[][]>();
-  if (ci >= 0) {
-    for (const r of rows) {
-      const k = String(r[ci]);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k)!.push(r as unknown[]);
-    }
-  } else {
-    groups.set("all", rows as unknown[][]);
-  }
-
-  let gi = 0;
-  for (const [, gRows] of [...groups.entries()].slice(0, 4)) {
-    const means = axes.map((c, ai) => {
-      const vals = gRows.map(r => chartNumber(r[c])).filter(v => !isNaN(v));
-      const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
-      const [mn, mx] = ranges[ai];
-      return mx === mn ? 0.5 : (avg - mn) / (mx - mn);
-    });
-    ctx.fillStyle = COL[gi % COL.length];
-    ctx.globalAlpha = 0.2;
-    ctx.beginPath();
-    means.forEach((v, i) => {
-      const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
-      const r = Math.max(0.04, v) * radius;
-      if (i === 0) ctx.moveTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
-      else ctx.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
-    });
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = COL[gi % COL.length];
-    ctx.globalAlpha = 0.8;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    means.forEach((v, i) => {
-      const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
-      const r = Math.max(0.04, v) * radius;
-      ctx.fillStyle = COL[gi % COL.length];
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    gi++;
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawWaterfall(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, _colors: string[]) {
-  const groups = new Map<string, number>();
-  for (const r of rows) {
-    const k = String(r[xi]);
-    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
-    groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : v));
-  }
-  const entries = [...groups.entries()].slice(0, 12);
-  if (entries.length === 0) return;
-  let running = 0;
-  const bars: { start: number; end: number; value: number }[] = [];
-  for (const [, val] of entries) {
-    bars.push({ start: running, end: running + val, value: val });
-    running += val;
-  }
-  const allY = bars.flatMap(b => [b.start, b.end]);
-  const yMin = Math.min(0, ...allY);
-  const yMax = Math.max(...allY);
-  const range = yMax - yMin || 1;
-  const barW = Math.max(3, (w - 2 * pad) / bars.length - 2);
-  const toY = (v: number) => h - pad - ((v - yMin) / range) * (h - 2 * pad);
-  bars.forEach((bar, i) => {
-    const x = pad + i * ((w - 2 * pad) / bars.length);
-    const top = Math.min(toY(bar.start), toY(bar.end));
-    const bottom = Math.max(toY(bar.start), toY(bar.end));
-    ctx.fillStyle = bar.value >= 0 ? VIZ_SEMANTIC.positive : VIZ_SEMANTIC.negative;
-    ctx.globalAlpha = 0.8;
-    ctx.fillRect(x, top, barW, Math.max(1, bottom - top));
-  });
-  ctx.globalAlpha = 1;
-}
-
-function drawLollipop(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[], topN: number | null = null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, number>();
-  for (const r of rows) {
-    const k = String(r[xi]);
-    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
-    groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : v));
-  }
-  const entries = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, topN ?? 10);
-  if (entries.length === 0) return;
-  const maxVal = Math.max(...entries.map(e => e[1]), 1);
-  const bandH = (h - 2 * pad) / entries.length;
-  entries.forEach(([, val], i) => {
-    const cy = pad + (i + 0.5) * bandH;
-    const endX = pad + (val / maxVal) * (w - 2 * pad);
-    ctx.strokeStyle = COL[0];
-    ctx.lineWidth = 1.5;
-    ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    ctx.moveTo(pad, cy);
-    ctx.lineTo(endX, cy);
-    ctx.stroke();
-    ctx.fillStyle = COL[0];
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.arc(endX, cy, Math.max(2, Math.min(3, bandH * 0.35)), 0, Math.PI * 2);
-    ctx.fill();
-  });
-  ctx.globalAlpha = 1;
-}
-
-function drawTreemap(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, _ci: number, w: number, h: number, pad: number, colors: string[], topN: number | null = null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, number>();
-  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
-  const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 20);
-  if (entries.length === 0) return;
-  type R = { x: number; y: number; w: number; h: number; idx: number };
-  const rects: R[] = [];
-  const layout = (items: [string, number][], x0: number, y0: number, w0: number, h0: number) => {
-    if (items.length === 0 || w0 <= 0 || h0 <= 0) return;
-    if (items.length === 1) { rects.push({ x: x0, y: y0, w: w0, h: h0, idx: entries.indexOf(items[0]) }); return; }
-    const total = items.reduce((s, [, v]) => s + v, 0); if (total <= 0) return;
-    let cum = 0, si = 0;
-    for (let i = 0; i < items.length; i++) { cum += items[i][1]; if (cum >= total / 2) { si = i; break; } }
-    si = Math.max(0, Math.min(items.length - 2, si));
-    const left = items.slice(0, si + 1), right = items.slice(si + 1);
-    const ratio = left.reduce((s, [, v]) => s + v, 0) / total;
-    if (w0 >= h0) { layout(left, x0, y0, w0 * ratio, h0); layout(right, x0 + w0 * ratio, y0, w0 * (1 - ratio), h0); }
-    else { layout(left, x0, y0, w0, h0 * ratio); layout(right, x0, y0 + h0 * ratio, w0, h0 * (1 - ratio)); }
-  };
-  layout(entries, pad, pad, w - 2 * pad, h - 2 * pad);
-  for (const r of rects) { ctx.fillStyle = COL[r.idx % COL.length]; ctx.globalAlpha = 0.75; ctx.fillRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1); }
-  ctx.globalAlpha = 1;
-}
-
-function drawSunburst(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, _ci: number, w: number, h: number, pad: number, colors: string[], ui: ThemeUiColors, topN: number | null = null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, number>();
-  for (const r of rows) { const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v))); }
-  const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 12);
-  if (entries.length === 0) return;
-  const total = entries.reduce((s, [, v]) => s + v, 0);
-  const cx = w / 2, cy = h / 2, outerR = Math.min(w, h) / 2 - pad - 2, innerR = outerR * 0.4;
-  let angle = -Math.PI / 2;
-  entries.forEach(([, val], i) => {
-    const sweep = (val / total) * Math.PI * 2;
-    ctx.fillStyle = COL[i % COL.length]; ctx.globalAlpha = 0.75;
-    ctx.beginPath(); ctx.arc(cx, cy, outerR, angle, angle + sweep); ctx.arc(cx, cy, innerR, angle + sweep, angle, true); ctx.closePath(); ctx.fill();
-    angle += sweep;
-  });
-  ctx.globalAlpha = 1;
-  // Thin separators between segments in the card background colour
-  ctx.strokeStyle = ui.bg; ctx.lineWidth = 1;
-  angle = -Math.PI / 2;
-  for (const [, val] of entries) {
-    ctx.beginPath(); ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR); ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR); ctx.stroke();
-    angle += (val / total) * Math.PI * 2;
-  }
-}
-
-function drawForceBubble(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, ci: number, w: number, h: number, pad: number, colors: string[], topN: number | null = null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, { val: number; cat: string }>();
-  for (const r of rows) {
-    const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1; const cat = ci >= 0 ? String(r[ci]) : "";
-    const prev = groups.get(k);
-    if (prev) prev.val += (isNaN(v) ? 0 : v); else groups.set(k, { val: isNaN(v) ? 0 : v, cat });
-  }
-  const entries = [...groups.entries()].map(([, g]) => g).filter(g => g.val > 0).sort((a, b) => b.val - a.val).slice(0, topN ?? 20);
-  if (entries.length === 0) return;
-  const maxVal = Math.max(...entries.map(e => e.val));
-  const catLabels = ci >= 0 ? [...new Set(entries.map(e => e.cat))] : [];
-  const cx = w / 2, cy = h / 2, maxR = Math.min(w, h) / 2 - pad - 2;
-  type C = { x: number; y: number; r: number; cat: string };
-  const circles: C[] = entries.map((e, i) => {
-    const ang = i * 2.399963229728653;
-    const rad = 4 + (i % 7);
-    return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: Math.max(2, Math.sqrt(e.val / maxVal) * maxR * 0.45), cat: e.cat };
-  });
-  for (let it = 0; it < 40; it++) {
-    for (let i = 0; i < circles.length; i++) {
-      circles[i].x += (cx - circles[i].x) * 0.04; circles[i].y += (cy - circles[i].y) * 0.04;
-      for (let j = i + 1; j < circles.length; j++) {
-        const dx = circles[j].x - circles[i].x, dy = circles[j].y - circles[i].y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const minD = circles[i].r + circles[j].r + 1;
-        if (dist < minD) { const o = (minD - dist) / 2; circles[i].x -= (dx / dist) * o; circles[i].y -= (dy / dist) * o; circles[j].x += (dx / dist) * o; circles[j].y += (dy / dist) * o; }
-      }
-    }
-  }
-  for (const c of circles) {
-    const idx = ci >= 0 ? catLabels.indexOf(c.cat) : 0;
-    ctx.fillStyle = COL[Math.max(0, idx) % COL.length]; ctx.globalAlpha = 0.65;
-    ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
-  }
   ctx.globalAlpha = 1;
 }
 
@@ -1850,44 +1343,6 @@ function drawArcDiagram(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: nu
   ctx.globalAlpha = 1;
 }
 
-function drawDumbbell(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, si: number, w: number, h: number, pad: number, colors: string[], aggregate?: YAggregateOption | null) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const groups = new Map<string, { a: number[]; b: number[] }>();
-  for (const r of rows) {
-    const k = String(r[xi]);
-    const a = chartNumber(r[yi]);
-    const b = chartNumber(r[si]);
-    if (isNaN(a) || isNaN(b)) continue;
-    if (!groups.has(k)) groups.set(k, { a: [], b: [] });
-    groups.get(k)!.a.push(a);
-    groups.get(k)!.b.push(b);
-  }
-  const entries = [...groups.entries()].map(([label, g]) => ({
-    label,
-    a: aggregateValues(g.a, aggregate ?? "mean"),
-    b: aggregateValues(g.b, aggregate ?? "mean"),
-  })).sort((a, b) => Math.abs(b.b - b.a) - Math.abs(a.b - a.a)).slice(0, 20);
-  if (!entries.length) return;
-  let minV = Infinity, maxV = -Infinity;
-  for (const e of entries) { minV = Math.min(minV, e.a, e.b); maxV = Math.max(maxV, e.a, e.b); }
-  if (minV === maxV) { minV -= 1; maxV += 1; }
-  const range = maxV - minV;
-  const bandH = (h - 2 * pad) / entries.length;
-  entries.forEach((e, i) => {
-    const cy = pad + (i + 0.5) * bandH;
-    const x0 = pad + ((e.a - minV) / range) * (w - 2 * pad);
-    const x1 = pad + ((e.b - minV) / range) * (w - 2 * pad);
-    // Connector in a neutral, endpoints in the two series colours (start / end)
-    ctx.strokeStyle = COL[0]; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.35;
-    ctx.beginPath(); ctx.moveTo(x0, cy); ctx.lineTo(x1, cy); ctx.stroke();
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = COL[0];
-    ctx.beginPath(); ctx.arc(x0, cy, 2.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = COL[1 % COL.length];
-    ctx.beginPath(); ctx.arc(x1, cy, 2.5, 0, Math.PI * 2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
-}
 
 function drawRidgeline(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[]) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
@@ -1924,13 +1379,21 @@ function drawRidgeline(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: num
 function drawFunnel(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number, yi: number, w: number, h: number, pad: number, colors: string[], topN: number | null = null) {
   const COL = colors.length ? colors : FALLBACK_COLORS;
   const groups = new Map<string, number>();
+  const stageOrder: string[] = [];
+  const seenStage = new Set<string>();
   for (const r of rows) {
-    const k = String(r[xi]); const v = yi >= 0 ? chartNumber(r[yi]) : 1;
+    const k = String(r[xi]);
+    if (!seenStage.has(k)) {
+      seenStage.add(k);
+      stageOrder.push(k);
+    }
+    const v = yi >= 0 ? chartNumber(r[yi]) : 1;
     groups.set(k, (groups.get(k) ?? 0) + (isNaN(v) ? 0 : Math.abs(v)));
   }
-  const entries = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, topN ?? 8);
+  const keys = stageOrder.slice(0, topN ?? 8);
+  const entries = keys.map((k) => [k, groups.get(k)!] as const).filter(([, v]) => v > 0);
   if (!entries.length) return;
-  const maxVal = entries[0]![1];
+  const maxVal = Math.max(...entries.map(([, v]) => v));
   const minW = (w - 2 * pad) * 0.2, maxW = w - 2 * pad;
   const bandH = (h - 2 * pad) / entries.length;
   entries.forEach(([, val], i) => {
@@ -1947,43 +1410,3 @@ function drawFunnel(ctx: CanvasRenderingContext2D, rows: unknown[][], xi: number
   ctx.globalAlpha = 1;
 }
 
-function drawParallel(ctx: CanvasRenderingContext2D, rows: unknown[][], columnNames: string[], ci: number, w: number, h: number, pad: number, colors: string[], ui: ThemeUiColors) {
-  const COL = colors.length ? colors : FALLBACK_COLORS;
-  const axes: { idx: number; min: number; max: number }[] = [];
-  for (let c = 0; c < columnNames.length; c++) {
-    if (c === ci) continue;
-    const [min, max] = numericRange(rows, c);
-    const ok = rows.slice(0, 20).some(r => !isNaN(chartNumber(r[c])));
-    if (!ok) continue;
-    axes.push({ idx: c, min, max });
-  }
-  {
-    const keep = new Set(preferMeasureAxes(axes.map((a) => a.idx), columnNames));
-    axes.splice(0, axes.length, ...axes.filter((a) => keep.has(a.idx)).slice(0, 5));
-  }
-  if (axes.length < 3) return;
-  const xs = axes.map((_, i) => pad + (i / (axes.length - 1)) * (w - 2 * pad));
-  ctx.strokeStyle = ui.muted; ctx.lineWidth = 1; ctx.globalAlpha = 0.5;
-  for (const x of xs) { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, h - pad); ctx.stroke(); }
-  const stride = Math.max(1, Math.floor(rows.length / 80));
-  const catIdx = new Map<string, number>();
-  for (let ri = 0; ri < rows.length; ri += stride) {
-    const r = rows[ri]!;
-    let colorIdx = 0;
-    if (ci >= 0) {
-      const k = String(r[ci]);
-      if (!catIdx.has(k)) catIdx.set(k, catIdx.size);
-      colorIdx = catIdx.get(k)! % COL.length;
-    }
-    ctx.strokeStyle = COL[colorIdx]; ctx.lineWidth = 1; ctx.globalAlpha = 0.35;
-    ctx.beginPath();
-    axes.forEach((ax, i) => {
-      const v = chartNumber(r[ax.idx]); if (isNaN(v)) return;
-      const t = (v - ax.min) / (ax.max - ax.min || 1);
-      const y = h - pad - t * (h - 2 * pad);
-      if (i === 0) ctx.moveTo(xs[i]!, y); else ctx.lineTo(xs[i]!, y);
-    });
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}

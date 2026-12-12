@@ -101,6 +101,10 @@ export function getDemoBundle(): DemoBundle {
   return demoBundle;
 }
 
+function unknownDemoPathMessage(filePath: string): string {
+  return `Unknown demo path “${filePath}”. Upload a file or open a sample from Start here.`;
+}
+
 export function getMockFiles(): FileEntry[] {
   return getDemoBundle().files;
 }
@@ -621,9 +625,7 @@ export function inspectFromTabular(
 export function mockInspect(filePath: string): { stats: ColumnInfo[]; sample: QueryResult } {
   const data = getDemoBundle().data[filePath];
   if (!data) {
-    throw new Error(
-      `Unknown demo path “${filePath}”. Upload a file or open a sample from Start here.`,
-    );
+    throw new Error(unknownDemoPathMessage(filePath));
   }
   const stats = statsFromData(data);
   const sample: QueryResult = {
@@ -639,9 +641,7 @@ export function mockInspect(filePath: string): { stats: ColumnInfo[]; sample: Qu
 export function mockQuery(filePath: string, limit: number): QueryResult {
   const data = getDemoBundle().data[filePath];
   if (!data) {
-    throw new Error(
-      `Unknown demo path “${filePath}”. Upload a file or open a sample from Start here.`,
-    );
+    throw new Error(unknownDemoPathMessage(filePath));
   }
   return {
     columns: data.columns,

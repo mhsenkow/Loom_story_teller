@@ -1,8 +1,12 @@
 # Google Play Console — Loom (Android)
 
+**Last reviewed:** 2026-12-12
+
 Application ID: `com.loom.storyteller`  
 Category: **Productivity** · Price: **$4.95** (one-time; no IAP)  
 Shell: Capacitor (`android/`) packing the same static UI as [loom.ibm.io](https://loom.ibm.io)
+
+Strategy: [docs/MOBILE_ANDROID.md](../docs/MOBILE_ANDROID.md) · Acceptance: [docs/MOBILE_ACCEPTANCE.md](../docs/MOBILE_ACCEPTANCE.md)
 
 ## One-time Console setup
 
@@ -37,12 +41,12 @@ This Play build is a one-time paid download ($4.95) with no in-app purchases and
 ### Graphics
 | Asset | File in repo |
 |-------|----------------|
-| App icon 512×512 | `android/store-assets/icon-512-opaque.png` (use if Console rejects alpha) or `icon-512.png` |
-| Feature graphic 1024×500 | `android/store-assets/feature-graphic-1024x500.png` |
-| Phone screenshots | ≥2 — capture from emulator / device (reuse iOS shots cropped to phone if needed) |
+| App icon 512×512 | `store-assets/icon-512-opaque.png` (prefer if Console rejects alpha) or `store-assets/icon-512.png` |
+| Feature graphic 1024×500 | `store-assets/feature-graphic-1024x500.png` |
+| Phone screenshots | `store-assets/phone/` (`01-chart` … `05-map`; ≥2 required) |
 | 7" / 10" tablet | Optional but recommended |
 
-Canonical mark: `brand/loom-icon-1024.png`. Regenerated via `node scripts/prepare-app-icons.mjs`.
+Canonical mark: [`brand/loom-icon-1024.png`](../brand/loom-icon-1024.png). Regenerate via `node scripts/prepare-app-icons.mjs`.
 
 ### Contact
 - Support: https://github.com/mhsenkow/Loom_story_teller  
@@ -64,18 +68,16 @@ make phone-weave
 
 Play Console → **Testing → Internal testing → Create new release** → upload AAB → add yourself as tester → share opt-in link.
 
-When Internal looks good: promote to Closed testing or Production. First Production review often takes 1–7 days for new developers.
+When Internal looks good: promote to Closed testing or Production. First Production review often takes 1–7 days for new developers. Closed testing may require **12 opted-in testers × 14 days** before Production for new paid apps — confirm current Play policy in Console.
 
 ## Versioning
 
-| Field | Location | First Play |
-|-------|----------|------------|
-| `versionName` | `android/app/build.gradle` | `1.0` |
-| `versionCode` | same | `1` (must increase every upload) |
+| Field | Location | Repo (as of last review) |
+|-------|----------|--------------------------|
+| `versionName` | `app/build.gradle` | `0.1.2` |
+| `versionCode` | same | `2` (must increase every upload) |
 
 ## Upload key fingerprints (local)
-
-Printed when the keystore was created; also:
 
 ```bash
 keytool -list -v -keystore .secrets/android/loom-upload.jks -alias loom-upload
@@ -93,8 +95,8 @@ Paid one-time ($4.95). No login. WebView shell of loom.ibm.io.
 
 Privacy: https://loom.ibm.io/privacy
 
-## Status
+## Status log
 
-- **2026-10-28 (later):** Paid price set to **USD $4.95** (localized). Store listing copy + graphics (icon, feature graphic, 4 phone screenshots) saved. App content declarations (including **Data safety** + **Content ratings**) already actioned. **Internal testing** release **1 (1.0)** published (Active); email list **Loom internal** (`mhsenkow@gmail.com`) created and selected. Opt-in: `https://play.google.com/apps/internaltest/4700044818851405085`. **Closed testing – Alpha** track exists; still need countries + testers + release on that track, then **12 opted-in testers × 14 days** before Production application.
-- **2026-10-28:** Play Console app **Loom Story Teller** (`com.loom.storyteller`) created. Privacy, ads, sign-in, government, finance, health, target audience, category (Productivity), and contact details filled.
+- **2026-10-28:** Paid **USD $4.95**. Listing copy + graphics (icon, feature graphic, phone screenshots) saved. App content (Data safety + Content ratings) filled. **Internal testing** release **1 (1.0)** Active; tester list **Loom internal**. Closed testing (Alpha) track exists but still needs countries + testers + release before Production gates apply.
+- **2026-10-28:** Play Console app created (`com.loom.storyteller`); category Productivity; contact/privacy filled.
 - **2026-10-27:** Capacitor `android/` scaffolded; release AAB via `make phone-weave`.

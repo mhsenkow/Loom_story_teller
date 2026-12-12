@@ -8,10 +8,11 @@
 //   POST /api/social/comment   { key, voter, body, name?, link? }
 //   POST /api/social/report    { id, voter }
 //   POST /api/social/delete    { id, voter }                 (own comments only)
+//   POST /api/social/moderate  { id, hidden }               Bearer admin (hide/restore)
 //
-// Every POST needs an approved browser Origin (or the native shells' hosts)
-// and carries the device's random voter token in the body — never a URL or
-// header. The token and the network address are hashed inside the Durable
+// Browser POSTs need an approved Origin (or the native shells' hosts); /moderate
+// uses Bearer auth instead. Every write carries the device's random voter token in
+// the body — never a URL or header. The token and the network address are hashed inside the Durable
 // Object before anything is stored.
 //
 // The only client text other people ever see is a comment and its display
@@ -54,7 +55,7 @@ export interface SocialRouteDeps {
   columnsFor: (kind: string) => readonly string[] | null;
   cache?: Cache;
   waitUntil?: (p: Promise<unknown>) => void;
-  /** Optional Bearer admin token enabling /api/social/moderate comment restore/hide. */
+  /** Optional Bearer admin token for /api/social/moderate (hide or restore comments). */
   adminToken?: string;
   /** Optional Cloudflare Turnstile secret for write bot protection. */
   turnstileSecret?: string;

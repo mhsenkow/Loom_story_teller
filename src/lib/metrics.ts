@@ -569,3 +569,142 @@ export function moneyDashboard(
     matchRate: matched / Math.max(1, allMonths.size),
   };
 }
+
+// ---- Cross-feed metric helpers (Discover Pass IV) ----
+
+export interface IncomeVsDisastersRow {
+  stateFips: string;
+  incomeUsd: number;
+  perMillion: number;
+}
+
+/** State income vs disaster declarations per million (latest shared fiscal year). */
+export function incomeVsDisasters(
+  femaRows: { columns: string[]; rows: unknown[][] },
+  stateRows: { columns: string[]; rows: unknown[][] },
+): { rows: IncomeVsDisastersRow[]; matchRate: number; year: number } {
+  const joined = disastersPerCapita(femaRows, stateRows);
+  if (!joined.rows.length) return { rows: [], matchRate: 0, year: 0 };
+  const year = joined.rows.reduce((m, r) => Math.max(m, r.year), 0);
+  const incomeByKey = new Map<string, number>();
+  const stateIdx = stateRows.columns.indexOf("state_abbr");
+  const yrIdx = stateRows.columns.indexOf("yr");
+  const incIdx = stateRows.columns.indexOf("median_household_income");
+  for (const row of stateRows.rows) {
+    if (Number(row[yrIdx]) !== year) continue;
+    const fips = canonicalize("state", row[stateIdx]);
+    if (fips == null || incIdx < 0) continue;
+    const inc = Number(row[incIdx]);
+    if (!Number.isFinite(inc) || inc <= 0) continue;
+    incomeByKey.set(String(fips), inc);
+  }
+  const rows: IncomeVsDisastersRow[] = [];
+  for (const r of joined.rows) {
+    if (r.year !== year || r.population <= 0) continue;
+    const inc = incomeByKey.get(r.stateFips);
+    if (inc == null || !Number.isFinite(r.perMillion)) continue;
+    rows.push({ stateFips: r.stateFips, incomeUsd: inc, perMillion: r.perMillion });
+  }
+  return {
+    rows,
+    matchRate: joined.matchRate,
+    year,
+  };
+}
+
+export interface CovidLifeRow {
+  countryIso3: string;
+  deathsPerMillion: number;
+  lifeExpectancy: number;
+}
+
+/** COVID deaths per million vs World Bank life expectancy (latest WB year per country). */
+export function covidVsLifeExpectancy(
+  covidRows: { columns: string[]; rows: unknown[][] },
+  wbRows: { columns: string[]; rows: unknown[][] },
+): { rows: CovidLifeRow[]; matchRate: number } {
+  const ccIdx = wbRows.columns.indexOf("country_code");
+  const yrIdx = wbRows.columns.indexOf("yr");
+  const lifeIdx = wbRows.columns.indexOf("life_expectancy");
+  const lifeByCountry = new Map<string, { yr: number; life: number }>();
+  for (const row of wbRows.rows) {
+    const iso = canonicalize("country", row[ccIdx]);
+    const yr = Number(row[yrIdx]);
+    const life = Number(row[lifeIdx]);
+    if (iso == null || !Number.isFinite(yr) || !Number.isFinite(life)) continue;
+    const key = String(iso);
+    const prev = lifeByCountry.get(key);
+    if (prev && prev.yr >= yr) continue;
+    lifeByCountry.set(key, { yr, life });
+  }
+  const deathsIdx = covidRows.columns.indexOf("deaths_per_million");
+  const countryIdx = covidRows.columns.indexOf("country");
+  const rows: CovidLifeRow[] = [];
+  let matched = 0;
+  let unmatched = 0;
+  for (const row of covidRows.rows) {
+    const iso = canonicalize("country", row[countryIdx]);
+    const deaths = Number(row[deathsIdx]);
+    if (iso == null || !Number.isFinite(deaths)) {
+      unmatched++;
+      continue;
+    }
+    const life = lifeByCountry.get(String(iso))?.life;
+    if (life == null || !Number.isFinite(life)) {
+      unmatched++;
+      continue;
+    }
+    matched++;
+    rows.push({ countryIso3: String(iso), deathsPerMillion: deaths, lifeExpectancy: life });
+  }
+  return {
+    rows,
+    matchRate: matched / Math.max(1, matched + unmatched),
+  };
+}
+
+export interface Co2PerGdpRow {
+  countryIso3: string;
+  year: number;
+  tonnesPerUsd: number;
+}
+
+/** Tonnes CO₂ per USD of GDP (World Bank wide table: co2 per capita ÷ GDP per capita). */
+export function co2PerGdp(
+  wbRows: { columns: string[]; rows: unknown[][] },
+): { rows: Co2PerGdpRow[]; matchRate: number } {
+  const result = runMetric({
+    name: "CO2 per GDP",
+    inputs: [
+      {
+        alias: "co2",
+        column: "co2_per_capita",
+        agg: "mean",
+        columns: wbRows.columns,
+        rows: wbRows.rows,
+        grainColumns: { country: "country_code", year: "yr" },
+      },
+      {
+        alias: "gdp",
+        column: "gdp_per_capita",
+        agg: "mean",
+        columns: wbRows.columns,
+        rows: wbRows.rows,
+        grainColumns: { country: "country_code", year: "yr" },
+      },
+    ],
+    grain: ["country", "year"],
+    expression: "co2 / gdp",
+  });
+  const rows: Co2PerGdpRow[] = [];
+  for (let i = 0; i < result.grainKeys.length; i++) {
+    const [iso3, yr] = result.grainKeys[i]!;
+    const v = result.values[i];
+    if (!iso3 || !yr || v == null || !Number.isFinite(v) || v <= 0) continue;
+    rows.push({ countryIso3: iso3, year: Number(yr), tonnesPerUsd: v * 1_000_000 });
+  }
+  return {
+    rows,
+    matchRate: result.diagnostics.matched / Math.max(1, result.diagnostics.matched + result.diagnostics.unmatched),
+  };
+}

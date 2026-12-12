@@ -4,10 +4,9 @@
 // Loom — Dive chip input (multi-value filter field)
 // =================================================================
 // Values become chips; suggestions come from the data as you type
-// (most common first). Enter / Tab adds the highlighted suggestion or
-// the typed text, Backspace on empty removes the last chip, pasting a
-// comma- or newline-separated list adds one chip per item (quoted CSV
-// and "City, ST" values stay whole), ⧉ copies.
+// (most common first). Enter adds the highlighted suggestion or
+// the typed text; Tab moves focus normally. Backspace on empty removes
+// the last chip; Escape dismisses suggestions or clears draft text.
 // =================================================================
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -22,7 +21,7 @@ export function DiveChipInput({
 }: {
   values: string[];
   onChange: (values: string[]) => void;
-  /** Suggestions for the typed text (already excluding nothing — chips are filtered here). */
+  /** Suggestions for the typed text; existing chips are filtered here. */
   suggest?: (typed: string) => string[];
   placeholder?: string;
   ariaLabel?: string;
@@ -63,7 +62,7 @@ export function DiveChipInput({
     } else if (e.key === "ArrowUp" && options.length) {
       e.preventDefault();
       setHi((h) => Math.max(h - 1, 0));
-    } else if (e.key === "Enter" || (e.key === "Tab" && text.trim())) {
+    } else if (e.key === "Enter") {
       const pick = open && options.length ? options[hi] : undefined;
       if (pick || text.trim()) {
         e.preventDefault();
@@ -72,6 +71,10 @@ export function DiveChipInput({
     } else if (e.key === "Backspace" && text === "" && values.length) {
       onChange(values.slice(0, -1));
     } else if (e.key === "Escape") {
+      if (text) {
+        e.preventDefault();
+        setText("");
+      }
       setOpen(false);
     }
   };
@@ -113,18 +116,18 @@ export function DiveChipInput({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => {
-            setOpen(false);
-            // Typed-but-not-entered text still counts.
-            if (text.trim()) add(text);
-          }}
+          onBlur={() => setOpen(false)}
           onKeyDown={onKey}
           onPaste={onPaste}
           placeholder={values.length ? "" : placeholder}
           aria-label={ariaLabel}
           role="combobox"
+          aria-haspopup="listbox"
           aria-expanded={open && options.length > 0}
-          aria-controls={listId}
+          aria-controls={open && options.length > 0 ? listId : undefined}
+          aria-activedescendant={
+            open && options.length > 0 ? `${listId}-opt-${hi}` : undefined
+          }
           aria-autocomplete="list"
           className="flex-1 min-w-[4rem] bg-transparent text-xs text-loom-text placeholder:text-loom-muted outline-none py-0.5"
         />
@@ -152,6 +155,7 @@ export function DiveChipInput({
           {options.map((o, i) => (
             <li
               key={o}
+              id={`${listId}-opt-${i}`}
               role="option"
               aria-selected={i === hi}
               onPointerEnter={() => setHi(i)}

@@ -1,0 +1,3 @@
+latitude,longitude,bright_ti4,bright_ti5,frp,confidence,satellite,acq_date,acq_time,daynight
+34.0522,-118.2437,330.1,290.5,12.4,nominal,N20,2026-10-01,1430,D
+40.7128,-74.0060,310.0,280.0,3.2,low,N20,2026-10-01,0215,N

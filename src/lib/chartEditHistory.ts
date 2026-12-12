@@ -13,6 +13,8 @@ export type ChartEditSnapshot = Pick<
   | "chartAnnotations"
   | "customRefLines"
   | "aiSuggestionReason"
+  | "viewTimeField"
+  | "viewTimeWindow"
 >;
 
 export function chartEditSnapshot(s: LoomState): ChartEditSnapshot {
@@ -27,6 +29,8 @@ export function chartEditSnapshot(s: LoomState): ChartEditSnapshot {
       chartAnnotations: s.chartAnnotations,
       customRefLines: s.customRefLines,
       aiSuggestionReason: s.aiSuggestionReason,
+      viewTimeField: s.viewTimeField,
+      viewTimeWindow: s.viewTimeWindow,
     }),
   ) as ChartEditSnapshot;
 }

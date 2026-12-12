@@ -138,8 +138,8 @@ fn vertex_main(
   );
   let corner = corners[vertex_idx];
   let px_size = point.size;
-  let dx = (px_size / render_uniforms.viewport_width) * corner.x;
-  let dy = (px_size / render_uniforms.viewport_height) * corner.y;
+  let dx = (px_size / max(render_uniforms.viewport_width, 1.0)) * corner.x;
+  let dy = (px_size / max(render_uniforms.viewport_height, 1.0)) * corner.y;
 
   var out: VertexOutput;
   out.clip_pos = vec4<f32>(point.pos_x + dx, point.pos_y + dy, 0.0, 1.0);

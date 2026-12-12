@@ -153,7 +153,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         type="button"
         onClick={toggleSidebar}
         className="loom-btn-ghost min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-xs px-2 rounded-md"
-        title="Toggle Sidebar"
+        title="Toggle data sidebar"
         aria-label="Toggle data sidebar"
         aria-expanded={sidebarOpen}
         aria-controls="loom-sidebar"
@@ -164,7 +164,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         </svg>
       </button>
 
-      {discoverReturnPath && discoverReturnPath === selectedFile?.path && (
+      {discoverReturnPath === selectedFile?.path && (
         <button type="button" onClick={() => { void import("@/lib/discoverStories").then(({ requestDiscoverScan }) => requestDiscoverScan()); }}
           className="loom-btn-ghost flex-shrink-0 min-h-9 px-2 rounded-md text-loom-accent"
           aria-label="Back to stories" title="Back to stories — keep your filters and place">
@@ -183,6 +183,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
               if (st.dataRegionOpen) st.setDataRegionOpen(false);
             }}
             aria-current={viewMode === mode.key ? "page" : undefined}
+            title={mode.label}
             className="loom-seg-item shrink-0 min-h-9 sm:min-h-0 px-1.5 xl:px-3"
           >
             <span className="xl:hidden">{mode.short}</span>
@@ -284,6 +285,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         <div
           className="hidden sm:flex items-center gap-1.5 mr-1 min-w-0 max-w-[180px] lg:max-w-[240px] px-2 py-1 rounded-md bg-loom-elevated/60 border border-loom-border/60"
           title={selectedFile.name}
+          aria-label={`Active data: ${selectedFile.name}`}
         >
           <span className="w-1.5 h-1.5 rounded-full bg-loom-success shrink-0" aria-hidden />
           <span className="text-xs text-loom-muted font-mono truncate">
@@ -311,7 +313,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         <button
           type="button"
           onClick={handleShare}
-          aria-disabled={!!shareDisabledReason}
+          disabled={!!shareDisabledReason}
           className={`min-h-10 px-3 sm:px-3.5 text-xs font-semibold rounded-md bg-loom-accent text-[color:var(--btn-primary-fg)] shadow-sm flex items-center gap-1.5 shrink-0 ${
             shareDisabledReason ? "opacity-60" : ""
           }`}
@@ -341,20 +343,22 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         <ThemeCycleButton />
       </div>
 
-      {viewMode !== "monitor" && <button
-        type="button"
-        onClick={openPanel}
-        className={`loom-btn-ghost min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center text-xs px-2 rounded-md ${viewMode === "chart" ? "hidden md:flex" : "flex"}`}
-        title={viewMode === "chart" ? "Chart fields & look" : "Toggle detail panel"}
-        aria-label={viewMode === "chart" ? "Open chart panel" : "Toggle detail panel"}
-        aria-expanded={panelOpen}
-        aria-controls="loom-detail-panel"
-      >
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-          <rect x="1" y="2" width="14" height="12" rx="2" />
-          <line x1="10.5" y1="2" x2="10.5" y2="14" />
-        </svg>
-      </button>}
+      {viewMode !== "monitor" && (
+        <button
+          type="button"
+          onClick={openPanel}
+          className={`loom-btn-ghost min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center text-xs px-2 rounded-md ${viewMode === "chart" ? "hidden md:flex" : "flex"}`}
+          title={viewMode === "chart" ? "Chart fields & look" : "Toggle detail panel"}
+          aria-label={viewMode === "chart" ? "Open chart panel" : "Toggle detail panel"}
+          aria-expanded={panelOpen}
+          aria-controls="loom-detail-panel"
+        >
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <rect x="1" y="2" width="14" height="12" rx="2" />
+            <line x1="10.5" y1="2" x2="10.5" y2="14" />
+          </svg>
+        </button>
+      )}
     </header>
   );
 }

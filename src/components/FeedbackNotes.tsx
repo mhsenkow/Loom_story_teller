@@ -197,7 +197,7 @@ export function FeedbackNotes() {
               </button>
             </div>
             <p className="text-2xs text-loom-muted">
-              Files as a GitHub issue on Loom — bugs, UX, ideas, data gaps.
+              Filed as a GitHub issue on Loom — bugs, UX, ideas, data gaps.
             </p>
             <div className="flex flex-wrap gap-1" role="group" aria-label="Note category">
               {KINDS.map((k) => (
@@ -219,7 +219,7 @@ export function FeedbackNotes() {
             <label htmlFor="loom-note-title-input" className="sr-only">
               Short title
             </label>
-            <input aria-label="Short title"
+            <input
               ref={titleRef}
               id="loom-note-title-input"
               type="text"
@@ -231,7 +231,7 @@ export function FeedbackNotes() {
             <label htmlFor="loom-note-body" className="sr-only">
               Description
             </label>
-            <textarea aria-label="What happened / what would help…"
+            <textarea
               id="loom-note-body"
               className="loom-input w-full text-xs min-h-[88px] resize-y"
               placeholder="What happened / what would help…"
@@ -240,19 +240,25 @@ export function FeedbackNotes() {
               rows={4}
             />
             <div className="flex items-center gap-2 flex-wrap">
-              <input aria-label="loom note shot"
+              <input
                 ref={fileRef}
                 type="file"
                 accept="image/*"
                 className="sr-only"
                 id="loom-note-shot"
+                aria-label="Attach screenshot"
                 onChange={(e) => onUpload(e.target.files?.[0])}
               />
               <label htmlFor="loom-note-shot" className="loom-btn-ghost text-2xs px-2 py-1 rounded border border-loom-border cursor-pointer">
                 {shot ? "Replace screenshot" : "Attach screenshot"}
               </label>
               {shot && (
-                <button type="button" className="text-2xs text-loom-muted hover:text-loom-text" onClick={() => setShot(null)}>
+                <button
+                  type="button"
+                  className="text-2xs text-loom-muted hover:text-loom-text"
+                  aria-label="Remove screenshot"
+                  onClick={() => setShot(null)}
+                >
                   Remove
                 </button>
               )}
@@ -269,6 +275,7 @@ export function FeedbackNotes() {
                 type="button"
                 className="loom-btn-primary text-xs px-3 py-1.5 disabled:opacity-50"
                 disabled={!title.trim() || busy}
+                aria-busy={busy}
                 onClick={() => void submit()}
               >
                 {busy ? "Filing…" : "File note"}

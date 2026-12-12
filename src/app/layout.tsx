@@ -1,8 +1,8 @@
 // =================================================================
 // Root Layout — Loom
 // =================================================================
-// HTML shell, global CSS, font loading for look system catalog.
-// Themes applied via ThemeApplicator (data-theme on <html>).
+// HTML shell, global CSS, and webfonts for the look system.
+// First-paint theme via inline bootstrap; ThemeApplicator keeps data-theme in sync after hydrate.
 // =================================================================
 
 import type { Metadata, Viewport } from "next";
@@ -50,6 +50,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // Keep bottom-sheet inputs above the on-screen keyboard (Chrome / Android; iOS ignores).
   interactiveWidget: "resizes-content",
+  // Match globals.css --color-bg (light / dark) for browser chrome behind the shell.
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f0efeb" },
     { media: "(prefers-color-scheme: dark)", color: "#0a0a0c" },

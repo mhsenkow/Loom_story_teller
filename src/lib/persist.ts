@@ -126,6 +126,22 @@ export function setPersistedRecentFiles(files: RecentFileEntry[]): boolean {
   return safeSetItem(KEY_RECENT_FILES, JSON.stringify(files.slice(0, MAX_RECENT_FILES)));
 }
 
+export interface QueryHistoryItem {
+  sql: string;
+  at: number;
+}
+
+export function getQueryHistory(): QueryHistoryItem[] {
+  const raw = safeGetItem(KEY_QUERY_HISTORY);
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw) as QueryHistoryItem[];
+    return Array.isArray(arr) ? arr.slice(0, MAX_QUERY_HISTORY) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function setPersistedQueryHistory(items: QueryHistoryItem[]): boolean {
   return safeSetItem(KEY_QUERY_HISTORY, JSON.stringify(items.slice(0, MAX_QUERY_HISTORY)));
 }
@@ -148,22 +164,6 @@ export function getLastSession(): LastSession | null {
 
 export function setLastSession(s: LastSession): void {
   safeSetItem(KEY_LAST_SESSION, JSON.stringify(s));
-}
-
-export interface QueryHistoryItem {
-  sql: string;
-  at: number;
-}
-
-export function getQueryHistory(): QueryHistoryItem[] {
-  const raw = safeGetItem(KEY_QUERY_HISTORY);
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw) as QueryHistoryItem[];
-    return Array.isArray(arr) ? arr.slice(0, MAX_QUERY_HISTORY) : [];
-  } catch {
-    return [];
-  }
 }
 
 export interface TablePrefs {
@@ -227,19 +227,6 @@ export function setTablePrefsForPath(path: string, p: TablePrefs): void {
     }
   }
   safeSetItem(KEY_TABLE_PREFS, JSON.stringify({ byPath: map }));
-}
-
-/** @deprecated Prefer getTablePrefsForPath — kept for callers during migration. */
-export function getTablePrefs(): TablePrefs | null {
-  const map = getTablePrefsByPath();
-  const keys = Object.keys(map);
-  if (keys.length === 1 && keys[0] === "__legacy__") return map.__legacy__ ?? null;
-  return null;
-}
-
-/** @deprecated Prefer setTablePrefsForPath */
-export function setTablePrefs(p: TablePrefs): void {
-  safeSetItem(KEY_TABLE_PREFS, JSON.stringify({ byPath: { __legacy__: p } }));
 }
 
 export interface QuerySnippetItem {

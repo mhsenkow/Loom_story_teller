@@ -1,5 +1,7 @@
 // =================================================================
-// chartVisualSanitize — whitelist + clamp for #chart= visual overrides
+// Loom — chartVisualSanitize (#chart= visual overrides)
+// =================================================================
+// Whitelist keys, clamp numerics to Visual panel ranges, validate enums.
 // =================================================================
 
 import { parseCustomColors } from "./chartCustomColors";
@@ -9,25 +11,32 @@ import { CURATED_MARK_EMOJIS, MARK_SHAPE_IDS } from "./chartMarks";
 
 const WHITELIST = new Set<string>(CHART_VISUAL_OVERRIDE_KEYS);
 const BOOLEAN_KEYS = new Set<keyof ChartVisualOverrides>([
-  "showGrid", "titleItalic", "markStroke", "lineCurveSmooth", "showDataLabels",
-  "glowEnabled", "animateEntrance", "ghostEnabled", "colorPaletteReverse",
+  "showGrid",
+  "titleItalic",
+  "markStroke",
+  "lineCurveSmooth",
+  "showDataLabels",
+  "glowEnabled",
+  "animateEntrance",
+  "ghostEnabled",
+  "colorPaletteReverse",
 ]);
 
 type ClampRule = { min?: number; max?: number; int?: boolean };
 
 const CLAMPS: Partial<Record<keyof ChartVisualOverrides, ClampRule>> = {
-  canvasWidth: { min: .35, max: 1 },
-  canvasHeight: { min: .35, max: 1 },
-  plotX: { min: 0, max: .9 },
-  plotY: { min: 0, max: .9 },
-  plotWidth: { min: .1, max: 1 },
-  plotHeight: { min: .1, max: 1 },
+  canvasWidth: { min: 0.35, max: 1 },
+  canvasHeight: { min: 0.35, max: 1 },
+  plotX: { min: 0, max: 0.9 },
+  plotY: { min: 0, max: 0.9 },
+  plotWidth: { min: 0.1, max: 1 },
+  plotHeight: { min: 0.1, max: 1 },
   titleX: { min: 0, max: 1 },
   titleY: { min: 0, max: 1 },
-  titleWidth: { min: .1, max: 1 },
-  titleScale: { min: .7, max: 2.5 },
-  legendWidth: { min: .1, max: 1 },
-  legendHeight: { min: .1, max: 1 },
+  titleWidth: { min: 0.1, max: 1 },
+  titleScale: { min: 0.7, max: 2.5 },
+  legendWidth: { min: 0.1, max: 1 },
+  legendHeight: { min: 0.1, max: 1 },
   pointSize: { min: 2, max: 24, int: true },
   // Ranges match the Visual panel sliders so a shared link renders as authored
   chartPadding: { min: 16, max: 96, int: true },

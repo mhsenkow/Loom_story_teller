@@ -12,12 +12,12 @@ alwaysApply: true
 
 ### Chart brain vs renderers
 - **Vega-Lite** JSON specs are the portable chart definition (encodings, scales, titles).
-- **Rendering:** high-density **scatter** may use **WebGPU** when `ChartView` eligibility rules pass; most marks use **Canvas 2D** (bar, line, area, arc, …). Do not assume every chart is GPU-drawn.
+- **Rendering:** **WebGPU** may draw high-density **scatter**, eligible **scenes** (`scatter3d` / `firefly`), **data cube**, and **globe** when `ChartView` rules pass; most other marks use **Canvas 2D** (bar, line, area, arc, …). Do not assume every chart is GPU-drawn.
 - Do not use Vega’s built-in SVG/Canvas **renderer** as the primary chart path for new work — specs stay in Loom; pixels come from WebGPU/Canvas as today.
 
 ### Data paths
 - **Desktop (Tauri + DuckDB):** folder scan, in-process SQL, native file dialogs and `tauri-plugin-fs` where configured. Local-first for user-chosen folders.
-- **Browser / iOS shell:** no DuckDB — uploads and live feeds use **web ingest**, **IndexedDB** (`webFileStore`), in-memory buffers (`webStreams`), and the **Cloudflare Worker** (`/api/source/*`, `/api/fetch-csv`, story publish). Use `isDesktop()` for DuckDB IPC only.
+- **Browser / iOS / Android shells:** no DuckDB — uploads and live feeds use **web ingest**, **IndexedDB** (`webFileStore`), in-memory buffers (`webStreams`), and the **Cloudflare Worker** (`/api/source/*`, `/api/fetch-csv`, story publish). Use `isDesktop()` for DuckDB IPC only.
 - **Sharing:** published stories and catalog CSV proxy go through the Worker; treat as a **public boundary** (CSP, origin checks, data opt-in).
 
 ### Future / aspirational (not current guarantees)
@@ -42,7 +42,8 @@ workers/catalog-proxy.ts  Static UI + API Worker
 
 - `make spin` — Tauri + Next dev
 - `make thread` — frontend-only dev
-- `make check` — tsc + eslint + cargo check
+- `make check` — tsc + Worker + Rust (fmt/clippy/check) + Vitest + coverage
+- `make ci` — full PR gate (preflight, check pieces, MCP, build, bundle-budget)
 - `make shuttle` — Docker web UI
 - `make loft` — deploy static web UI to Cloudflare Workers
 
@@ -64,4 +65,4 @@ Visual tokens live in `src/styles/globals.css` (`--loom-*`, `--chart-*`). Reskin
 - **IPC:** Rust command → `lib.rs` handler → wrapper in `src/lib/tauri.ts`.
 - **State:** Zustand only (`store.ts`).
 - **Comments:** File header block explaining role; no inline narration.
-- **Tests:** Vitest for pure logic under `src/lib/__tests__`.
+- **Tests:** Vitest for pure logic under `src/lib/__tests__` (also `mcp/src` and Worker fixtures via their own configs).

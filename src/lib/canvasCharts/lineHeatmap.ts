@@ -1,5 +1,3 @@
-import { addDensityCell, densityDomain, densityFraction, densityMeasure, densityPlot, densityValue, type DensityCell } from "./densityCells";
-import { chartNumber } from "../chartNumbers";
 // =================================================================
 // Canvas 2D line and heatmap renderers.
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
@@ -9,6 +7,7 @@ import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { buildXModel, classifyKeys, formatDataValue, linear, niceTicks } from "../chartAxes";
 import { contrastingInk } from "../chartLayout";
+import { drawEmptyMessage, resolveChartInk } from "../chartInk";
 import { type PlotRect, drawBandAxisX, drawBandAxisY, drawChartGrid, drawChartTicks, drawColorRamp, drawLogOmittedPill } from "../chartLooks";
 import { fitTextEllipsis } from "../chartText";
 import { sampleContinuous } from "../chartPalettes";
@@ -25,6 +24,9 @@ import { DEFAULT_COLORS } from "./shared";
 import { chartEmojiLabel } from "../chartEmoji";
 import { FORECAST_METHOD_LABEL } from "../timeSeriesAnalysis";
 import { drawMarkSymbol, markSymbols } from "../markSymbols";
+import { canvasThemeBorder } from "./chartTheme";
+import { addDensityCell, densityDomain, densityFraction, densityMeasure, densityPlot, densityValue, type DensityCell } from "./densityCells";
+import { chartNumber } from "../chartNumbers";
 
 export function renderFullLine(
   ctx: CanvasRenderingContext2D,
@@ -504,6 +506,16 @@ export function renderFullHeatmap(ctx: CanvasRenderingContext2D, rows: unknown[]
       addDensityCell(cells, by * binsX + bx, r[measure.index], ri);
     });
     const domain = densityDomain(cells.values(), measure.aggregate);
+    if (cells.size === 0 && opts?.mini) {
+      const ink = resolveChartInk({
+        themeBg: opts.themeBg,
+        themeText: opts.themeText,
+        themeMuted: opts.themeMuted,
+        themeBorder: opts.themeBorder,
+      });
+      drawEmptyMessage(ctx, w, h, "No cells", ink, opts.fontFamily ?? "Inter", true);
+      return;
+    }
     const cellW = plotW / binsX;
     const cellH = plotH / binsY;
     for (let by = 0; by < binsY; by++) {
@@ -595,7 +607,18 @@ export function renderFullHeatmap(ctx: CanvasRenderingContext2D, rows: unknown[]
   const yAxis = axisKeys(yi, true, 60);
   const xLabels = xAxis.labels;
   const yLabels = yAxis.labels;
-  if (xLabels.length === 0 || yLabels.length === 0) return;
+  if (xLabels.length === 0 || yLabels.length === 0) {
+    if (opts?.mini) {
+      const ink = resolveChartInk({
+        themeBg: opts.themeBg,
+        themeText: opts.themeText,
+        themeMuted: opts.themeMuted,
+        themeBorder: opts.themeBorder,
+      });
+      drawEmptyMessage(ctx, w, h, "No cells", ink, opts.fontFamily ?? "Inter", true);
+    }
+    return;
+  }
   const cells = new Map<string, DensityCell>();
   const xSet = new Set(xLabels), ySet = new Set(yLabels);
   rows.forEach((r, ri) => {
@@ -610,7 +633,7 @@ export function renderFullHeatmap(ctx: CanvasRenderingContext2D, rows: unknown[]
   const cellW = (rect.right - rect.left) / xLabels.length;
   const cellH = (rect.bottom - rect.top) / yLabels.length;
   const showValues = !opts?.mini && opts?.showDataLabels === true && cellW >= 26 && cellH >= chartTypeRamp(opts?.axisFontSize).cell + 6;
-  const emptyFill = opts?.themeBorder ?? "#2a2a30";
+  const emptyFill = canvasThemeBorder(opts);
   xLabels.forEach((xL, xi2) => {
     yLabels.forEach((yL, yi2) => {
       const cell = cells.get(JSON.stringify([xL, yL]));

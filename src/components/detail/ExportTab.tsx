@@ -15,7 +15,7 @@ import { getRecommendationReason } from "@/lib/recommendations";
 import { queryResultToCsv, downloadCsv, type CsvExportProfile } from "@/lib/csvExport";
 import { applyExplorerViewToRows } from "@/lib/explorerViewRows";
 import { applyChartTimeWindow, resolveEffectiveTimeRec } from "@/lib/chartTime";
-import { buildDashboardMicrositeHtml } from "@/lib/dashboardMicrosite";
+import { buildDashboardMicrositeHtml, hasPublishableOgImage } from "@/lib/dashboardMicrosite";
 import { isDesktop } from "@/lib/tauri";
 import { beginShareReadyAspect, endShareReadyAspect } from "@/lib/shareReadySession";
 import { invalidateSharePreview, warmSharePreview } from "@/lib/sharePreviewCache";
@@ -31,6 +31,8 @@ import {
 } from "@/lib/socialExport";
 import { buildZip, downloadBlob } from "@/lib/zipStore";
 import { resolveDataProvenance } from "@/lib/dataProvenance";
+import { SpecParityBadge } from "./SpecParityBadge";
+import { chartSpecParity } from "@/lib/chartSpecParity";
 
 export default function ExportTab() {
   const {
@@ -320,7 +322,6 @@ export default function ExportTab() {
           data: bin,
         });
       }
-      const { buildZip } = await import("@/lib/zipStore");
       const zipBytes = buildZip(entries);
       const ab = zipBytes.buffer.slice(
         zipBytes.byteOffset,
@@ -371,6 +372,10 @@ export default function ExportTab() {
         };
       });
       const og = slots.find((s) => s.snapshotDataUrl)?.snapshotDataUrl ?? null;
+      if (!hasPublishableOgImage(og)) {
+        setCopyError("Add a chart snapshot to the dashboard before publishing — the link preview needs an image.");
+        return;
+      }
       const html = buildDashboardMicrositeHtml({
         dashboardName: dash.name,
         slots,
@@ -479,6 +484,7 @@ export default function ExportTab() {
             <select
               className="loom-input w-full mt-1 text-xs"
               value={socialPresetId}
+              aria-label="Platform size preset"
               onChange={(e) => {
                 invalidateSharePreview();
                 setSocialPresetId(e.target.value as typeof socialPresetId);
@@ -495,11 +501,13 @@ export default function ExportTab() {
           <label className="flex items-center gap-2 text-2xs text-loom-text">
             <input
               type="checkbox"
+              aria-label="2× supersample (sharper feed posts)"
               checked={exportSupersample === 2}
               onChange={(e) => {
                 invalidateSharePreview();
                 setExportSupersample(e.target.checked ? 2 : 1);
               }}
+              className="rounded border-loom-border accent-loom-accent"
             />
             2× supersample (sharper feed posts)
           </label>
@@ -530,19 +538,22 @@ export default function ExportTab() {
               <label key={key} className="flex items-center gap-2 text-2xs text-loom-text">
                 <input
                   type="checkbox"
+                  aria-label={label}
                   checked={!!exportBurnIn[key]}
                   onChange={(e) => {
                     invalidateSharePreview();
                     setExportBurnIn((prev) => ({ ...prev, [key]: e.target.checked }));
                   }}
+                  className="rounded border-loom-border accent-loom-accent"
                 />
                 {label}
               </label>
             ))}
             {exportBurnIn.includeHandle && (
-              <input aria-label="@handle"
+              <input
                 type="text"
                 className="loom-input w-full text-xs"
+                aria-label="Social handle for burn-in footer"
                 placeholder="@handle"
                 value={exportBurnIn.handleText}
                 onChange={(e) => {
@@ -617,7 +628,10 @@ export default function ExportTab() {
 
       {/* Chart files */}
       <div className="space-y-1.5">
-        <span className="text-2xs font-semibold text-loom-muted uppercase tracking-wider">Chart files</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-2xs font-semibold text-loom-muted uppercase tracking-wider">Chart files</span>
+          {activeChart ? <SpecParityBadge kind={activeChart.kind} /> : null}
+        </div>
         <div className="loom-card space-y-2">
           {!hasChartExport ? (
             <p className="text-2xs text-loom-muted py-1">Select a chart to export PNG, SVG, or config.</p>
@@ -730,7 +744,15 @@ export default function ExportTab() {
                     "## Contents",
                     "- `*.png` — rendered chart image",
                     "- `*.csv` — active cohort data rows",
-                    `- \`spec.vl.json\` — ${activeChart?.spec && Object.keys(activeChart.spec).length > 0 ? "portable Vega-Lite specification" : "empty — this chart kind relies on Loom canvas/WebGPU (see loom-chart.json)"}`,
+                    `- \`spec.vl.json\` — ${
+                      activeChart
+                        ? chartSpecParity(activeChart.kind).portable === "native"
+                          ? "portable native Vega-Lite specification"
+                          : chartSpecParity(activeChart.kind).portable === "stand-in"
+                            ? "Vega-Lite stand-in (see README in bundle)"
+                            : "empty — no portable Vega-Lite spec (see loom-chart.json)"
+                        : "chart specification"
+                    }`,
                     "- `loom-chart.json` — full Loom chart recipe, visual overrides, filters, and provenance",
                   ].join("\n");
                   entries.push({ name: "README.md", data: enc.encode(readme) });

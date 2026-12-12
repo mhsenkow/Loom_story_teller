@@ -11,14 +11,20 @@ import EmptyState from "../EmptyState";
 import AnalysisCards from "./AnalysisCards";
 import ChartAnalysisCard from "./ChartAnalysisCard";
 
+const EMPTY_COLUMN_NAMES: string[] = [];
+const EMPTY_ROWS: (string | number | boolean | null)[][] = [];
+
 export default function SmartTab() {
   const anomalyColId = useId();
   const anomalyMethodId = useId();
   const anomalyThresholdId = useId();
+  const refColId = useId();
+  const refAxisId = useId();
+  const clusterKId = useId();
   const [anomalyCol, setAnomalyCol] = useState("");
   const [anomalyMethod, setAnomalyMethod] = useState<AnomalyMethod>("z-score");
   const [anomalyThreshold, setAnomalyThreshold] = useState(2.5);
-  const setTableFilterRowIndices = useLoomStore(s => s.setTableFilterRowIndices);
+  const setTableFilterRowIndices = useLoomStore((s) => s.setTableFilterRowIndices);
   const setActiveChart = useLoomStore((s) => s.setActiveChart);
   const selectedFile = useLoomStore((s) => s.selectedFile);
   const activeChart = useLoomStore((s) => s.activeChart);
@@ -32,9 +38,9 @@ export default function SmartTab() {
   const [refTypes, setRefTypes] = useState<("mean" | "median" | "q1" | "q3")[]>(["mean", "median"]);
   const [clusterK, setClusterK] = useState(3);
 
-  const columns = columnStats?.map((c) => c.name) ?? [];
-  const numericCols = columnStats?.filter((c) => isNumericColumnType(c.data_type ?? "")).map((c) => c.name) ?? [];
-  const rows = sampleRows?.rows ?? [];
+  const columns = columnStats?.map((c) => c.name) ?? EMPTY_COLUMN_NAMES;
+  const numericCols = columnStats?.filter((c) => isNumericColumnType(c.data_type ?? "")).map((c) => c.name) ?? EMPTY_COLUMN_NAMES;
+  const rows = sampleRows?.rows ?? EMPTY_ROWS;
   const canRun = rows.length > 0 && columns.length > 0 && activeChart;
 
   const runAnomalyCard = useCallback(() => {
@@ -80,8 +86,14 @@ export default function SmartTab() {
   return (
     <div className="p-3 space-y-4">
       <ChartAnalysisCard key={`${activeChart.id}:${activeChart.kind}`} />
-      {activeChart.kind === "line" && <details><summary className="text-sm font-medium cursor-pointer">Line forecast overlays and events</summary><AnalysisCards key={activeChart.id} /></details>}
-      <details className="space-y-3"><summary className="text-sm font-medium cursor-pointer">More analysis tools</summary>
+      {activeChart.kind === "line" && (
+        <details>
+          <summary className="text-sm font-medium cursor-pointer">Line forecast overlays and events</summary>
+          <AnalysisCards key={activeChart.id} />
+        </details>
+      )}
+      <details className="space-y-3">
+        <summary className="text-sm font-medium cursor-pointer">More analysis tools</summary>
       <button type="button" className="loom-btn-ghost text-xs" onClick={clearSmart}>Clear all analysis and events</button>
       {/* Anomaly detection */}
       <div className="loom-card p-2 space-y-2">
@@ -126,6 +138,7 @@ export default function SmartTab() {
               value={anomalyThreshold}
               onChange={(e) => setAnomalyThreshold(clampSmartFloat(Number(e.target.value), SMART_Z))}
               className="loom-input w-full text-xs py-1"
+              aria-label="Threshold"
             />
           </div>
         )}
@@ -180,8 +193,8 @@ export default function SmartTab() {
         <p className="text-xs font-semibold text-loom-text">Reference lines</p>
         <p className="text-2xs text-loom-muted">Mean, median, Q1, Q3 on an axis.</p>
         <div>
-          <label className="block text-2xs text-loom-muted mb-0.5">Column</label>
-          <select value={refCol} onChange={(e) => setRefCol(e.target.value)} className="loom-input w-full text-xs py-1">
+          <label htmlFor={refColId} className="block text-2xs text-loom-muted mb-0.5">Column</label>
+          <select id={refColId} value={refCol} onChange={(e) => setRefCol(e.target.value)} className="loom-input w-full text-xs py-1">
             <option value="">Select…</option>
             {numericCols.map((c) => (
               <option key={c} value={c}>{c}</option>
@@ -189,8 +202,8 @@ export default function SmartTab() {
           </select>
         </div>
         <div>
-          <label className="block text-2xs text-loom-muted mb-0.5">Axis</label>
-          <select value={refAxis} onChange={(e) => setRefAxis(e.target.value as "x" | "y")} className="loom-input w-full text-xs py-1">
+          <label htmlFor={refAxisId} className="block text-2xs text-loom-muted mb-0.5">Axis</label>
+          <select id={refAxisId} value={refAxis} onChange={(e) => setRefAxis(e.target.value as "x" | "y")} className="loom-input w-full text-xs py-1">
             <option value="x">X</option>
             <option value="y">Y</option>
           </select>
@@ -200,6 +213,7 @@ export default function SmartTab() {
             <label key={t} className="flex items-center gap-1 text-2xs text-loom-muted cursor-pointer">
               <input
                 type="checkbox"
+                aria-label={`${t.toUpperCase()} reference line`}
                 checked={refTypes.includes(t)}
                 onChange={(e) =>
                   setRefTypes((prev) =>
@@ -227,15 +241,16 @@ export default function SmartTab() {
         <p className="text-xs font-semibold text-loom-text">Clustering</p>
         <p className="text-2xs text-loom-muted">Group points by position (k-means style). Colors by cluster on scatter.</p>
         <div>
-          <label className="block text-2xs text-loom-muted mb-0.5">Clusters (k)</label>
+          <label htmlFor={clusterKId} className="block text-2xs text-loom-muted mb-0.5">Clusters (k)</label>
           <input
-            aria-label="Number of clusters (k)"
+            id={clusterKId}
             type="number"
             min={2}
             max={8}
             value={clusterK}
             onChange={(e) => setClusterK(Number(e.target.value))}
             className="loom-input w-full text-xs py-1"
+            aria-label="Clusters (k)"
           />
         </div>
         <button

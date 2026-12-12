@@ -1,5 +1,5 @@
 # CapApp-SPM
 
-This package is used to host SPM dependencies for your Capacitor project
+Local Swift package that holds Capacitor SPM deps for Loom’s **experimental Capacitor iOS** shell (`ios/`). Capacitor CLI owns this package — do not edit it by hand.
 
-Do not modify the contents of it or there may be unintended consequences.
+**App Store / TestFlight** iOS is Tauri (`src-tauri/gen/apple`), not this path. See [docs/MOBILE_IOS.md](../../../docs/MOBILE_IOS.md).

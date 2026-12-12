@@ -93,7 +93,17 @@ export function MonitorRunner() {
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);
       stop();
       clearInterval(pullTimer);
-      if (pending) clearTimeout(pending);
+      if (pending) {
+        clearTimeout(pending);
+        const st = useLoomStore.getState();
+        saveMonitors({
+          monitors: st.monitors,
+          checks: st.monitorChecks,
+          alerts: st.monitorAlerts,
+          moments: st.monitorMoments,
+          dismissedMoments: st.monitorDismissedMoments,
+        });
+      }
       if (pushTimer) clearTimeout(pushTimer);
     };
   }, []);

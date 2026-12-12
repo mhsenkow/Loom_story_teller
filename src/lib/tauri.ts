@@ -113,7 +113,11 @@ export async function scanFolder(folderPath: string): Promise<FileEntry[]> {
 }
 
 export const WEB_FILE_SQL_ERROR =
-  "SQL runs in the Loom desktop app. On the web, use the table, charts or Dive for this file.";
+  "SQL runs in the Loom desktop app. On the web, use the table, charts, or Dive for this file.";
+
+/** Same guidance as {@link WEB_FILE_SQL_ERROR} for live poll feeds and Wikipedia stream. */
+export const WEB_FEED_SQL_ERROR =
+  "SQL runs in the Loom desktop app. On the web, use the table, charts, or Dive for this feed.";
 
 export async function queryFile(
   filePath: string,
@@ -155,7 +159,6 @@ export async function getSampleRows(
  * frontend would merge chunks and optionally virtualize the table from a
  * growing buffer.
  */
-
 
 export async function inspectFile(
   filePath: string,
@@ -215,7 +218,6 @@ export const OPEN_DATA_PORTALS: Record<string, { url: string; label: string }> =
 // Wikipedia Live Stream IPC
 // =================================================================
 
-
 export async function streamStart(): Promise<void> {
   if (!isDesktop()) {
     const { webStreamStart } = await import("./webStreams");
@@ -242,7 +244,7 @@ export async function streamStatus(): Promise<StreamStatus> {
 
 export async function streamQuery(sql: string, limit?: number): Promise<QueryResult> {
   if (!isDesktop()) {
-    throw new Error("SQL runs in the Loom desktop app. On the web, use the table, charts or Dive for this feed.");
+    throw new Error(WEB_FEED_SQL_ERROR);
   }
   return invoke<QueryResult>("stream_query", { sql, limit });
 }
@@ -300,7 +302,7 @@ export async function sourceStatus(kind: SourceKind): Promise<SourceStatus> {
 
 export async function sourceQuery(kind: SourceKind, sql: string, limit?: number): Promise<QueryResult> {
   if (!isDesktop()) {
-    throw new Error("SQL runs in the Loom desktop app. On the web, use the table, charts or Dive for this feed.");
+    throw new Error(WEB_FEED_SQL_ERROR);
   }
   return invoke<QueryResult>("source_query", { kind, sql, limit });
 }

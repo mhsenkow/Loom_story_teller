@@ -36,6 +36,7 @@ export function PublicPortalsSection({
   expanded,
   canLoadInBrowser,
   canSaveToFolder,
+  isScanning,
   loadingId,
   savingId,
   onExplore,
@@ -76,7 +77,7 @@ export function PublicPortalsSection({
                       {canLoadInBrowser && (
                         <button
                           type="button"
-                          disabled={loadingId === pack.id}
+                          disabled={isScanning || loadingId === pack.id}
                           onClick={() =>
                             onExplore(pack.url, `${pack.id}.csv`, pack.id, {
                               sourceCredit: pack.source,
@@ -91,7 +92,7 @@ export function PublicPortalsSection({
                       {canSaveToFolder && (
                         <button
                           type="button"
-                          disabled={savingId === pack.id}
+                          disabled={isScanning || savingId === pack.id}
                           onClick={() => onSave(pack.url, `${pack.id}.csv`, pack.id)}
                           className="library-pack-action text-2xs px-2 py-1 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-border text-loom-muted hover:text-loom-text disabled:opacity-50"
                         >
@@ -103,6 +104,7 @@ export function PublicPortalsSection({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-2xs text-loom-muted hover:text-loom-accent"
+                        aria-label={`Download ${pack.title} CSV (opens in new tab)`}
                       >
                         Download CSV
                       </a>
@@ -116,6 +118,7 @@ export function PublicPortalsSection({
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent"
+              aria-label={`Browse ${portal.title} (opens in new tab)`}
             >
               Browse {portal.title}
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">

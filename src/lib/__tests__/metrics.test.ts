@@ -7,6 +7,9 @@ import {
   disastersPerCapita,
   countryPerMillion,
   climateVsEconomy,
+  co2PerGdp,
+  covidVsLifeExpectancy,
+  incomeVsDisasters,
   moneyDashboard,
 } from "../metrics";
 import { discoverMetricStories, type DiscoverStory } from "../discoverStories";
@@ -225,6 +228,67 @@ describe("moneyDashboard", () => {
   });
 });
 
+describe("incomeVsDisasters", () => {
+  it("joins income with declarations per million by state FIPS", () => {
+    const fema = {
+      columns: ["id", "disaster_number", "state", "declaration_type", "declaration_title", "incident_type", "declaration_date", "incident_begin", "fy_declared"],
+      rows: [
+        ["1", 1, "CA", "DR", "A", "Fire", "2020-01-01", "2020-01-01", 2020],
+        ["2", 2, "CA", "DR", "B", "Fire", "2020-02-01", "2020-02-01", 2020],
+        ["3", 3, "NY", "DR", "C", "Storm", "2020-03-01", "2020-03-01", 2020],
+      ],
+    };
+    const states = {
+      columns: ["state_fips", "state_abbr", "state_name", "yr", "population", "median_household_income", "poverty_rate", "median_age", "unemployment_rate", "bachelors_or_higher_pct", "region", "real_median_income", "price_level", "rent_price_level", "income_local_usd", "real_personal_income_pc"],
+      rows: [
+        ["06", "CA", "California", 2020, 39_000_000, 80_000, 11, 37, 5, 33, "West", 85_000, 115, 130, 90_000, 55_000],
+        ["36", "NY", "New York", 2020, 19_000_000, 70_000, 13, 39, 6, 36, "Northeast", 76_000, 115, 130, 80_000, 60_000],
+      ],
+    };
+    const r = incomeVsDisasters(fema, states);
+    expect(r.rows.length).toBe(2);
+    expect(r.rows.find((x) => x.stateFips === "06")?.incomeUsd).toBe(80_000);
+  });
+});
+
+describe("covidVsLifeExpectancy", () => {
+  it("pairs deaths per million with life expectancy", () => {
+    const covid = {
+      columns: ["country", "cases", "today_cases", "deaths", "today_deaths", "recovered", "active", "cases_per_million", "deaths_per_million", "population", "continent"],
+      rows: [
+        ["United States", 1, 0, 1, 0, 0, 0, 0, 3000, 330_000_000, "North America"],
+        ["Norway", 1, 0, 1, 0, 0, 0, 0, 50, 5_000_000, "Europe"],
+      ],
+    };
+    const wb = {
+      columns: ["country_code", "country_name", "yr", "gdp_usd", "gdp_per_capita", "population", "life_expectancy", "co2_per_capita"],
+      rows: [
+        ["USA", "United States", 2020, 1, 60_000, 330_000_000, 78.5, 15],
+        ["NOR", "Norway", 2020, 1, 70_000, 5_000_000, 82.5, 8],
+      ],
+    };
+    const r = covidVsLifeExpectancy(covid, wb);
+    expect(r.rows.length).toBe(2);
+    expect(r.matchRate).toBe(1);
+  });
+});
+
+describe("co2PerGdp", () => {
+  it("computes CO₂ per million dollars of GDP", () => {
+    const wb = {
+      columns: ["country_code", "country_name", "yr", "gdp_usd", "gdp_per_capita", "population", "life_expectancy", "co2_per_capita"],
+      rows: [
+        ["USA", "United States", 2020, 1e13, 50_000, 330_000_000, 78, 15],
+        ["NOR", "Norway", 2020, 4e11, 80_000, 5_000_000, 82, 8],
+      ],
+    };
+    const r = co2PerGdp(wb);
+    expect(r.rows.length).toBe(2);
+    const usa = r.rows.find((x) => x.countryIso3 === "USA");
+    expect(usa!.tonnesPerUsd).toBeCloseTo(15 / 50_000 * 1_000_000, 2);
+  });
+});
+
 describe("discoverMetricStories", () => {
   it("turns a FEMA × population join into a bar story", () => {
     const states = ["CA", "NY", "TX", "FL", "WA"];
@@ -252,5 +316,6 @@ describe("discoverMetricStories", () => {
     expect(joined?.chartKind).toBe("bar");
     expect(joined?.sample.rows.length).toBe(5);
     expect(joined?.blurb).toMatch(/not a more dangerous state/);
+    expect(joined?.metricSourceKinds).toEqual(["fema", "usafacts_states"]);
   });
 });

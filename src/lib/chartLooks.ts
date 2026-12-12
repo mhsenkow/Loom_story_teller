@@ -80,13 +80,69 @@ function plotRect(w: number, h: number, pad: number | PlotRect): PlotRect {
   return typeof pad === "number" ? { left: pad, top: pad, right: w - pad, bottom: h - pad } : pad;
 }
 
-/** Full-bleed atmosphere behind marks — must differ by design system. */
+/** Subtle chart-wide texture so Visual → Mark motif affects atmosphere, not only mark shape. */
+function drawMarkMotifAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  motif: string | undefined,
+  themeBg: string,
+): void {
+  if (!motif || motif === "dots") return;
+  const light = isLightHex(themeBg);
+  const ink = light ? "#000000" : "#ffffff";
+  ctx.save();
+  ctx.globalAlpha = light ? 0.045 : 0.055;
+  ctx.strokeStyle = ink;
+  ctx.fillStyle = ink;
+  const step = Math.max(10, Math.min(18, Math.round(Math.min(w, h) / 28)));
+  if (motif === "squares") {
+    ctx.lineWidth = 0.5;
+    for (let x = step; x < w; x += step) {
+      for (let y = step; y < h; y += step) {
+        ctx.strokeRect(x + 0.5, y + 0.5, step * 0.55, step * 0.55);
+      }
+    }
+  } else if (motif === "ticks") {
+    ctx.lineWidth = 0.75;
+    for (let y = step; y < h; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+  } else if (motif === "bar") {
+    // Mini column silhouettes — echoes bar charts without touching data ink
+    const barW = step * 0.35;
+    for (let x = step; x < w; x += step) {
+      const bh = (h * (0.25 + ((x / step) % 5) * 0.12));
+      ctx.fillRect(x, h - bh, barW, bh);
+    }
+  } else if (motif === "ring") {
+    const cx = w * 0.5;
+    const cy = h * 0.42;
+    const maxR = Math.max(w, h) * 0.55;
+    ctx.lineWidth = 0.6;
+    for (let r = step; r < maxR; r += step * 1.4) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Full-bleed atmosphere behind marks — must differ by design system.
+ * Optional `markMotif` adds a light texture after the base fill (skipped for `dots`).
+ */
 export function drawChartBackground(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   style?: string,
   themeBg?: string,
+  markMotif?: string,
 ): void {
   const bg = themeBg ?? "#0a0a0c";
   const light = isLightHex(bg);
@@ -227,6 +283,7 @@ export function drawChartBackground(
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
   }
+  drawMarkMotifAtmosphere(ctx, w, h, markMotif, bg);
 }
 
 /**
@@ -368,7 +425,7 @@ export function drawChartGrid(
   const yMap = opts?.scales?.y;
   const xMap = opts?.scales?.x;
 
-  // Newspaper / mercury / tape: horizontal rules only (less chartjunk)
+  // Mercury / tape / spine: horizontal rules only (less chartjunk)
   const horizontalOnly = axis === "mercury" || axis === "tape" || axis === "spine";
   if (domains?.y !== null) {
     if (domains?.y && yMap) {
@@ -927,7 +984,7 @@ export function drawChartTitleBlock(
 /**
  * Vertical band (px from canvas bottom) reserved for source/time footnote +
  * optional color ramp. Scene chrome (cube hints, etc.) must stay above this
- * so lines don’t collide — LOOM footnote / chrome shared reserve.
+ * so lines don't collide — LOOM footnote / chrome shared reserve.
  */
 export function chartFootnoteReservePx(
   text: string | null | undefined,

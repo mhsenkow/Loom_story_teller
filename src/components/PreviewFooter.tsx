@@ -178,7 +178,7 @@ export function PreviewFooter() {
         aria-hidden
       />
       <div className="flex items-center justify-between min-h-11 sm:min-h-[var(--statusbar-height)] sm:h-[var(--statusbar-height)]">
-        <div className="loom-seg ml-2 my-1 sm:my-0">
+        <div className="loom-seg ml-2 my-1 sm:my-0" role="group" aria-label="Preview footer">
           <button
             type="button"
             onClick={() => {
@@ -186,6 +186,7 @@ export function PreviewFooter() {
               if (peekOnly) setExpanded(true);
             }}
             aria-pressed={footerTab === "preview"}
+            {...(expanded ? { "aria-controls": "preview-footer-panel" } : {})}
             className={`loom-seg-item loom-seg-item-quiet min-h-9 sm:min-h-0 px-3 sm:px-2.5 text-2xs border ${
               footerTab === "preview"
                 ? "border-loom-accent/40 bg-loom-accent/10 text-loom-text"
@@ -201,6 +202,7 @@ export function PreviewFooter() {
               if (peekOnly) setExpanded(true);
             }}
             aria-pressed={footerTab === "schema"}
+            {...(expanded ? { "aria-controls": "preview-footer-panel" } : {})}
             className={`loom-seg-item loom-seg-item-quiet min-h-9 sm:min-h-0 px-3 sm:px-2.5 text-2xs border ${
               footerTab === "schema"
                 ? "border-loom-accent/40 bg-loom-accent/10 text-loom-text"
@@ -237,7 +239,11 @@ export function PreviewFooter() {
             onClick={() => setExpanded(!expanded)}
             className="min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 text-2xs text-loom-muted hover:text-loom-text hover:bg-loom-elevated rounded-md grid place-items-center transition-colors"
             title={expanded ? "Collapse" : "Expand"}
-            aria-label={expanded ? "Collapse preview" : "Expand preview"}
+            aria-label={
+              expanded
+                ? `Collapse ${footerTab === "schema" ? "schema" : "preview"}`
+                : `Expand ${footerTab === "schema" ? "schema" : "preview"}`
+            }
             aria-expanded={expanded}
           >
             <span aria-hidden>{expanded ? "▼" : "▲"}</span>
@@ -246,7 +252,10 @@ export function PreviewFooter() {
       </div>
 
       {expanded && (
-        <div className="max-h-[min(55vh,28rem)] sm:max-h-64 overflow-auto border-t border-loom-border/50">
+        <div
+          id="preview-footer-panel"
+          className="max-h-[min(55vh,28rem)] sm:max-h-64 overflow-auto border-t border-loom-border/50"
+        >
           {assignCol && activeChart && (
             <div className="sticky top-0 z-20 flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-loom-elevated/95 border-b border-loom-border backdrop-blur-sm">
               <span className="text-2xs text-loom-muted font-mono truncate max-w-[8rem]" title={assignCol}>
@@ -286,6 +295,10 @@ export function PreviewFooter() {
                       return (
                         <th
                           key={col}
+                          scope="col"
+                          aria-sort={
+                            sorted ? (sortDir === "asc" ? "ascending" : "descending") : "none"
+                          }
                           className={`px-1.5 py-1.5 text-left sticky top-0 z-10 bg-loom-bg/95 backdrop-blur-sm ${
                             role ? "shadow-[inset_0_-2px_0_0_color-mix(in_srgb,var(--loom-accent)_55%,transparent)]" : ""
                           }`}
@@ -296,6 +309,7 @@ export function PreviewFooter() {
                             onDragStart={(e) => handleDragStart(e, col)}
                             onClick={() => toggleSort(col)}
                             onDoubleClick={() => onTokenActivate(col)}
+                            aria-label={`${col}${sorted ? `, sorted ${sortDir === "asc" ? "ascending" : "descending"}` : ""}. Drag to chart fields or double-click to assign`}
                             title={`${col} — click sort · drag to Fields · double-click assign`}
                             className={`
                               group inline-flex items-center gap-1 max-w-[11rem] px-1.5 py-1 rounded-md text-2xs font-semibold uppercase tracking-wider
@@ -359,7 +373,7 @@ export function PreviewFooter() {
           ) : (
             <div className="p-2 flex flex-wrap gap-1.5">
               {!hasSchema ? (
-                <p className="text-sm text-loom-muted px-2">Select a file to see columns</p>
+                <p className="text-sm text-loom-muted px-2">No column metadata yet</p>
               ) : (
                 columnStats.map((col) => {
                   const role = roleByCol.get(col.name);
@@ -371,6 +385,12 @@ export function PreviewFooter() {
                       draggable
                       onDragStart={(e) => handleDragStart(e, col.name)}
                       onClick={() => onTokenActivate(col.name)}
+                      aria-pressed={active}
+                      aria-label={
+                        role
+                          ? `${col.name}, ${col.data_type}, mapped to ${role}`
+                          : `${col.name}, ${col.data_type}`
+                      }
                       className={`
                         flex items-center gap-1.5 pl-2 pr-2 py-1.5 min-h-9 rounded-md border text-xs font-mono transition-colors shrink-0
                         cursor-grab active:cursor-grabbing border-l-[3px]

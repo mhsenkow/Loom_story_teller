@@ -1,4 +1,4 @@
-// Shared canvas / GPU ref bag for ChartView hooks (LOOM-141)
+// Shared canvas / GPU ref bag for ChartView hooks (LOOM-141).
 import type { MutableRefObject, RefObject } from "react";
 import type { Canvas2DHitContext } from "@/lib/chartTooltip";
 import type { DataCube, DataCubeRenderOpts } from "@/lib/dataCube";

@@ -5,7 +5,8 @@
 import type { ColumnInfo } from "../../src/lib/queryTypes";
 
 const MAX_ROWS = 500;
-const MAX_BYTES = 400_000;
+/** Max CSV/JSON input length (JavaScript string length, not UTF-8 bytes). */
+const MAX_INPUT_CHARS = 400_000;
 
 export interface ProfileResult {
   columns: ColumnInfo[];
@@ -167,8 +168,8 @@ export function profilePayload(input: {
 
   if (input.csv) {
     let text = input.csv;
-    if (text.length > MAX_BYTES) {
-      text = trimCsvToLastNewline(text.slice(0, MAX_BYTES));
+    if (text.length > MAX_INPUT_CHARS) {
+      text = trimCsvToLastNewline(text.slice(0, MAX_INPUT_CHARS));
       truncated = true;
     }
     const parsed = parseCsv(text);
@@ -178,8 +179,8 @@ export function profilePayload(input: {
     if (parsed.rows.length > MAX_ROWS) truncated = true;
   } else if (input.json) {
     const text = input.json;
-    if (text.length > MAX_BYTES) {
-      throw new Error(`JSON exceeds ${MAX_BYTES} byte cap (${text.length} chars)`);
+    if (text.length > MAX_INPUT_CHARS) {
+      throw new Error(`JSON exceeds ${MAX_INPUT_CHARS} character cap (got ${text.length})`);
     }
     const data = JSON.parse(text) as unknown;
     if (Array.isArray(data) && data.length > 0 && typeof data[0] === "object" && data[0] !== null) {

@@ -307,6 +307,7 @@ export default function DashboardsTab() {
               onClick={handleCreateStoryDashboard}
               className="text-2xs min-h-8 px-2 rounded border border-transparent text-loom-muted hover:text-loom-accent hover:border-loom-accent/40"
               title="Auto-create a story board from the open dataset"
+              aria-label="Create story board from open dataset"
             >
               Story
             </button>
@@ -315,6 +316,7 @@ export default function DashboardsTab() {
               onClick={handleCreateStreamDashboard}
               className="text-2xs min-h-8 px-2 rounded border border-transparent text-loom-muted hover:text-loom-success hover:border-loom-success/40"
               title="Create a live stream board"
+              aria-label="Create Wikipedia live stream board"
             >
               Stream
             </button>
@@ -387,6 +389,7 @@ export default function DashboardsTab() {
           ) : (
             <ul className="space-y-1.5">
               {active.slots.map((slot, idx) => {
+                const slotLabel = getSlotLabel(slot.viewType, slot.viewId);
                 const chartView = slot.viewType === "chart" ? chartViews.find((x) => x.id === slot.viewId) : null;
                 const snapshotUrl = chartView?.snapshotImageDataUrl ?? null;
                 return (
@@ -397,7 +400,7 @@ export default function DashboardsTab() {
                         onClick={() => moveDashboardSlot(active.id, slot.id, "up")}
                         disabled={idx === 0}
                         className="min-h-7 min-w-7 text-loom-muted hover:text-loom-text disabled:opacity-30"
-                        aria-label="Move up"
+                        aria-label={`Move ${slotLabel} up`}
                       >
                         ▲
                       </button>
@@ -406,14 +409,19 @@ export default function DashboardsTab() {
                         onClick={() => moveDashboardSlot(active.id, slot.id, "down")}
                         disabled={idx === active.slots.length - 1}
                         className="min-h-7 min-w-7 text-loom-muted hover:text-loom-text disabled:opacity-30"
-                        aria-label="Move down"
+                        aria-label={`Move ${slotLabel} down`}
                       >
                         ▼
                       </button>
                     </div>
                     {snapshotUrl ? (
                       <div className="shrink-0 w-10 h-8 rounded overflow-hidden bg-loom-bg/50 flex items-center justify-center">
-                        <img src={snapshotUrl} alt="" className="max-w-full max-h-full object-contain" />
+                        {/* eslint-disable-next-line @next/next/no-img-element -- captured chart data URL preview */}
+                        <img
+                          src={snapshotUrl}
+                          alt=""
+                          className="max-w-full max-h-full object-contain"
+                        />
                       </div>
                     ) : (
                       <span className="text-2xs text-loom-muted shrink-0 w-10">{slot.viewType}</span>
@@ -423,13 +431,13 @@ export default function DashboardsTab() {
                       onClick={() => handleApplySlot(slot.viewType, slot.viewId)}
                       className="flex-1 text-left text-xs text-loom-text truncate hover:underline min-w-0 min-h-9"
                     >
-                      {getSlotLabel(slot.viewType, slot.viewId)}
+                      {slotLabel}
                     </button>
                     <button
                       type="button"
                       onClick={() => removeDashboardSlot(active.id, slot.id)}
                       className="shrink-0 min-h-9 min-w-9 text-loom-muted hover:text-loom-text text-sm rounded"
-                      aria-label="Remove slot"
+                      aria-label={`Remove ${slotLabel} from board`}
                     >
                       ×
                     </button>
@@ -450,6 +458,7 @@ export default function DashboardsTab() {
                 )
               }
               className="text-xs w-full min-h-9 px-2 py-1.5 rounded border border-loom-border bg-loom-surface text-loom-text"
+              aria-label="Board layout template"
             >
               <option value="auto">Auto (responsive)</option>
               <option value="1x1">1×1</option>
@@ -495,6 +504,7 @@ export default function DashboardsTab() {
                   )
                 }
                 className="text-xs min-h-9 px-2 py-1.5 rounded border border-loom-border bg-loom-surface text-loom-text"
+                aria-label="Auto-refresh interval"
               >
                 <option value="manual">Manual</option>
                 <option value="1m">1 min</option>
@@ -594,8 +604,6 @@ function AddViewDropdown({
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const allEmpty = false;
-
   const closeMenu = useCallback(() => {
     setOpen(false);
     triggerRef.current?.focus();
@@ -644,7 +652,6 @@ function AddViewDropdown({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={allEmpty}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-controls={open ? menuId : undefined}
@@ -654,13 +661,14 @@ function AddViewDropdown({
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-10" aria-hidden onClick={closeMenu} />
+          <button type="button" className="fixed inset-0 z-10 cursor-default border-0 p-0 bg-transparent" aria-label="Close menu" onClick={closeMenu} />
           <div
             ref={menuRef}
             id={menuId}
             role="menu"
             className="loom-menu absolute right-0 top-full mt-1 z-20 min-w-[160px] py-1 rounded"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
           >
             <p className="px-2 py-0.5 text-2xs text-loom-muted uppercase">Blocks</p>
             <button
@@ -745,5 +753,3 @@ function AddViewDropdown({
     </div>
   );
 }
-
-// --- Settings tab: app-wide theme, typography, accessibility ---

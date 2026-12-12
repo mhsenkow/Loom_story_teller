@@ -37,6 +37,17 @@ export const ODD_CHART_KINDS = [
   "stripes",
   "wordCloud",
   "errorBars",
+  "gantt",
+  "rangeBar",
+  "bullet",
+  "alluvial",
+  "dotPlot",
+  "combo",
+  "divergingBar",
+  "candlestick",
+  "fan",
+  "windRose",
+  "icicle",
 ] as const;
 
 export type OddChartKind = (typeof ODD_CHART_KINDS)[number];
@@ -72,6 +83,17 @@ export const ODD_CHART_KIND_OPTIONS: { value: OddChartKind; label: string }[] = 
   { value: "stripes", label: "Warming stripes" },
   { value: "wordCloud", label: "Word cloud" },
   { value: "errorBars", label: "Mean ± CI dots" },
+  { value: "gantt", label: "Gantt timeline" },
+  { value: "rangeBar", label: "Range bars" },
+  { value: "bullet", label: "Bullet" },
+  { value: "alluvial", label: "Alluvial" },
+  { value: "dotPlot", label: "Dot plot" },
+  { value: "combo", label: "Combo bars+line" },
+  { value: "divergingBar", label: "Diverging bars" },
+  { value: "candlestick", label: "Candlestick" },
+  { value: "fan", label: "Fan chart" },
+  { value: "windRose", label: "Wind rose" },
+  { value: "icicle", label: "Icicle" },
 ];
 
 export function isOddChartKind(kind: string): kind is OddChartKind {
@@ -96,6 +118,9 @@ export const ODD_NON_CARTESIAN = new Set<string>([
   "sparkGrid",
   "stripes",
   "wordCloud",
+  "alluvial",
+  "windRose",
+  "icicle",
 ]);
 
 export interface OddRenderOpts {
@@ -434,6 +459,50 @@ export function oddChartDataSupport(
       return nomN(2, 40).length >= 1 && num.length >= 1
         ? { ok: true, reason: "" }
         : { ok: false, reason: "Need a category (2–40) + numeric" };
+    case "gantt":
+      return nomN(2, 40).length >= 1 && (time.length >= 1 || num.length >= 1)
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40) + a time or numeric span" };
+    case "rangeBar":
+      return nomN(2, 40).length >= 1 && num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40) + two numeric measures" };
+    case "bullet":
+      return nomN(2, 40).length >= 1 && num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40) + a numeric value" };
+    case "alluvial":
+      return nom.filter((c) => c.distinct_count >= 2 && c.distinct_count <= 20).length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need two categories (2–20 each)" };
+    case "dotPlot":
+      return nomN(2, 40).length >= 1 && num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40) + numeric" };
+    case "combo":
+      return (time.length > 0 || nom.length > 0) && num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a time/order column + two numeric measures" };
+    case "divergingBar":
+      return nomN(2, 40).length >= 1 && num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40) + two numeric measures" };
+    case "candlestick":
+      return time.length >= 1 && num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a date column + ≥2 numeric (open/close…)" };
+    case "fan":
+      return (time.length > 0 || nom.length > 0) && num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a time/order column + numeric" };
+    case "windRose":
+      return num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a numeric direction or speed column" };
+    case "icicle":
+      return nom.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category column" };
     default:
       return { ok: false, reason: "Unknown odd chart" };
   }
@@ -525,8 +594,7 @@ export function getOddRandomEncoding(
       if (num.length < 2) return null;
       const a = pick(num)!;
       const b = pick(num.filter((c) => c.name !== a.name))!;
-      const color = pick(nomN(2, 12)) ?? null;
-      return { xField: a.name, yField: b.name, colorField: color?.name ?? null };
+      return { xField: a.name, yField: b.name, colorField: null };
     }
     case "calendar": {
       const x = pick(time);
@@ -602,6 +670,91 @@ export function getOddRandomEncoding(
         colorField: color?.name ?? null,
         sizeField: shuffled[2]?.name ?? null,
       };
+    }
+    case "gantt": {
+      const x = pick(nomN(2, 40));
+      const y = pick(time.length ? time : num);
+      if (!x || !y) return null;
+      const sizePool = [...time, ...num].filter((c) => c.name !== y.name);
+      const size = sizePool.length ? pick(sizePool) ?? null : null;
+      return { xField: x.name, yField: y.name, colorField: null, sizeField: size?.name ?? null };
+    }
+    case "rangeBar":
+    case "bullet":
+    case "divergingBar": {
+      const x = pick(nomN(2, 40));
+      if (!x || num.length < (kind === "bullet" ? 1 : 2)) return null;
+      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      return {
+        xField: x.name,
+        yField: shuffled[0]!.name,
+        colorField: null,
+        sizeField: shuffled[1]?.name ?? null,
+      };
+    }
+    case "alluvial": {
+      const pool = nom.filter((c) => c.distinct_count >= 2 && c.distinct_count <= 20);
+      const a = pick(pool);
+      if (!a) return null;
+      const b = pick(pool.filter((c) => c.name !== a.name));
+      if (!b) return null;
+      const y = num.length ? pick(num)! : null;
+      return { xField: a.name, yField: y?.name ?? null, colorField: b.name };
+    }
+    case "dotPlot": {
+      const x = pick(nomN(2, 40));
+      const y = pick(num);
+      if (!x || !y) return null;
+      const color = pick(nomN(2, 8).filter((c) => c.name !== x.name)) ?? null;
+      return { xField: x.name, yField: y.name, colorField: color?.name ?? null };
+    }
+    case "combo": {
+      const x = pick(time.length ? time : nom);
+      if (!x || num.length < 2) return null;
+      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      return {
+        xField: x.name,
+        yField: shuffled[0]!.name,
+        colorField: null,
+        sizeField: shuffled[1]!.name,
+      };
+    }
+    case "candlestick": {
+      const x = pick(time);
+      if (!x || num.length < 2) return null;
+      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      return {
+        xField: x.name,
+        yField: shuffled[0]!.name,
+        colorField: null,
+        sizeField: shuffled[1]?.name ?? null,
+      };
+    }
+    case "fan": {
+      const x = pick(time.length ? time : nom);
+      const y = pick(num);
+      if (!x || !y) return null;
+      const hi = pick(num.filter((c) => c.name !== y.name)) ?? null;
+      return { xField: x.name, yField: y.name, colorField: null, sizeField: hi?.name ?? null };
+    }
+    case "windRose": {
+      const dirCol =
+        num.find((c) => /dir|bearing|track|heading/i.test(c.name)) ??
+        nom.find((c) => /dir|bearing|track|heading/i.test(c.name)) ??
+        pick(num);
+      if (!dirCol) return null;
+      const speed =
+        pick(num.filter((c) => c.name !== dirCol.name && /speed|wind|vel|force|mag/i.test(c.name))) ??
+        pick(num.filter((c) => c.name !== dirCol.name)) ??
+        null;
+      return { xField: dirCol.name, yField: speed?.name ?? null, colorField: null };
+    }
+    case "icicle": {
+      const leaf = pick(nom);
+      if (!leaf) return null;
+      const nest = pick(nom.filter((c) => c.name !== leaf.name && c.distinct_count >= 2 && c.distinct_count <= 20)) ?? null;
+      const y = num.length ? pick(num)! : null;
+      return { xField: leaf.name, yField: y?.name ?? null, colorField: nest?.name ?? null };
     }
     default:
       return null;
@@ -750,31 +903,98 @@ export function buildOddChartRec(
       title: yField ? `Average ${yField} by ${xField}` : `Averages by ${xField}`,
       subtitle: "averages with their margin of error — overlapping bars may not differ",
     },
+    gantt: {
+      title: yField ? `${xField} timeline · ${yField}` : `Gantt of ${xField}`,
+      subtitle: "bars span start to end for each row",
+    },
+    rangeBar: {
+      title: sizeField && yField ? `${yField}–${sizeField} by ${xField}` : `Ranges by ${xField}`,
+      subtitle: "each bar shows a low–high interval",
+    },
+    bullet: {
+      title: yField ? `${yField} vs target by ${xField}` : `Bullets by ${xField}`,
+      subtitle: "value bars with a target mark",
+    },
+    alluvial: {
+      title: colorField ? `${xField} → ${colorField}` : `Alluvial of ${xField}`,
+      subtitle: "flows between two category stages",
+    },
+    dotPlot: {
+      title: yField ? `${yField} by ${xField}` : `Dot plot of ${xField}`,
+      subtitle: "one ranked row of dots per category",
+    },
+    combo: {
+      title: sizeField && yField ? `${yField} bars + ${sizeField} line` : `Combo by ${xField}`,
+      subtitle: "bars for one measure, a line for another",
+    },
+    divergingBar: {
+      title: sizeField && yField ? `${yField} ↔ ${sizeField} by ${xField}` : `Diverging bars by ${xField}`,
+      subtitle: "two measures grow left and right from center",
+    },
+    candlestick: {
+      title: yField ? `${yField} candles over ${xField}` : `Candlesticks`,
+      subtitle: "open–close bodies with high–low whiskers",
+    },
+    fan: {
+      title: yField ? `Fan of ${yField} over ${xField}` : `Fan chart`,
+      subtitle: "a central line with a translucent uncertainty band",
+    },
+    windRose: {
+      title: yField ? `${yField} by direction` : `Wind rose of ${xField}`,
+      subtitle: "polar bins of direction — longer petals mean more",
+    },
+    icicle: {
+      title: colorField ? `${colorField} → ${xField} icicle` : `Icicle of ${xField}`,
+      subtitle: "nested rectangles — parent above, leaves below",
+    },
   };
 
   const meta = titles[kind];
   if (!meta) return null;
 
   // Light validation of required slots
-  if ((kind === "pyramid" || kind === "slope") && (!yField || !sizeField)) {
+  if ((kind === "pyramid" || kind === "slope" || kind === "rangeBar" || kind === "divergingBar") && (!yField || !sizeField)) {
     const alt = num.find((c) => c.name !== yField)?.name;
     if (!yField || !alt) return null;
   }
-  if ((kind === "chord" || kind === "mosaic") && (!colorField || !nom.some((c) => c.name === colorField))) {
+  if (kind === "bullet" && !yField) {
+    if (!num[0]) return null;
+  }
+  if ((kind === "chord" || kind === "mosaic" || kind === "alluvial") && (!colorField || !nom.some((c) => c.name === colorField))) {
     return null;
   }
-  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars") && !yField) return null;
+  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars" || kind === "gantt" || kind === "candlestick" || kind === "fan" || kind === "combo") && !yField) return null;
 
+  // Gantt size is an end timestamp — never invent a measure (longitude etc.) as a span.
+  const sizeKinds = new Set<OddChartKind>(["pyramid", "slope", "rangeBar", "bullet", "divergingBar", "combo", "candlestick", "fan"]);
   const enc: Record<string, unknown> = {
     x: { field: xField, type: "nominal" },
   };
-  if (yField) enc.y = { field: yField, type: "quantitative" };
+  if (yField) enc.y = { field: yField, type: kind === "gantt" ? "temporal" : "quantitative" };
   if (colorField) enc.color = { field: colorField, type: "nominal", scale: { range: colors } };
-  if (sizeField) enc.size = { field: sizeField, type: "quantitative" };
+  if (sizeField) enc.size = { field: sizeField, type: kind === "gantt" ? "temporal" : "quantitative" };
 
   void tableName;
   void yAggregate;
 
+  // Explicit null means "cleared" — only auto-fill when the slot was omitted.
+  const autoSize =
+    sizeField !== undefined && sizeField !== null
+      ? sizeField
+      : sizeField === null
+        ? null
+        : sizeKinds.has(kind)
+          ? // Compare like with like: a time-ish number (year) makes a meaningless second side
+            (num.find((c) => c.name !== yField && !/^(year|yr|month|day|week|hour)$/i.test(c.name)) ??
+              num.find((c) => c.name !== yField))?.name ?? null
+          : undefined;
+
+  // Keep in sync with chartDefinitions catalog `svg.vegaMark` for each kind.
+  const markByKind: Partial<Record<OddChartKind, string>> = {
+    rangeBar: "rule",
+    alluvial: "rect",
+    icicle: "rect",
+  };
   return {
     id,
     kind: kind as ChartKind,
@@ -783,22 +1003,16 @@ export function buildOddChartRec(
     score: 62,
     spec: {
       $schema: "https://vega.github.io/schema/vega-lite/v5.json",
-      mark: { type: "circle", opacity: 0.75 },
+      mark: { type: markByKind[kind] ?? "circle", opacity: 0.75 },
       encoding: enc,
       width: "container",
       height: "container",
     },
     xField,
-    yField: yField ?? (kind === "pyramid" || kind === "slope" ? num[0]?.name ?? null : null),
+    yField: yField ?? (kind === "pyramid" || kind === "slope" || kind === "bullet" ? num[0]?.name ?? null : null),
     colorField,
-    sizeField:
-      sizeField ??
-      (kind === "pyramid" || kind === "slope"
-        ? // Compare like with like: a time-ish number (year) makes a meaningless second side
-          (num.find((c) => c.name !== yField && !/^(year|yr|month|day|week|hour)$/i.test(c.name)) ??
-            num.find((c) => c.name !== yField))?.name ?? null
-        : undefined),
-    yAggregate: ["waffle", "isotype", "radialBar", "isoBars", "chord", "mosaic", "pyramid", "calendar", "rose", "wordCloud"].includes(kind)
+    sizeField: autoSize,
+    yAggregate: ["waffle", "isotype", "radialBar", "isoBars", "chord", "mosaic", "pyramid", "calendar", "rose", "wordCloud", "alluvial", "bullet", "icicle", "divergingBar", "windRose"].includes(kind)
       ? (!yField ? "count" : (yAggregate ?? "sum"))
       : kind === "sparkGrid" || kind === "stripes"
         ? (yAggregate ?? "mean")
@@ -838,6 +1052,17 @@ export function oddRecommendationReason(kind: OddChartKind): string {
     stripes: "Ed Hawkins-style stripes — a long series as one band of warm and cool",
     wordCloud: "Category labels sized by count or value — compare two groups or lay out one cloud per group",
     errorBars: "Group means with 95% intervals over the raw dots — honest comparisons",
+    gantt: "Intervals on a timeline — each category owns a lane from start to end",
+    rangeBar: "Low–high segments per category — see spread without a full box plot",
+    bullet: "Performance vs a target — thin bar to value, tick at the goal",
+    alluvial: "Flows between two category stages — thicker bands carry more weight",
+    dotPlot: "Ranked categories with dots at their values — clean comparisons",
+    combo: "Bars for one measure and a line for another on a shared ordered axis",
+    divergingBar: "Two measures grow left and right from a shared spine",
+    candlestick: "Open–close bodies with whiskers — OHLC at a glance",
+    fan: "Central forecast line with a translucent high–low band",
+    windRose: "Polar bins of direction — petal length tracks frequency or speed",
+    icicle: "Rectangular hierarchy — nest above, leaves below, sized by value",
   };
   return map[kind] ?? "An unconventional view that fits your columns";
 }

@@ -156,6 +156,21 @@ export function numericMinMaxForColumn(
   return { min: Math.min(...values), max: Math.max(...values), values };
 }
 
+/** Tab-separated values for a row, using visible column order (matches Export view). */
+export function explorerVisibleRowCopyText(
+  row: Cell[],
+  visibleColumns: string[],
+  allColumns: string[],
+): string {
+  return visibleColumns
+    .map((c) => {
+      const idx = allColumns.indexOf(c);
+      const val = idx >= 0 ? row[idx] : null;
+      return val === null || val === undefined ? "" : String(val);
+    })
+    .join("\t");
+}
+
 /** Stable row key for selection across live sample refreshes. */
 export function explorerRowIdentityKey(columns: string[], row: Cell[], maxFields = 4): string {
   const parts: string[] = [];

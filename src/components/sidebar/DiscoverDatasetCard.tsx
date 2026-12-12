@@ -12,6 +12,7 @@ export function DiscoverDatasetCard({
   expanded,
   isWeb,
   canSaveToFolder,
+  isScanning,
   loadingId,
   savingId,
   onPreview,
@@ -34,33 +35,52 @@ export function DiscoverDatasetCard({
 
   return (
     <div className={`border border-loom-border rounded-md p-3 space-y-2.5 bg-loom-surface/40 ${expanded ? "flex flex-col min-w-0" : ""}`}>
-      <div className="flex items-start gap-3"><div className="min-w-0 flex-1">
-        {ds.organization && (
-          <p className="text-2xs text-loom-muted truncate mb-0.5" title={ds.organization}>{ds.organization}</p>
-        )}
-        <p className="text-sm font-medium text-loom-text leading-snug line-clamp-2">{ds.title}</p>
-      </div>
-
-      <SaveButton sourceRef={ckanRef(ds.portal_id, ds.id)} label={ds.title} asset={{ ref: ckanRef(ds.portal_id, ds.id), name: ds.title, url: csv?.url, credit: ds.organization }} />
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          {ds.organization && (
+            <p className="text-2xs text-loom-muted truncate mb-0.5" title={ds.organization}>
+              {ds.organization}
+            </p>
+          )}
+          <p className="text-sm font-medium text-loom-text leading-snug line-clamp-2">{ds.title}</p>
+        </div>
+        <SaveButton
+          sourceRef={ckanRef(ds.portal_id, ds.id)}
+          label={ds.title}
+          asset={{
+            ref: ckanRef(ds.portal_id, ds.id),
+            name: ds.title,
+            url: csv?.url,
+            credit: ds.organization,
+          }}
+        />
       </div>
 
       {isWeb && csv ? (
         <div className="flex items-center gap-2 flex-wrap mt-auto pt-0.5">
           <button
             type="button"
-            disabled={exploreBusy}
+            disabled={exploreBusy || isScanning}
+            aria-busy={exploreBusy}
+            aria-label={exploreBusy ? `Loading ${ds.title}` : `Explore ${ds.title}`}
             onClick={() => onExplore(csv.url, exploreFilename(ds, csv), csv.id)}
             className="loom-btn-primary text-2xs py-1.5 px-3 disabled:opacity-50"
           >
             {exploreBusy ? "Loading…" : "Explore"}
           </button>
-          <button type="button" onClick={onPreview} className="text-2xs text-loom-muted hover:text-loom-text">
+          <button
+            type="button"
+            onClick={onPreview}
+            aria-label={`Details for ${ds.title}`}
+            className="text-2xs text-loom-muted hover:text-loom-text"
+          >
             Details
           </button>
           <a
             href={csv.url}
             target="_blank"
             rel="noopener noreferrer"
+            aria-label={`Open source for ${ds.title}`}
             className="text-2xs text-loom-muted hover:text-loom-text"
           >
             Source
@@ -69,7 +89,12 @@ export function DiscoverDatasetCard({
       ) : (
         <>
           <div className="flex items-start justify-between gap-2">
-            <button type="button" onClick={onPreview} className="text-2xs text-loom-accent hover:underline">
+            <button
+              type="button"
+              onClick={onPreview}
+              aria-label={`View ${ds.title}`}
+              className="text-2xs text-loom-accent hover:underline"
+            >
               View
             </button>
           </div>
@@ -83,13 +108,19 @@ export function DiscoverDatasetCard({
                   <span className={`text-loom-muted truncate ${expanded ? "max-w-full" : "max-w-[180px]"}`} title={res.url}>
                     {label}
                   </span>
-                  <a href={res.url} target="_blank" rel="noopener noreferrer" className="text-loom-accent hover:underline shrink-0">
+                  <a
+                    href={res.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${res.name}`}
+                    className="text-loom-accent hover:underline shrink-0"
+                  >
                     Open
                   </a>
                   {canSaveToFolder && saveable && (
                     <button
                       type="button"
-                      disabled={savingId === res.id}
+                      disabled={savingId === res.id || isScanning}
                       onClick={() => onSave(res.url, filename, res.id)}
                       className="text-loom-accent hover:underline disabled:opacity-50 shrink-0"
                     >

@@ -2,6 +2,7 @@
 import { drawChartAnomalies } from "@/lib/chartAnalysisOverlay";
 import type { ChartAnomalyReport } from "@/lib/chartAnalysis";
 import { chartDefinition } from "@/lib/chartDefinitions";
+import { chartCapabilities, resolveLayoutDirection } from "@/lib/chartSupport";
 import { categoryIndex, radiusFromPointSize, drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
 import { groupChartChannels } from "@/lib/channelGroups";
 import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
@@ -49,7 +50,6 @@ import { clampTopN, countFacetGroupsDropped, DEFAULT_TOP_N, FACET_MAX_PANELS, fa
 import type { CartesianXViewSpan } from "@/lib/cartesianXView";
 import type { CartesianPlotRef } from "./useCartesianXInteractions";
 import { computeFacetSharedScatterBounds, computeFacetSharedValueDomain } from "@/lib/chartFacetScales";
-import { resolveLayoutDirection } from "@/lib/chartSupport";
 import type { YAggregateOption } from "@/lib/recommendations";
 import { extractGpuScenePoints, fireflyDensity, fireflyGlowPoints, fireflyPalette, fireflyLayout, orbitSceneLayout, normalizeOrbitValue, type OrbitFrame, type GpuSceneKind, isGpuSceneKind, isWebGpuDrawableScene, renderGpuSceneCanvas } from "@/lib/gpuScenes";
 import { isGeoMapKind, isWebGpuGlobeKind, renderGeoMapCanvas } from "@/lib/geoMaps";
@@ -544,8 +544,18 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
   const glowIdx = activeChart.glowField ? cols.indexOf(activeChart.glowField) : -1;
   const outlineIdx = activeChart.outlineField ? cols.indexOf(activeChart.outlineField) : -1;
   const opacityIdx = activeChart.opacityField ? cols.indexOf(activeChart.opacityField) : -1;
-  if (xIdx === -1) return;
-  
+  if (xIdx === -1 && chartCapabilities(activeChart.kind).xChannel) return;
+
+  const flowTargetField =
+    activeChart.kind === "sankey" || activeChart.kind === "network" || activeChart.kind === "arcDiagram"
+      ? (activeChart.colorField ?? activeChart.yField)
+      : null;
+  const flowTargetIdx = flowTargetField ? cols.indexOf(flowTargetField) : -1;
+  const flowWeightIdx =
+    flowTargetField && activeChart.yField && activeChart.yField !== activeChart.colorField
+      ? cols.indexOf(activeChart.yField)
+      : -1;
+
   const fontFamily = opts.fontFamily ?? "Inter";
   const stNow = useLoomStore.getState();
   const sourceKind = sourceKindFromPath(stNow.selectedFile?.path);
@@ -561,7 +571,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
     try {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, hFull);
-      drawChartBackground(ctx, w, hFull, opts.backgroundStyle, opts.themeBg);
+      drawChartBackground(ctx, w, hFull, opts.backgroundStyle, opts.themeBg, opts.markMotif);
       if (clipProgress < 1) {
         ctx.save();
         traceEntranceClip(ctx, w, hFull, clipProgress, chartEntranceReveal(activeChart.kind, w, hFull));
@@ -650,7 +660,9 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             : kind === "histogram"
               ? `Count${scaleTag}`
             : kind === "corrMatrix"
-              ? "Pearson r"
+              ? (activeChart.corrMethod ?? "pearson") === "spearman"
+                ? "Spearman ρ"
+                : "Pearson r"
               : `${disp(activeChart.yField) ?? ""}${scaleTag}`;
         const lolliHoriz = kind === "lollipop" && lolliLayout.horizontal;
         const xTitle = disp(activeChart.xField)!;
@@ -719,12 +731,12 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         const facetDropped = countFacetGroupsDropped(rows, rowIdx);
         const facetPages = facetGroupPageCount(rows, rowIdx);
         if (facetDropped > 0) {
-          ctx.fillStyle = opts.themeMuted ?? "#6b6b78";
+          ctx.fillStyle = opts.themeMuted ?? themeUi.label;
           ctx.font = chartFont(opts.axisFontSize ?? 12, fontFamily, 600);
           ctx.textAlign = "right";
           ctx.textBaseline = "top";
-          const pageHint = facetPages > 1 ? ` · page ${facetPage + 1}/${facetPages}` : "";
-          ctx.fillText(`+${facetDropped} more groups${pageHint}`, w - pad * 0.35, pad * 0.15);
+          const pageHint = facetPages > 1 ? ` · page ${facetPage + 1} of ${facetPages}` : "";
+          ctx.fillText(`${facetDropped} more groups not shown${pageHint}`, w - pad * 0.35, pad * 0.15);
         }
         const cells = layoutFacetCells(facetPanels, pad * 0.35, titleBand, w - pad * 0.7, h - titleBand - pad * 0.35);
         const facetCells: NonNullable<Canvas2DHitContext["facetCells"]> = [];
@@ -754,7 +766,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
           ctx.rect(cell.x, cell.y, cell.w, cell.h);
           ctx.clip();
           ctx.translate(cell.x, cell.y);
-          ctx.fillStyle = opts.themeMuted ?? "#6b6b78";
+          ctx.fillStyle = opts.themeMuted ?? themeUi.label;
           ctx.font = chartFont(opts.axisFontSize ?? 12, fontFamily, 600);
           ctx.textAlign = "left";
           ctx.textBaseline = "top";
@@ -775,12 +787,14 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             renderFullLine(ctx, panel.rows, xIdx, yIdx, cIdx, cw, ch, miniPad, cellOpts, y2Idx);
           } else if (kind === "area") {
             renderFullArea(ctx, panel.rows, xIdx, yIdx, cIdx, cw, ch, miniPad, cellOpts, y2Idx);
-          } else if (kind === "scatter" || kind === "bubble") {
+          } else if (kind === "scatter") {
             renderFullScatter(ctx, panel.rows, xIdx, yIdx, cIdx, sizeIdx, cw, ch, miniPad, cellOpts, {
               glowIdx,
               outlineIdx,
               opacityIdx,
             }, undefined, sharedScatterBounds);
+          } else if (kind === "bubble") {
+            renderFullBubble(ctx, panel.rows, cols, xIdx, yIdx, cIdx, sizeIdx, cw, ch, miniPad, cellOpts);
           }
           if (refLines.length && cellOpts.scales) drawReferenceLines(ctx, refLines, cellOpts.scales, cellOpts);
           if (smartResults) {
@@ -795,7 +809,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
           ctx.restore();
           ctx.save();
           ctx.globalAlpha = 0.55;
-          ctx.strokeStyle = opts.themeBorder ?? "#3a3a44";
+          ctx.strokeStyle = opts.themeBorder ?? themeUi.border;
           ctx.lineWidth = 1;
           ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, cell.w - 1, cell.h - 1);
           ctx.restore();
@@ -884,22 +898,24 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
               markEmoji: opts.markEmoji,
               shapeField: grouped.shapeField,
               emojiField: activeChart.emojiField,
-              emojiMap: activeChart.emojiMap,
-              yAggregate: opts.yAggregate,
-              continuousStops: opts.continuousStops,
-              channelInvert: opts.channelInvert,
-              yaw: sceneOrbit.yaw,
-              pitch: sceneOrbit.pitch,
-              zoom: sceneOrbit.zoom,
-              hits,
-              atlas: geoAtlasBundle,
-            },
-          );
+                emojiMap: activeChart.emojiMap,
+                yAggregate: opts.yAggregate,
+                continuousStops: opts.continuousStops,
+                channelInvert: opts.channelInvert,
+                timeField: activeChart.timeField,
+                trailId: activeChart.trailId,
+                yaw: sceneOrbit.yaw,
+                pitch: sceneOrbit.pitch,
+                zoom: sceneOrbit.zoom,
+                hits,
+                atlas: geoAtlasBundle,
+              },
+            );
           break;
         case "forceBubble": renderFullForceBubble(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, ropts); break;
-        case "sankey": renderFullSankey(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, ropts); break;
-        case "network": renderFullNetwork(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, ropts); break;
-        case "arcDiagram": renderFullArcDiagram(ctx, rows, xIdx, yIdx, cIdx, w, h, pad, ropts); break;
+        case "sankey": renderFullSankey(ctx, rows, xIdx, flowWeightIdx, flowTargetIdx, w, h, pad, ropts); break;
+        case "network": renderFullNetwork(ctx, rows, xIdx, flowWeightIdx, flowTargetIdx, w, h, pad, ropts); break;
+        case "arcDiagram": renderFullArcDiagram(ctx, rows, xIdx, flowWeightIdx, flowTargetIdx, w, h, pad, ropts); break;
         case "pareto": renderFullPareto(ctx, rows, xIdx, yIdx, w, h, pad, ropts); break;
         case "corrMatrix": renderFullCorrMatrix(ctx, rows, cols, w, h, pad, ropts); break;
         default:
@@ -938,6 +954,8 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
                 yAggregate: opts.yAggregate,
                 continuousStops: opts.continuousStops,
                 channelInvert: opts.channelInvert,
+                timeField: activeChart.timeField,
+                trailId: activeChart.trailId,
                 yaw: sceneOrbit.yaw,
                 pitch: sceneOrbit.pitch,
                 zoom: sceneOrbit.zoom,
@@ -1057,8 +1075,8 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         const message = kind === "corrMatrix"
           ? "Choose at least two numeric columns with varying values"
           : ["pie", "treemap", "sunburst", "forceBubble", "funnel", "pareto"].includes(kind)
-            ? "No positive totals to plot — try Count or another measure"
-            : "No valid values to plot — check the fields and filters";
+            ? "No positive totals to plot. Try Count or another measure."
+            : "No valid values to plot. Check the fields and filters.";
         drawEmptyMessage(ctx, w, h, message, resolveChartInk(opts), fontFamily, false, opts.axisFontSize);
       }
   
@@ -1170,7 +1188,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
           place === "ne" || place === "nw" ? pad + 8 : h - pad - gh - 8;
         ctx.save();
         ctx.globalAlpha = weight;
-        ctx.fillStyle = opts.themeText ?? "#e8e8ec";
+        ctx.fillStyle = opts.themeText ?? themeUi.text;
         ctx.font = chartFont(28, fontFamily, 600);
         ctx.textAlign = place.endsWith("e") ? "right" : "left";
         const tx = place.endsWith("e") ? gx + gw : gx;

@@ -233,12 +233,12 @@ export function MonitorEditor() {
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-loom-text">{existing ? "Edit monitor" : "New monitor"}</h2>
-          <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={() => openMonitorEditor(null)}>Close</button>
+          <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" aria-label="Close monitor editor" onClick={() => openMonitorEditor(null)}>Close</button>
         </div>
 
         {d.chart && (
           <p className="text-xs text-loom-text bg-loom-accent/10 border border-loom-accent/30 rounded-md p-2">
-            Watching the chart <strong>“{d.chart.title}”</strong>. The measure, calculation and lookback below match what it plots{d.rule.kind === "anomaly" && d.rule.sensitivity <= 2.5 ? ", and \"unusual\" uses the same |z| > 2.5 as its anomaly rings" : ""}. Adjust anything that doesn&apos;t fit.
+            Watching the chart <strong>“{d.chart.title}”</strong>. The measure, calculation, and lookback below match what it plots{d.rule.kind === "anomaly" && d.rule.sensitivity <= 2.5 ? ", and \"unusual\" uses the same |z| > 2.5 as its anomaly rings" : ""}. Adjust anything that doesn&apos;t fit.
             <button type="button" className="ml-1 underline text-loom-muted" onClick={() => set({ chart: undefined })}>Unlink</button>
           </p>
         )}
@@ -331,7 +331,7 @@ export function MonitorEditor() {
               <p className="text-sm font-mono text-loom-text shrink-0">{feed.loading ? "…" : fmtValue(nowValue?.value, d.metric.unit)} <span className="text-2xs text-loom-muted font-sans">now</span></p>
             </div>
             {feed.loading ? (
-              <div className="h-24 flex items-center justify-center text-xs text-loom-muted">Loading {def.label}…</div>
+              <div className="h-24 flex items-center justify-center text-xs text-loom-muted" role="status" aria-live="polite">Loading {def.label}…</div>
             ) : feed.error ? (
               <p className="text-xs text-loom-error">{feed.error}</p>
             ) : nowValue?.error ? (
@@ -535,7 +535,7 @@ export function MonitorEditor() {
           <div>
             <label className={label} htmlFor="mon-card">Scorecard</label>
             <input aria-label="Scorecard" id="mon-card" className="loom-input w-full" list="mon-cards" value={d.scorecard ?? ""} placeholder="Group related metrics, e.g. City heat health" onChange={(e) => set({ scorecard: e.target.value || undefined })} />
-            <datalist id="mon-cards">{scorecards.map((s) => <option aria-label="mon cards" key={s} value={s} />)}</datalist>
+            <datalist id="mon-cards">{scorecards.map((s) => <option key={s} value={s} />)}</datalist>
           </div>
         </section>
 

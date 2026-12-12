@@ -16,6 +16,8 @@ type Chart = {
   yField: string | null;
   sizeField: string | null;
   renderable: boolean;
+  portable: "native" | "stand-in" | "none";
+  limitation: string | null;
   spec: { data?: { values: Record<string, unknown>[] } };
 };
 
@@ -63,6 +65,18 @@ describe("mcp build_chart", () => {
     expect(chart.renderable).toBe(true);
     expect(chart.spec.data?.values).toHaveLength(6);
     expect(chart.spec.data?.values[0]).toMatchObject({ region: "North", units: 3 });
+  });
+
+  it("includes portable tier and limitation from chartDefinitions", () => {
+    const native = chartOf(buildChartResult({ csv: CSV, kind: "bar", xField: "region", yField: "units" }));
+    expect(native.portable).toBe("native");
+    expect(native.limitation).toBeNull();
+    const standIn = chartOf(buildChartResult({ csv: CSV, kind: "lollipop", xField: "region", yField: "units" }));
+    expect(standIn.portable).toBe("stand-in");
+    expect(standIn.limitation?.length ?? 0).toBeGreaterThan(10);
+    expect(buildChartResult({ csv: CSV, kind: "lollipop", xField: "region", yField: "units" }).content[0]!.text).toContain(
+      "Portable: stand-in",
+    );
   });
 
   it("marks schema-only builds as not renderable (no rows to inline)", () => {

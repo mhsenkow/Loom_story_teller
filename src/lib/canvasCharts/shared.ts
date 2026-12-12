@@ -4,7 +4,7 @@
 // =================================================================
 
 import { discreteSeriesColors, resolveChartColors } from "../chartPalettes";
-import { type HitTarget } from "../chartTooltip";
+import type { HitTarget } from "../chartTooltip";
 import { type YScaleKind, scaleDomain } from "../dsTransforms";
 
 export const DEFAULT_COLORS = discreteSeriesColors(
@@ -33,7 +33,10 @@ export function offsetHitTargets(targets: HitTarget[], dx: number, dy: number) {
 export function pointInPolygon(px: number, py: number, poly: { x: number; y: number }[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    const xi = poly[i].x,
+      yi = poly[i].y,
+      xj = poly[j].x,
+      yj = poly[j].y;
     if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -43,7 +46,10 @@ export const DEFAULT_PAD = 56;
 
 export function isNumericType(dt: string): boolean {
   const t = dt.toUpperCase();
-  return ["INTEGER", "BIGINT", "FLOAT", "DOUBLE", "DECIMAL", "REAL", "HUGEINT", "TINYINT", "SMALLINT", "UBIGINT", "UINTEGER", "USMALLINT", "UTINYINT"].some(n => t.includes(n));
+  return [
+    "INTEGER", "BIGINT", "FLOAT", "DOUBLE", "DECIMAL", "REAL", "HUGEINT",
+    "TINYINT", "SMALLINT", "UBIGINT", "UINTEGER", "USMALLINT", "UTINYINT",
+  ].some((n) => t.includes(n));
 }
 
 /** Numeric-looking columns that aren't measures: codes ("01" FIPS), ids, years, coordinates. */

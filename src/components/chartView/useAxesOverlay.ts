@@ -1,6 +1,6 @@
 // Canvas 2D axes/title/legend overlay above WebGPU scatter and scenes (LOOM-141).
-import { useEffect } from "react";
-import type { RefObject } from "react";
+import { useEffect, type RefObject } from "react";
+import { chartFontStack } from "@/lib/fontCatalog";
 import { groupChartChannels } from "@/lib/channelGroups";
 import { drawAxisFieldLabels, drawAxisFrame, drawChartSourceFootnote, drawChartTitleBlock, drawLogOmittedPill } from "@/lib/chartLooks";
 import { FOOTNOTE_BAND_PX, resolveChartPad } from "@/lib/chartLayout";
@@ -19,6 +19,7 @@ import { getEffectiveScatterBounds } from "./extractScatterData";
 import { stageDpr } from "./constants";
 import type { ChartRecommendation } from "@/lib/recommendations";
 import { drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
+
 export type UseAxesOverlayArgs = {
   axesOverlayRef: RefObject<HTMLCanvasElement | null>;
   canvasSized: boolean;
@@ -165,7 +166,16 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
             },
           );
         } else {
-          drawEmptyMessage(ctx, w, h, "No numeric rows to place in the scene", resolveChartInk({ themeBg: ui.bg, themeText: ui.text, themeMuted: ui.label, themeBorder: ui.border }), chartRenderOpts.fontFamily ?? "Inter", false, chartRenderOpts.axisFontSize);
+          drawEmptyMessage(
+            ctx,
+            w,
+            h,
+            "No numeric values to show in this scene",
+            resolveChartInk({ themeBg: ui.bg, themeText: ui.text, themeMuted: ui.label, themeBorder: ui.border }),
+            chartFontStack(chartRenderOpts.fontFamily),
+            false,
+            chartRenderOpts.axisFontSize,
+          );
         }
       }
       const titleText = chartTitleOverrides[activeChart.id] ?? activeChart.title;
@@ -191,7 +201,28 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
 
     if (!canvasSized || !activeChart || activeChart.kind !== "scatter" || !gpuReady || !useWebGPUScatter) return;
     const sd = extractScatterData();
-    if (!sd) return;
+    if (!sd) {
+      const ui = getThemeUiColors(effectiveTheme);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const message =
+        activeChart.yScale === "log"
+          ? "Log scale requires positive Y values"
+          : "No points to plot";
+      drawEmptyMessage(
+        ctx,
+        w,
+        h,
+        message,
+        resolveChartInk({ themeBg: ui.bg, themeText: ui.text, themeMuted: ui.label, themeBorder: ui.border }),
+        chartFontStack(chartRenderOpts.fontFamily),
+        false,
+        chartRenderOpts.axisFontSize,
+      );
+      paintFootnote();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      return;
+    }
     const overlayPad = resolveChartPad({
       kind: "scatter",
       width: w,
@@ -285,7 +316,7 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
         w,
         h,
         overlayPad,
-        overlayOpts.fontFamily ?? "Inter",
+        chartFontStack(overlayOpts.fontFamily),
         ui.bg,
         ui.border,
         ui.text,
@@ -301,13 +332,13 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
       );
     }
     if (focusedSeries) {
-      ctx.font = `${overlayOpts.axisFontSize ?? 11}px ${overlayOpts.fontFamily ?? "Inter"}`;
+      ctx.font = `${overlayOpts.axisFontSize ?? 11}px ${chartFontStack(overlayOpts.fontFamily)}`;
       ctx.fillStyle = ui.label;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
       const unitBits = [chartRenderOpts.xUnit, chartRenderOpts.yUnit].filter(Boolean).join(" · ");
       ctx.fillText(
-        `Focused: ${focusedSeries}${unitBits ? ` · ${unitBits}` : ""}`,
+        `Series focus: ${focusedSeries}${unitBits ? ` · ${unitBits}` : ""}`,
         overlayPad,
         h - Math.max(18, overlayPad * 0.6),
       );

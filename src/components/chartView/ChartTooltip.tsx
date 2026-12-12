@@ -92,8 +92,16 @@ export function CrosshairTooltip(props: CrosshairTooltipProps): ReactNode {
 
   return (
     <>
-      <div className="absolute pointer-events-none bg-loom-accent/30 z-[5]" style={{ left: sx, top: 0, width: 1, height: "100%" }} />
-      <div className="absolute pointer-events-none bg-loom-accent/30 z-[5]" style={{ left: 0, top: sy, width: "100%", height: 1 }} />
+      <div
+        className="absolute pointer-events-none bg-loom-accent/30 z-[5]"
+        style={{ left: sx, top: 0, width: 1, height: "100%" }}
+        aria-hidden="true"
+      />
+      <div
+        className="absolute pointer-events-none bg-loom-accent/30 z-[5]"
+        style={{ left: 0, top: sy, width: "100%", height: 1 }}
+        aria-hidden="true"
+      />
       <ChartTooltipCard
         tip={{
           clientX: crosshairPos.screenX,

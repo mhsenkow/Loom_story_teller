@@ -31,7 +31,7 @@ const SYNC_DEBOUNCE_MS = 400;
 /** Absolute share URL for the current chart, or null when there's nothing to share. */
 export function currentChartShareUrl(): string | null {
   if (typeof window === "undefined") return null;
-  // Cap / workers.dev must not mint https://localhost or *.mhsenkow.workers.dev links.
+  // Capacitor / workers.dev must not mint https://localhost or *.mhsenkow.workers.dev links.
   const origin = publicLoomWebOrigin();
   const storyId = storyIdFromSharedPath(useLoomStore.getState().selectedFile?.path);
   if (storyId) return `${origin}/#story=${storyId}`;

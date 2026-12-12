@@ -166,10 +166,12 @@ export function WikiStreamSection() {
       className="relative border border-loom-border rounded-md p-3 space-y-2.5 bg-loom-surface/40"
       data-source-ref={feedRef("wiki")}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-start gap-2">
         <span
-          className={`w-2 h-2 rounded-full shrink-0 ${streamRunning ? "bg-loom-success animate-pulse" : "bg-loom-muted"}`}
+          className={`w-2 h-2 mt-1.5 rounded-full shrink-0 ${streamRunning ? "bg-loom-success animate-pulse" : "bg-loom-muted"}`}
+          aria-hidden
         />
+        <span className="sr-only">{streamRunning ? "Live" : "Stopped"}</span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-loom-text leading-tight">
             Wikipedia
@@ -182,6 +184,7 @@ export function WikiStreamSection() {
             type="button"
             onClick={handleConnect}
             disabled={connecting}
+            aria-label={connecting ? "Connecting to Wikipedia" : "Connect to Wikipedia"}
             className="text-2xs py-1 px-2.5 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-accent bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 font-medium disabled:opacity-50 shrink-0"
           >
             {connecting ? "Connecting…" : "Connect"}
@@ -190,6 +193,7 @@ export function WikiStreamSection() {
           <button
             type="button"
             onClick={handleDisconnect}
+            aria-label="Stop Wikipedia stream"
             className="text-2xs py-1 px-2.5 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-error/50 bg-loom-error/10 text-loom-error hover:bg-loom-error/20 font-medium shrink-0"
           >
             Stop
@@ -230,6 +234,7 @@ export function WikiStreamSection() {
             <button
               type="button"
               onClick={handleClear}
+              aria-label="Clear Wikipedia stream buffer"
               className="text-2xs py-0.5 px-2 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
             >
               Clear
@@ -238,6 +243,7 @@ export function WikiStreamSection() {
               type="button"
               onClick={handleLoadSnapshot}
               disabled={streamBufferRows === 0}
+              aria-label="Chart it: Wikipedia Live"
               className="text-2xs py-0.5 px-2 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-accent/50 bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 font-medium disabled:opacity-50"
             >
               Chart it
@@ -254,6 +260,7 @@ export function WikiStreamSection() {
           <button
             type="button"
             onClick={handleLoadSnapshot}
+            aria-label="Chart it: Wikipedia Live"
             className="text-2xs py-0.5 px-2 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded border border-loom-accent/50 bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 font-medium"
           >
             Chart it

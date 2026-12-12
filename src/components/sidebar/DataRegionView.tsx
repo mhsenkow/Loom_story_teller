@@ -1,22 +1,21 @@
 "use client";
 
+// =================================================================
+// DataRegionView — full-screen data library (mine, saved, discover)
+// =================================================================
+// Masthead tabs, import flows (web vault / desktop folder), and
+// discover portals (feeds, CKAN, catalogs). Parent: Sidebar shell.
+// =================================================================
+
 import dynamic from "next/dynamic";
-import { useLoomStore } from "@/lib/store";
-import type { LibrarySection } from "@/lib/dataLibrary";
-const DataLibraryAssets = dynamic(
-  () =>
-    import("@/components/DataLibraryAssets").then((m) => m.DataLibraryAssets),
-  {
-    ssr: false,
-    loading: () => <p className="text-sm text-loom-muted">Loading library…</p>,
-  },
-);
 import {
   useState,
   type ChangeEvent,
   type ComponentType,
   type RefObject,
 } from "react";
+import { useLoomStore } from "@/lib/store";
+import type { LibrarySection } from "@/lib/dataLibrary";
 import type { CatalogSectionProps } from "@/components/PublicCatalogSections";
 import { WEB_FILE_ACCEPT } from "@/lib/webFormats";
 import {
@@ -41,6 +40,15 @@ import {
   SourcePrefMenu,
 } from "@/components/SourcePrefControls";
 import { SectionHeading } from "./shared";
+
+const DataLibraryAssets = dynamic(
+  () =>
+    import("@/components/DataLibraryAssets").then((m) => m.DataLibraryAssets),
+  {
+    ssr: false,
+    loading: () => <p className="text-sm text-loom-muted">Loading library…</p>,
+  },
+);
 
 const CatalogSectionLoading = () => (
   <section className="rounded-lg border border-loom-border/70 bg-loom-surface/40 p-3 text-xs text-loom-muted">
@@ -327,6 +335,7 @@ export function DataRegionView({
         {exploreError ? (
           <div
             role="alert"
+            aria-live="polite"
             className="rounded-md border border-loom-danger/40 bg-loom-danger/10 px-3 py-2 text-2xs text-loom-text"
           >
             <p className="font-medium">Explore failed</p>
@@ -485,6 +494,7 @@ export function DataRegionView({
                 ) : (
                   <>
                     <button
+                      type="button"
                       onClick={onPickFolder}
                       disabled={isScanning}
                       className="loom-btn-primary w-full text-xs"
@@ -623,7 +633,7 @@ export function DataRegionView({
                       <SourcePrefMenu
                         sourceRef={packRef(pack.id)}
                         label={pack.title}
-                          actions={["spark", "ask", "less", "hide"]}
+                        actions={["spark", "ask", "less", "hide"]}
                       />
                     </div>
                   </div>

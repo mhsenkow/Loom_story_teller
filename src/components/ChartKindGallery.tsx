@@ -78,6 +78,7 @@ export function ChartKindGallery({
   initialQuery?: string;
 }) {
   const titleId = useId();
+  const listId = useId();
   const [query, setQuery] = useState(initialQuery);
   const [fitsOnly, setFitsOnly] = useState(true);
   const [family, setFamily] = useState<DiscoverFamily | "all">("all");
@@ -172,7 +173,9 @@ export function ChartKindGallery({
       // With text in the search box, ←/→ move its caret; ↑/↓ (and ←/→ when empty) drive the grid.
       if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target === searchRef.current && query) return;
       e.preventDefault();
-      setActive((i) => gridMove(families, i, cols, e.key as "ArrowLeft"));
+      setActive((i) =>
+        gridMove(families, i, cols, e.key as "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"),
+      );
     } else if (e.key === "Enter") {
       const entry = flat[active];
       if (entry) {
@@ -194,14 +197,22 @@ export function ChartKindGallery({
 
   return (
     <Dialog open={open} onClose={onClose} labelledBy={titleId} initialFocusRef={searchRef} sheetOnMobile={false} panelClassName="chart-gallery-panel">
-      <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
+      <div className="flex h-full min-h-0 flex-col">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-loom-border px-4 py-3">
           <h2 id={titleId} className="text-sm font-semibold text-loom-text">Chart types</h2>
           <input
             ref={searchRef}
             type="search"
+            role="combobox"
+            aria-expanded
+            aria-controls={listId}
+            aria-activedescendant={
+              flat[active] ? `${listId}-${flat[active]!.value}` : undefined
+            }
+            aria-autocomplete="list"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKey}
             placeholder="Search… (map, 3d, cumulative, flow)"
             aria-label="Search chart types"
             className="loom-input loom-panel-select w-64 max-w-full"
@@ -209,7 +220,13 @@ export function ChartKindGallery({
             autoComplete="off"
           />
           <label className="flex cursor-pointer select-none items-center gap-1.5 text-2xs text-loom-muted">
-            <input type="checkbox" checked={fitsOnly} onChange={(e) => setFitsOnly(e.target.checked)} className="accent-[var(--loom-accent)]" aria-label="Fits this table" />
+            <input
+              type="checkbox"
+              checked={fitsOnly}
+              onChange={(e) => setFitsOnly(e.target.checked)}
+              className="accent-[var(--loom-accent)]"
+              aria-label={`Fits this table (${fitCount})`}
+            />
             Fits this table ({fitCount})
           </label>
           <button type="button" onClick={onClose} className="loom-btn-ghost ml-auto h-8 w-8 p-0" aria-label="Close chart types">
@@ -233,7 +250,15 @@ export function ChartKindGallery({
           </div>
         </header>
 
-        <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" role="listbox" aria-label="Chart types">
+        <div
+          ref={gridRef}
+          id={listId}
+          className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+          role="listbox"
+          aria-label="Chart types"
+          tabIndex={-1}
+          onKeyDown={onKey}
+        >
           {families.length === 0 && (
             <p className="py-10 text-center text-xs text-loom-muted">No chart types match “{query}”.</p>
           )}
@@ -252,14 +277,22 @@ export function ChartKindGallery({
                   return (
                     <div
                       key={entry.value}
+                      id={`${listId}-${entry.value}`}
                       role="option"
                       data-idx={idx}
-                      aria-selected={isCurrent}
+                      aria-selected={idx === active && sup.ok}
                       aria-disabled={!sup.ok}
                       tabIndex={-1}
                       title={sup.ok ? entry.label : `${entry.label} — ${sup.reason}`}
                       onMouseEnter={() => setActive(idx)}
                       onClick={() => pick(entry.value)}
+                      onKeyDown={(e) => {
+                        if (!sup.ok) return;
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          pick(entry.value);
+                        }
+                      }}
                       className="chart-gallery-tile"
                       data-active={idx === active || undefined}
                       data-current={isCurrent || undefined}

@@ -10,7 +10,7 @@ import {
 } from "../webStreams";
 
 describe("web source parsers (new feeds)", () => {
-  it("eonet: one row per event at its latest geometry; polygons use the ring centroid", () => {
+  it("eonet: one row per geometry point; polygons use the ring centroid", () => {
     const body = {
       events: [
         {
@@ -38,8 +38,30 @@ describe("web source parsers (new feeds)", () => {
     };
     expect(parseSourceRows("eonet", body)).toEqual([
       ["EONET_24962", "Typhoon Choi-wan", "Severe Storms", "JTWC", "2026-10-02T12:00:00.000Z", 17.7, 144.6, 70, "kts", "open"],
+      ["EONET_24962", "Typhoon Choi-wan", "Severe Storms", "JTWC", "2026-10-02T06:00:00.000Z", 16.9, 144.6, 60, "kts", "open"],
       ["EONET_1", "Some Fire", "Wildfires", "IRWIN", "2026-09-30T00:00:00.000Z", 1, 1, null, null, "closed"],
     ]);
+  });
+
+  it("eonet: MultiPolygon uses the first ring centroid like desktop", () => {
+    const rows = parseSourceRows("eonet", {
+      events: [
+        {
+          id: "E_MULTI",
+          title: "Wide burn",
+          categories: [{ title: "Wildfires" }],
+          sources: [{ id: "IRWIN" }],
+          geometry: [
+            {
+              date: "2026-09-30T00:00:00Z",
+              type: "MultiPolygon",
+              coordinates: [[[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]], [[[10, 10], [12, 10], [12, 12], [10, 12], [10, 10]]]],
+            },
+          ],
+        },
+      ],
+    });
+    expect(rows).toEqual([["E_MULTI", "Wide burn", "Wildfires", "IRWIN", "2026-09-30T00:00:00.000Z", 2, 2, null, null, "open"]]);
   });
 
   it("spaceweather: Kp rows with NOAA G-scale (object and legacy table shapes)", () => {
@@ -243,6 +265,42 @@ describe("web source parsers (new feeds)", () => {
       ["2026-10-01", 1.5, null, null],
     ]);
     expect(parseSourceRows("mbta", { error: "MBTA 429" })).toEqual([]);
+  });
+});
+
+describe("eonet web buffer merge", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps every geometry row from a replace poll (no id-only dedupe)", async () => {
+    const body = {
+      events: [
+        {
+          id: "EONET_24962",
+          title: "Track",
+          categories: [{ title: "Storms" }],
+          sources: [{ id: "JTWC" }],
+          geometry: [
+            { date: "2026-10-02T12:00:00Z", type: "Point", coordinates: [144.6, 17.7] },
+            { date: "2026-10-02T06:00:00Z", type: "Point", coordinates: [144.6, 16.9] },
+          ],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => body })),
+    );
+    await webSourceClear("eonet");
+    await webSourceStart("eonet");
+    const snap = await webSourceSnapshot("eonet");
+    await webSourceStop("eonet");
+    expect(snap.sample.total_rows).toBe(2);
+    expect(snap.sample.rows.map((r) => r[4])).toEqual([
+      "2026-10-02T12:00:00.000Z",
+      "2026-10-02T06:00:00.000Z",
+    ]);
   });
 });
 

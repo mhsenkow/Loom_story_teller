@@ -28,7 +28,7 @@ const col = (name: string, data_type: string): ColumnInfo => ({
 const columns: ColumnInfo[] = [
   col("region", "VARCHAR"),
   col("product", "VARCHAR"),
-  col("revenue", "DOUBLE"),
+  { ...col("revenue", "DOUBLE"), min_value: "1", max_value: "1000" },
   col("units", "INTEGER"),
   col("date", "DATE"),
 ];
@@ -182,12 +182,22 @@ describe("chart links", () => {
   it("shares only the file name for local paths, and knows what's portable", () => {
     expect(chartLinkSrc({ path: "/Users/me/data/sales.csv", name: "sales.csv" })).toBe("file:sales.csv");
     expect(chartLinkSrc({ path: "stream://wiki", name: "Wikipedia Live" })).toBe("stream://wiki");
+    expect(chartLinkSrc({ path: "metric://discover-metric-fema-capita", name: "capita.csv" })).toBe(
+      "metric://discover-metric-fema-capita",
+    );
     expect(chartLinkMatchesFile({ src: "file:sales.csv" }, { path: "/other/dir/sales.csv", name: "sales.csv" })).toBe(true);
     expect(chartLinkMatchesFile({ src: "mock://sales.csv" }, { path: "mock://other.csv", name: "other.csv" })).toBe(false);
     expect(isPortableChartLink({ src: "stream://usgs" })).toBe(true);
     expect(isPortableChartLink({ src: "web://x.csv", url: "https://example.org/x.csv" })).toBe(true);
     expect(isPortableChartLink({ src: "web://x.csv" })).toBe(false);
     expect(isPortableChartLink({ src: "file:x.csv" })).toBe(false);
+    expect(isPortableChartLink({ src: "metric://discover-metric-fema-capita" })).toBe(true);
+    expect(
+      chartLinkMatchesFile(
+        { src: "metric://discover-metric-fema-capita" },
+        { path: "metric://discover-metric-fema-capita", name: "x.csv" },
+      ),
+    ).toBe(true);
   });
 
   it("restores the same chart from columns, keeping story titles and extra channels", () => {

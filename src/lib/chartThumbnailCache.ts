@@ -51,8 +51,14 @@ export function downsampledRowsForThumb(
   return rows;
 }
 
-export function thumbBitmapCacheKey(recId: string, theme: string, w: number, h: number): string {
-  return `${recId}|${theme}|${w}x${h}`;
+export function thumbBitmapCacheKey(
+  recId: string,
+  theme: string,
+  w: number,
+  h: number,
+  analysisStamp = "",
+): string {
+  return `${recId}|${theme}|${w}x${h}|${analysisStamp}`;
 }
 
 export function getCachedThumbBitmap(key: string): ImageBitmap | null | undefined {

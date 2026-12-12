@@ -1,6 +1,11 @@
-"use client";
+// =================================================================
+// LibraryFilterMenu — Discover-style facet chips inside <details>
+// =================================================================
+// Shared by Data Collections and similar library sentences: toggleFilter,
+// FilterChip, and FilterMenu (click-outside + Escape to close).
+// =================================================================
 
-// Shared Discover-style filter menu: a sentence word that opens facet chips.
+"use client";
 import { useEffect, useRef, type ReactNode } from "react";
 
 export function toggleFilter<T>(list: T[], value: T): T[] {
@@ -21,7 +26,7 @@ export function FilterChip({
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={`shrink-0 text-2xs px-2 py-0.5 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded-full border transition-colors ${
+      className={`shrink-0 text-2xs px-2 py-0.5 max-md:min-h-9 max-md:px-3 max-md:text-xs rounded-full border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent ${
         on
           ? "border-loom-accent bg-loom-accent/15 text-loom-accent"
           : "border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
@@ -64,7 +69,10 @@ export function FilterMenu({
         }
       }}
     >
-      <summary aria-label={`${label}: ${value}`} data-active={active || undefined}>
+      <summary
+        aria-label={`${label}: ${value}`}
+        data-active={active || undefined}
+      >
         <span>{value}</span>
         <span aria-hidden>⌄</span>
       </summary>

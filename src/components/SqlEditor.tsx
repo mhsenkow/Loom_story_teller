@@ -17,7 +17,11 @@ import { sqlIdent } from "@/lib/dive";
 const CodeMirror = dynamic(() => import("@uiw/react-codemirror").then((m) => m.default), {
   ssr: false,
   loading: () => (
-    <div className="loom-input font-mono text-xs min-h-24 w-full animate-pulse bg-loom-elevated/40" aria-hidden />
+    <div
+      className="loom-input font-mono text-xs min-h-24 w-full animate-pulse rounded-md border border-loom-border bg-loom-elevated/40"
+      role="status"
+      aria-label="Loading SQL editor"
+    />
   ),
 });
 
@@ -60,6 +64,8 @@ export type SqlEditorProps = {
   value: string;
   onChange: (v: string) => void;
   onRun?: () => void;
+  /** When false, ⌘/Ctrl+Enter does not invoke onRun (e.g. web shell with desktop-only SQL). */
+  runEnabled?: boolean;
   activeTable: string;
   columnStats: ColumnInfo[];
   placeholder?: string;
@@ -70,6 +76,7 @@ export function SqlEditor({
   value,
   onChange,
   onRun,
+  runEnabled = true,
   activeTable,
   columnStats,
   placeholder,
@@ -106,11 +113,12 @@ export function SqlEditor({
       extensions={extensions}
       onChange={onChange}
       placeholder={placeholder}
+      aria-label="SQL query"
       aria-describedby={describedBy}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
           e.preventDefault();
-          onRun?.();
+          if (runEnabled) onRun?.();
         }
         if (e.key === "Tab") {
           e.preventDefault();

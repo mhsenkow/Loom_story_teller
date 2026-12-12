@@ -244,12 +244,13 @@ describe("discovery landing journey", () => {
   });
 
   it("mounts one page of previews and reveals more on request", async () => {
-    setDiscoverStoryCache(distinctStories(30));
+    setDiscoverStoryCache(distinctStories(50));
     render(<Onboarding />);
     await screen.findByRole("button", { name: "Open chart: Story 0" });
+    // Browse state opens at 24; "More" adds DISCOVER_PAGE_SIZE (36).
     expect(screen.getAllByRole("article")).toHaveLength(24);
-    fireEvent.click(screen.getByRole("button", { name: /More chart ideas/ }));
-    expect(screen.getAllByRole("article")).toHaveLength(30);
+    fireEvent.click(screen.getByRole("button", { name: /Load more chart ideas/ }));
+    expect(screen.getAllByRole("article")).toHaveLength(50);
     expect(scanDiscoverStories).not.toHaveBeenCalled();
   });
 
@@ -329,7 +330,7 @@ describe("discovery landing journey", () => {
   it("reopens today's picks without another scan", async () => {
     render(<Onboarding />);
     await screen.findByRole("searchbox");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: /Close discover/i }));
     fireEvent(window, new Event("loom-discover"));
     await screen.findByRole("searchbox");
     expect(scanDiscoverStories).not.toHaveBeenCalled();

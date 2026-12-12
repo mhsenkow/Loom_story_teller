@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useLoomStore } from "@/lib/store";
 import { requestDiscoverScan } from "@/lib/discoverStories";
 import { isDesktop } from "@/lib/tauri";
@@ -27,29 +27,36 @@ export function StartHere({
 }: {
   title?: string;
   /** View-specific line under the pitch (e.g. what Query / Dive do once data is open). */
-  detail?: React.ReactNode;
-  icon?: React.ReactNode;
+  detail?: ReactNode;
+  icon?: ReactNode;
 }) {
   const setToast = useLoomStore((s) => s.setToast);
+  const titleId = useId();
   // Desktop-only copy is decided after mount so SSR and first paint match.
   const [desktop, setDesktop] = useState(false);
   useEffect(() => setDesktop(isDesktop()), []);
 
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-5 px-6 py-8 animate-enter overflow-y-auto">
+    <div
+      className="flex flex-col items-center justify-center h-full gap-5 px-6 py-8 animate-enter overflow-y-auto"
+      role="region"
+      aria-labelledby={titleId}
+    >
       <div className="w-14 h-14 rounded-2xl bg-loom-accent/10 border border-loom-accent/30 flex items-center justify-center text-loom-accent">
         {icon ?? (
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false">
             <path d="M3 3v18h18M7 16l4-8 4 4 4-8" />
           </svg>
         )}
       </div>
       <div className="text-center max-w-sm space-y-2">
-        <p className="text-base font-semibold text-loom-text tracking-tight">{title}</p>
+        <h2 id={titleId} className="text-base font-semibold text-loom-text tracking-tight">
+          {title}
+        </h2>
         <p className="text-sm text-loom-muted leading-relaxed">
           Explore earthquakes, space, cities, markets, and more. Find a real story in open data, then shape it into a chart of your own.
         </p>
-        {detail && <p className="text-xs text-loom-muted/80 leading-relaxed">{detail}</p>}
+        {detail && <div className="text-xs text-loom-muted/80 leading-relaxed">{detail}</div>}
       </div>
       <div className="flex flex-col gap-2 w-full max-w-xs">
         <button

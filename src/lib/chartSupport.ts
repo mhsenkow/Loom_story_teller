@@ -435,6 +435,19 @@ export const CHART_Y_SCALE_OPTIONS: {
   { value: "symlog", label: "Symlog", title: "Symmetric log — soft log that allows zero / negatives" },
 ];
 
+/** User-facing reason Log is unavailable for the current Y measure (null = Log is allowed). */
+export function yLogScaleBlockedReason(
+  yField: string | null | undefined,
+  columns: { name: string; min_value?: string | null }[],
+): string | null {
+  if (!yField) return null;
+  const col = columns.find((c) => c.name === yField);
+  if (!col) return null;
+  const min = col.min_value != null ? Number(col.min_value) : NaN;
+  if (!Number.isFinite(min) || min > 0) return null;
+  return "Log needs strictly positive values — use Symlog when the measure includes zero or negatives.";
+}
+
 /** Measure grows this way — Auto keeps the existing portrait / label heuristic. */
 export type ChartLayoutDirection = "auto" | "up" | "down" | "right" | "left";
 
@@ -510,6 +523,11 @@ export { measureSuggestsGrowDown } from "./chartFieldHeuristics";
 export function defaultYAggregate(kind: ChartKind): "mean" | "sum" {
   return chartDefinition(kind).defaultAggregate;
 }
+/** Charts that connect rows into paths when `trailId` / `timeField` are set. */
+export function chartSupportsTrailId(kind: ChartKind): boolean {
+  return kind === "globeTrail" || kind === "arcMap" || kind === "trailRibbon";
+}
+
 export function chartCapabilities(kind: ChartKind): Readonly<ChartCapabilities> {
   return chartDefinition(kind).capabilities;
 }
@@ -557,7 +575,7 @@ export function encodingKindBlurb(kind: ChartKind): string | null {
     case "forceBubble":
       return "Category packs into bubbles; Value sets radius after aggregation.";
     case "funnel":
-      return "Stages ordered by Value — Top N keeps the largest stages.";
+      return "Stages follow row order in the data — Top N keeps the first stages.";
     case "pareto":
       return "Categories ranked by Value with a cumulative % line. Top N caps the bars.";
     case "bump":
@@ -594,13 +612,37 @@ export function encodingKindBlurb(kind: ChartKind): string | null {
     case "qq":
       return "Sorted Value against a normal bell curve. Points hugging the dashed line ≈ normal; an S-bend means heavy tails, a curve means skew.";
     case "connectedScatter":
-      return "X × Y points joined in Order (a date or number) — or row order when Order is empty. Start and end are labeled.";
+      return "X × Y points joined in Order (Size / Order slot, or a date column when empty) — not Color; one path only. Start and end are labeled.";
     case "stripes":
-      return "One stripe per Order step, colored by how far Value sits above (warm) or below (cool) its own average.";
+      return "One stripe per Order step, colored by how far Value sits above (warm) or below (cool) its own average. Top N caps how many order steps are folded into stripes.";
     case "wordCloud":
       return "Each Word sized by row count, or by Size by when set. Compare draws two clouds: one for each group when Compare by has a few groups, or a higher cloud and a lower cloud when it is a statistic such as market cap. Grid lays out up to eight groups. Top N caps how many words. Visual → Word cloud sets the word font, spiral, rows, or columns, and how large the words grow.";
     case "errorBars":
       return "Dot = group mean, whiskers = 95% confidence interval, faint dots = raw rows. Dashed line is the overall mean.";
+    case "gantt":
+      return "Lane labels each row; Start (Y) is when the bar begins. End (Size) is finish time or duration — one bar spans start→end.";
+    case "rangeBar":
+      return "Low (Y) and High (Size) are two numeric measures on the same category — one horizontal segment per row.";
+    case "bullet":
+      return "Value (Y) is the actual bar; Target (Size) draws the marker. Color can tint qualitative bands.";
+    case "alluvial":
+      return "Source → Target (Color); Weight (Y) sizes ribbons. Pick two different category columns.";
+    case "dotPlot":
+      return "Group is the category; Value (Y) places each dot. Series (Color) dodges multiple dots per row.";
+    case "combo":
+      return "Order on X; Bars (Y) are columns and Line (Size) is the overlaid series.";
+    case "divergingBar":
+      return "Left (Y) and Right (Size) grow from center on the same category. Δ labels the gap when enabled.";
+    case "candlestick":
+      return "Time on X; Open (Size) and Close (Y) form the body. Add high/low columns when you have four OHLC measures.";
+    case "fan":
+      return "Time (or order) on X; Value is the central path. High (Size) widens the translucent uncertainty band.";
+    case "windRose":
+      return "Direction bins the compass; Value (or row count) sets how long each petal grows.";
+    case "icicle":
+      return "Leaf is the category; Nest (Color) builds hierarchy top-down; Value sizes each rectangle.";
+    case "vectorMap":
+      return "Lon/Lat place each mark; Direction (Color) or Magnitude (Size) sets arrow heading and length.";
     case "bucketField":
       return "Bucket splits the canvas into paddocks; Value/Size/Color decorate dots inside each.";
     default:

@@ -65,6 +65,7 @@ export function nextSourceHealth(
   return { record, persist };
 }
 
+/** Derive ok / degraded / resting / unknown from one persisted record. */
 export function classifySourceHealth(rec: SourceHealthRecord | null, now: number): SourceHealthState {
   if (!rec) return "unknown";
   if (rec.streak === 0) return "ok";
@@ -88,6 +89,7 @@ let loading: Promise<void> | null = null;
 let dirty = false;
 let flushing: Promise<void> | null = null;
 
+/** Clear the in-isolate memo (Vitest and cold starts). */
 export function resetSourceHealthCache(): void {
   memo = null;
   loading = null;
@@ -134,6 +136,7 @@ async function flush(kv: Kv): Promise<void> {
   }
 }
 
+/** Merge one upstream outcome into the shared index; KV writes are batched. */
 export async function noteSourceOutcome(
   kv: Kv | undefined,
   kind: string,
@@ -158,6 +161,7 @@ export async function noteSourceOutcome(
   }
 }
 
+/** Snapshot health for `kinds` (state + timestamps; error strings optional). */
 export async function readSourceHealth(
   kv: Kv | undefined,
   kinds: string[],

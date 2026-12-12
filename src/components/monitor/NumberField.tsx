@@ -3,7 +3,7 @@
 // A number input that lets people type "4.", "-", or clear it on the way to a value:
 // the text is local; the parent only hears parsed numbers (and the last good one on blur).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type InputHTMLAttributes } from "react";
 
 export function NumberField({
   value,
@@ -17,7 +17,7 @@ export function NumberField({
   /** Empty commits `undefined` (e.g. an optional "below" limit). */
   allowEmpty?: boolean;
   className?: string;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const [text, setText] = useState(value == null ? "" : String(value));
   // Follow outside changes (drag on the chart) unless the text already means that number.
   useEffect(() => {
@@ -26,8 +26,11 @@ export function NumberField({
   return (
     <input
       {...rest}
+      type="text"
       className={className}
       inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
       value={text}
       onChange={(e) => {
         const t = e.target.value;

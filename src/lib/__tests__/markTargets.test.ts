@@ -30,7 +30,7 @@ beforeAll(async () => {
 
 const W = 640;
 const H = 420;
-const columns = ["id", "group", "value", "other", "third", "longitude", "latitude", "when"];
+const columns = ["id", "group", "value", "other", "third", "longitude", "latitude", "when", "heading"];
 const rows: unknown[][] = Array.from({ length: 60 }, (_, i) => [
   `craft-${i % 6}`,
   ["A", "B", "C"][i % 3],
@@ -40,6 +40,7 @@ const rows: unknown[][] = Array.from({ length: 60 }, (_, i) => [
   -100 + (i % 6) * 8 + Math.floor(i / 6) * 1.5,
   30 + (i % 6) * 3 + Math.floor(i / 6) * 0.8,
   `2024-01-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+  (i * 37) % 360,
 ]);
 
 function insideCanvas(t: HitTarget): boolean {

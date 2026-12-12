@@ -12,6 +12,12 @@ describe("USGS payload guard", () => {
     expect(() => assertUsgsBody({ features: "nope" })).toThrow(/Unexpected USGS response/);
   });
 
+  it("parse returns no rows for malformed bodies (keeps last-good buffer on web)", () => {
+    expect(parseSourceRows("usgs", null)).toEqual([]);
+    expect(parseSourceRows("usgs", {})).toEqual([]);
+    expect(parseSourceRows("usgs", { features: "nope" })).toEqual([]);
+  });
+
   it("parses a valid FeatureCollection", () => {
     const rows = parseSourceRows("usgs", {
       type: "FeatureCollection",

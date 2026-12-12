@@ -25,6 +25,94 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-12-12-pass5",
+    date: "2026-12-12",
+    title: "Twelve new ways to see your data",
+    summary: "Schedules, ranges, flows, markets, weather, and maps — pick a chart that fits the story instead of forcing everything into bars or lines.",
+    items: [
+      {
+        title: "Gantt timelines",
+        detail: "Lay out tasks, phases, or events on a calendar from start to finish — handy for roadmaps, project plans, and anything that happens between two dates.",
+      },
+      {
+        title: "Range bars",
+        detail: "Show low–high spans or confidence bands on a bar so you see both the center and how wide the spread is.",
+      },
+      {
+        title: "Bullet charts",
+        detail: "Compare a result to a target in one tight row — great for KPIs where you care about progress, not decoration.",
+      },
+      {
+        title: "Alluvial flows",
+        detail: "Follow how people, money, or categories move from one grouping to another, with ribbons whose thickness matches the count.",
+      },
+      {
+        title: "Dot plots",
+        detail: "Place one dot per row along a scale to see clusters, gaps, and outliers without stacking bars on top of each other.",
+      },
+      {
+        title: "Bars with a line",
+        detail: "Keep bars for volume or totals and overlay a line for a rate or trend on the same chart, with a clear second axis when you need it.",
+      },
+      {
+        title: "Diverging bars",
+        detail: "Grow positive and negative values away from a center line — ideal for sentiment, change scores, or anything above and below zero.",
+      },
+      {
+        title: "Candlesticks",
+        detail: "Open, high, low, and close in one glyph — built for daily or intraday prices and other series that move inside a trading range.",
+      },
+      {
+        title: "Fan charts",
+        detail: "Spread future paths or scenarios in a widening band so uncertainty is visible, not hidden behind a single forecast line.",
+      },
+      {
+        title: "Wind roses",
+        detail: "See how often the wind blows from each direction and how strong those gusts are — a compass view for weather and environmental data.",
+      },
+      {
+        title: "Icicle charts",
+        detail: "Drill through nested categories top to bottom, with block size showing share — like a treemap you read downward.",
+      },
+      {
+        title: "Vector maps",
+        detail: "Draw arrows on a map where angle shows direction and length shows strength — currents, migration, trade flows, or any movement across geography.",
+      },
+    ],
+  },
+  {
+    id: "2026-12-12-pass4",
+    date: "2026-12-12",
+    title: "Sharper first look, honest exports",
+    summary: "What's interesting blends more live feeds into one story, resting sources say when they last worked, and Share/Export tell you how portable your chart really is.",
+    items: [
+      {
+        title: "Stories from two feeds",
+        detail: "When population and disasters are both in the gallery, you can open per-capita views, income beside FEMA declarations, COVID next to life expectancy, and warming against unemployment — each with a plain note that correlation is not causation.",
+      },
+      {
+        title: "Resting feeds stay readable",
+        detail: "If a live source has been down for hours, Directory and Digest show when it last worked — not just a Resting label.",
+      },
+      {
+        title: "Spec parity badge",
+        detail: "Export and Share show Native, Stand-in, or None so you know what travels in SVG and bundled specs.",
+      },
+      {
+        title: "Clearer SVG footnotes",
+        detail: "Stand-in and canvas-only charts explain what the exported Vega-Lite file does and does not reproduce.",
+      },
+      {
+        title: "More cross-feed stories",
+        detail: "What's interesting can join income with disaster load, COVID deaths per million with life expectancy, and CO₂ per dollar of GDP — alongside the existing warming vs unemployment view with a correlation caveat.",
+      },
+      {
+        title: "Two feeds badge",
+        detail: "Cross-feed metric cards show a Two feeds chip so you know the chart joined more than one live source.",
+      },
+    ],
+  },
+  {
     id: "2026-12-11-pass3",
     date: "2026-12-11",
     title: "More honest data, calmer charts",
@@ -48,7 +136,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       },
       {
         title: "Inspect anomalies in Explorer",
-        detail: "Column outlier detection opens Explorer on the flagged rows, matching chart anomaly inspect.",
+        detail: "Column outlier detection opens Explorer on the flagged rows — the same path as Inspect from chart anomalies.",
       },
       {
         title: "Calmer modals and notices",

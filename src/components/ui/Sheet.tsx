@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { lockDocumentScroll } from "@/lib/documentScrollLock";
 import { trapTabKey, FOCUSABLE_SELECTOR } from "@/lib/focusTrap";
 import { useKeyboardBottomInset } from "@/lib/useVisualViewport";
@@ -40,6 +40,12 @@ export function Sheet({
 }: SheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const keyboardInset = useKeyboardBottomInset();
+  const fallbackLabelId = useId();
+  const labelProps = labelledBy
+    ? { "aria-labelledby": labelledBy }
+    : ariaLabel
+      ? { "aria-label": ariaLabel }
+      : { "aria-labelledby": fallbackLabelId };
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +98,7 @@ export function Sheet({
         type="button"
         className={`fixed inset-0 loom-overlay animate-fade-in ${className}`}
         style={{ zIndex: zIndex - 5 }}
-        aria-label="Close"
+        aria-label={isLeft ? "Close sidebar" : "Close panel"}
         onClick={onClose}
       />
       <div
@@ -100,12 +106,11 @@ export function Sheet({
         id={panelId}
         role="dialog"
         aria-modal="true"
-        {...(labelledBy ? { "aria-labelledby": labelledBy } : {})}
-        {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
+        {...labelProps}
         className={`fixed flex flex-col bg-loom-surface border-loom-border shadow-loom-lg outline-none ${
           isLeft
-            ? "inset-y-0 left-0 z-40 w-[min(100vw-2.5rem,20rem)] border-r max-h-dvh animate-drawer"
-            : "inset-x-0 bottom-0 z-40 w-full border-t rounded-t-2xl max-h-[min(88dvh,44rem)] animate-sheet"
+            ? "inset-y-0 left-0 w-[min(100vw-2.5rem,20rem)] border-r max-h-dvh animate-drawer"
+            : "inset-x-0 bottom-0 w-full border-t rounded-t-2xl max-h-[min(88dvh,44rem)] animate-sheet"
         } ${panelClassName}`}
         style={{
           zIndex,
@@ -115,6 +120,11 @@ export function Sheet({
         }}
         tabIndex={-1}
       >
+        {!labelledBy && !ariaLabel && (
+          <span id={fallbackLabelId} className="sr-only">
+            Sheet
+          </span>
+        )}
         {children}
       </div>
     </>

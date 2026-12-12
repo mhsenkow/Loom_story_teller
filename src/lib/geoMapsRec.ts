@@ -18,6 +18,7 @@ export const GEO_MAP_KINDS = [
   "globe",
   "globeTrail",
   "arcMap",
+  "vectorMap",
 ] as const;
 
 export type GeoMapKind = (typeof GEO_MAP_KINDS)[number];
@@ -29,6 +30,7 @@ export const GEO_MAP_KIND_OPTIONS: { value: GeoMapKind; label: string }[] = [
   { value: "geoPoints", label: "Map points" },
   { value: "geoBubbles", label: "Bubble map" },
   { value: "geoHex", label: "Map hexbin" },
+  { value: "vectorMap", label: "Vector map" },
   { value: "globe", label: "Globe" },
   { value: "globeTrail", label: "Globe trails" },
   { value: "arcMap", label: "Arc map" },
@@ -42,6 +44,7 @@ export const GEO_MAP_NON_CARTESIAN = new Set<string>([
   "globe",
   "globeTrail",
   "arcMap",
+  "vectorMap",
 ]);
 
 export function isGeoMapKind(kind: string): kind is GeoMapKind {
@@ -63,6 +66,7 @@ export function geoMapRecommendationReason(kind: GeoMapKind | "choropleth"): str
     geoPoints: "Projected lon/lat on coastlines",
     geoBubbles: "Sized markers on a geographic basemap",
     geoHex: "Hex density on a projected map",
+    vectorMap: "Direction arrows sized by speed on a map",
     globe: "Orthographic sphere — drag to spin",
     globeTrail: "Paths wrapped on the globe",
     arcMap: "Great-circle arcs between locations",
@@ -97,6 +101,7 @@ export function geoMapDataSupport(
     case "geoHex":
     case "globe":
     case "globeTrail":
+    case "vectorMap":
       return lat && lon
         ? { ok: true, reason: "" }
         : { ok: false, reason: "Need latitude + longitude columns" };
@@ -172,6 +177,10 @@ export function buildGeoMapRec(
     geoHex: {
       title: "Map hexbin",
       subtitle: "density on a projected map",
+    },
+    vectorMap: {
+      title: sizeField ? `Vectors · ${sizeField}` : "Vector map",
+      subtitle: "direction and speed on a projected map",
     },
     globe: {
       title: "Globe",

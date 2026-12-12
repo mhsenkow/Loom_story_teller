@@ -1,6 +1,10 @@
 # App Review reply — Guideline 2.1 Information Needed
 
+**Last reviewed:** 2026-12-12
+
 Paste into **Resolution Center** reply, and keep the same text in **App Review Information → Notes**.
+
+Listing / build logistics: [APP_STORE_CONNECT.md](./APP_STORE_CONNECT.md) · Shell strategy: [docs/MOBILE_IOS.md](../docs/MOBILE_IOS.md)
 
 ---
 
@@ -61,7 +65,7 @@ Notes for reviewers watching the video:
 | **No auth provider** | No Sign in with Apple / Google / OAuth. |
 | **No analytics / ads SDKs** | No Firebase Analytics, ATT tracking, or ad networks in this build. |
 
-The iOS build is a **Capacitor WKWebView** shell of the Loom web UI (same product surface as loom.ibm.io). Desktop macOS Loom (DuckDB / WebGPU) is a separate app and is **not** this binary.
+The iOS App Store binary is the **Tauri iOS** web-parity shell (same product surface as loom.ibm.io; no DuckDB). Desktop macOS Loom (DuckDB / WebGPU) is a separate app and is **not** this binary.
 
 ---
 

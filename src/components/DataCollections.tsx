@@ -381,22 +381,28 @@ export function DataCollections() {
                   type="button"
                   className="loom-btn-ghost min-h-11"
                   aria-expanded={open}
+                  aria-controls={open ? `collection-details-${c.id}` : undefined}
+                  aria-label={open ? `Close ${c.intent}` : `Open ${c.intent}`}
                   onClick={() => {
                     touchLibraryCollection(c.id);
                     setOpenId(open ? null : c.id);
                     setAddQuery("");
+                    setAddTopics([]);
+                    setAddWhere([]);
+                    setAddFresh([]);
                   }}
                 >
                   {open ? "Close" : "Open"}
                 </button>
               </div>
               {open && (
-                <div className="library-details">
+                <div id={`collection-details-${c.id}`} className="library-details">
                   <label className="block">
                     <span className="sr-only">Rename {c.intent}</span>
                     <input
                       className="library-intent"
                       type="text"
+                      aria-label={`Rename ${c.intent}`}
                       defaultValue={c.intent}
                       key={c.intent}
                       maxLength={120}
@@ -428,6 +434,11 @@ export function DataCollections() {
                             type="button"
                             className="min-w-0 truncate text-left hover:text-loom-accent disabled:hover:text-inherit"
                             disabled={missing}
+                            aria-label={
+                              missing
+                                ? `${p.name} (unavailable)`
+                                : `Explore ${p.kind === "chart" ? "chart" : "dataset"} ${p.name}`
+                            }
                             onClick={() =>
                               p.kind === "data" ? exploreData(c, p) : exploreChart(c, p.id)
                             }
@@ -570,6 +581,7 @@ export function DataCollections() {
                     </svg>
                     <input
                       type="search"
+                      aria-label={`Add a dataset to ${c.intent}`}
                       value={addQuery}
                       onChange={(e) => setAddQuery(e.target.value)}
                       placeholder="Find a dataset, topic, or field…"
@@ -619,6 +631,7 @@ export function DataCollections() {
                     <button
                       type="button"
                       className="loom-btn-ghost min-h-11"
+                      aria-label={`Remove collection ${c.intent}`}
                       onClick={() => {
                         removeCollection(c.id);
                         setToast(`Removed “${c.intent}”. The datasets and charts are unchanged.`);

@@ -105,7 +105,7 @@ export function FilesView({
           className="loom-btn-ghost w-full text-xs flex items-center justify-center gap-1.5 border border-loom-border"
           title="Data library — discover and add data"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3" />
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
@@ -135,7 +135,8 @@ export function FilesView({
                   <p className="text-[10px] text-loom-muted mt-0.5 pl-3.5">On this device</p>
                 )}
               </div>
-              <input aria-label="loom web csv files"
+              <input
+                aria-label="Add files to my folder"
                 ref={fileInputRef}
                 id="loom-web-csv-files"
                 type="file"
@@ -225,12 +226,13 @@ export function FilesView({
             </>
           ) : (
             <button
+              type="button"
               onClick={onPickFolder}
               className="loom-btn-primary w-full text-xs"
               disabled={isScanning}
             >
               {isScanning ? (
-                <span className="animate-pulse-subtle">Scanning...</span>
+                <span className="animate-pulse-subtle">Scanning…</span>
               ) : mountedFolder ? (
                 "Change folder"
               ) : (
@@ -244,14 +246,16 @@ export function FilesView({
             type="search"
             value={fileSearchQuery ?? ""}
             onChange={(e) => onFileSearchChange(e.target.value)}
-            placeholder="Search files..."
+            placeholder="Search files…"
             className="loom-input w-full mt-2 text-2xs py-1.5 px-2"
             aria-label="Search files in folder"
           />
         )}
         {!isWeb && folderName && (
           <div className="mt-2 flex items-center gap-1.5">
-            <span className="text-loom-accent text-xs">&#x25CF;</span>
+            <span className="text-loom-accent text-xs" aria-hidden>
+              &#x25CF;
+            </span>
             <span className="text-xs text-loom-muted font-mono truncate" title={mountedFolder ?? ""}>
               {folderName}
             </span>
@@ -284,6 +288,7 @@ export function FilesView({
                 onClick={onClearRecentFiles}
                 disabled={Boolean(openingRecentPath) || isScanning}
                 className="text-2xs text-loom-muted hover:text-loom-accent disabled:opacity-50"
+                aria-label="Clear recent files"
               >
                 Clear recent
               </button>
@@ -397,6 +402,8 @@ function FileItem({
       type="button"
       onClick={onSelect}
       disabled={isInspecting}
+      aria-label={`Open ${file.name}`}
+      aria-busy={isInspecting || undefined}
       aria-current={isSelected ? "true" : undefined}
       className={`
         w-full flex items-center gap-2.5 px-3 py-2 text-left

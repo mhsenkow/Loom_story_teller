@@ -308,6 +308,7 @@ export function DiveTimeSeries({
 
   const onUp = (e: React.PointerEvent<SVGSVGElement>) => {
     clearTouchBrushArm();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag) return;
@@ -361,6 +362,8 @@ export function DiveTimeSeries({
                 off ? "border-loom-border text-loom-muted opacity-50" : focusKey === s.key ? "border-loom-accent/60 text-loom-text bg-loom-elevated" : "border-loom-border text-loom-text"
               }`}
               title={off ? "Show series" : "Hide series"}
+              aria-pressed={!off}
+              aria-label={s.label}
             >
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: color(i) }} />
               <span className="truncate">{s.label}</span>
@@ -371,8 +374,8 @@ export function DiveTimeSeries({
           );
         })}
         {compareLabel && (
-          <span className="flex items-center gap-1.5 text-2xs text-loom-muted ml-1">
-            <svg width="18" height="6" aria-hidden>
+          <span className="flex items-center gap-1.5 text-2xs text-loom-muted ml-1" title={compareLabel}>
+            <svg width="18" height="6" aria-hidden focusable="false">
               <line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeDasharray="3 3" />
             </svg>
             {compareLabel}
@@ -389,6 +392,7 @@ export function DiveTimeSeries({
             type="button"
             className="sm:hidden text-2xs px-2 py-1 rounded border border-loom-border text-loom-muted hover:text-loom-text"
             onClick={() => onZoomOut()}
+            aria-label="Zoom out"
           >
             Zoom out
           </button>
@@ -403,6 +407,12 @@ export function DiveTimeSeries({
           onPointerMove={onMove}
           onPointerDown={onDown}
           onPointerUp={onUp}
+          onPointerCancel={(e) => {
+            clearTouchBrushArm();
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+            dragRef.current = null;
+            setBrush(null);
+          }}
           onDoubleClick={() => onZoomOut?.()}
           onPointerLeave={(e) => {
             if (e.pointerType !== "touch" && !pinned && !dragRef.current) {
@@ -415,6 +425,7 @@ export function DiveTimeSeries({
           role="img"
           aria-label={`${metricLabels.join(", ")} over time`}
         >
+          {onZoomOut ? <title>Double-click to zoom out</title> : null}
           {order.map((mi, p) => {
             const sc = scales[p]!;
             const top = panelTop(p);

@@ -1,4 +1,5 @@
-/* Bundled OFL fonts. Generated from the pinned packages in public/fonts/manifest.json. */
+/* Bundled OFL @font-face rules for public/fonts/*.woff2.
+   Pins and regen workflow: public/fonts/README.md + manifest.json. */
 
 @font-face {
   font-family: 'Inter';

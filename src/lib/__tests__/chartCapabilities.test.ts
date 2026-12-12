@@ -3,7 +3,8 @@
  * (audit: dead Color / Legend / Data labels / tick rotation controls).
  */
 import { describe, it, expect } from "vitest";
-import { chartCapabilities, defaultYAggregate, encodingChannelLabels } from "../chartSupport";
+import { chartCapabilities, chartSupportsTrailId, defaultYAggregate, encodingChannelLabels } from "../chartSupport";
+import { chartSpecParity } from "../chartSpecParity";
 
 describe("chartCapabilities", () => {
   it("hides Color on kinds that paint one series or a ramp", () => {
@@ -48,5 +49,25 @@ describe("chartCapabilities", () => {
     expect(defaultYAggregate("dumbbell")).toBe("mean");
     expect(defaultYAggregate("heatmap")).toBe("mean");
     expect(defaultYAggregate("bar")).toBe("sum");
+    expect(defaultYAggregate("sparkGrid")).toBe("mean");
+  });
+
+  it("exposes trail entity support on map trail kinds", () => {
+    expect(chartSupportsTrailId("globeTrail")).toBe(true);
+    expect(chartSupportsTrailId("arcMap")).toBe(true);
+    expect(chartSupportsTrailId("geoPoints")).toBe(false);
+    expect(chartCapabilities("stripes").legend).toBe(false);
+    expect(chartCapabilities("stripes").topN).toBe(true);
+  });
+
+  it("canvas-only scene kinds do not claim WebGPU in spec parity copy", () => {
+    for (const kind of ["trailRibbon", "quakeTerrain", "loomWeave"] as const) {
+      const lim = chartSpecParity(kind).limitation ?? "";
+      expect(lim, kind).toMatch(/canvas only/i);
+      expect(lim, kind).not.toMatch(/webgpu/i);
+    }
+    const firefly = chartSpecParity("firefly").limitation ?? "";
+    expect(firefly).not.toMatch(/3d \/ particle scene/i);
+    expect(firefly).toMatch(/not a depth-mapped 3d view/i);
   });
 });

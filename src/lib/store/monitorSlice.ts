@@ -88,7 +88,7 @@ export const createMonitorSlice: StateCreator<LoomState, [], [], Omit<MonitorSta
     const m: Monitor = { ...rest, id, createdAt: now, nextRunAt: now, tz: rest.tz ?? deviceTimeZone() };
     if (m.cloud && get().monitors.filter((x) => x.cloud).length >= CLOUD_CAP) {
       m.cloud = undefined;
-      get().setToast(`Always on is full (${CLOUD_CAP} monitors). “${m.name}” checks while Loom is open.`);
+      get().setToast(`Always on is full (${CLOUD_CAP} monitors). "${m.name}" checks while Loom is open.`);
     }
     set((s) => ({ monitors: [...s.monitors, m] }));
     return id;

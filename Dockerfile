@@ -1,17 +1,18 @@
 # =================================================================
-# Loom — Docker Image (Web UI only, no Tauri shell)
+# Loom — Docker Image (static web UI only)
 # =================================================================
-# Builds the Next.js static export and serves it via a minimal
-# Node.js server. Use this for sharing/deploying chart stories
-# or for frontend development without Rust.
+# Multi-stage build: Next.js static export (`npm run build` → `out/`),
+# then `serve` on port 3000. No Tauri, no DuckDB, no Cloudflare Worker.
 #
-# This image does NOT include the Cloudflare Worker — /api/* routes
-# (catalog, fetch-csv, live sources, stories, feedback) need `wrangler dev`
-# or the deployed loom.ibm.io Worker. See README “Web UI without API”.
+# /api/* (catalog, fetch-csv, live sources, stories, feedback) is NOT
+# in this image — use `wrangler dev` or the deployed Worker (loom.ibm.io).
+# See docs/DOCKER.md and README “Web UI without API”.
 #
-# Usage:
-#   make shuttle        (docker compose up)
-#   make shuttle-build  (build only)
+# Prefer Makefile targets over raw docker/compose:
+#   make shuttle        # compose up --build (foreground)
+#   make shuttle-build  # image only
+#   make shuttle-down   # stop
+#   make shuttle-shell  # shell into loom-web
 # =================================================================
 
 FROM node:24-alpine AS builder

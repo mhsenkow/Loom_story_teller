@@ -39,7 +39,8 @@ fn vertex_main(
 
 @fragment
 fn fragment_main(in: VertexOut) -> @location(0) vec4<f32> {
-  let shade = 0.42 + 0.58 * max(0.0, dot(normalize(in.normal), uniforms.light.xyz));
+  let light_dir = normalize(uniforms.light.xyz);
+  let shade = 0.42 + 0.58 * max(0.0, dot(normalize(in.normal), light_dir));
   // Darken near face edges so neighbouring voxels stay separable.
   let a = abs(in.local);
   let n = abs(in.normal);

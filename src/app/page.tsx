@@ -1,10 +1,8 @@
 // =================================================================
 // Loom — Main Page
 // =================================================================
-// Composes the three-panel layout:
-//   [Sidebar] [MainCanvas] [DetailPanel]
-// The main canvas switches between Explorer, Chart, and Query views
-// based on the current viewMode in the Zustand store.
+// Three-panel shell: [Sidebar] [Main canvas] [Detail panel].
+// Main canvas switches viewMode (explorer, chart, query, dive, monitor) or the expanded dashboard board.
 // =================================================================
 
 "use client";
@@ -370,7 +368,6 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
               Updated {lastRefreshed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             </span>
           )}
-        </div>
           <button
             type="button"
             onClick={() => {
@@ -392,10 +389,10 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
             onClick={onCollapse}
             className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
             title="Hide board and return to editing slots"
-            aria-pressed={false}
           >
             Hide board
           </button>
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto p-4">
         {active.slots.length === 0 ? (
@@ -418,6 +415,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
               const waitingPreview = isChart && !snapshotUrl;
               const busy = retryingId === slot.viewId || (capturingThis && waitingPreview);
               return (
+                // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- dashboard slot reorder (drag-and-drop)
                 <div
                   key={slot.id}
                   draggable
@@ -499,6 +497,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                       className="mt-1 flex-1 min-h-0 w-full rounded overflow-hidden bg-loom-bg/50 flex items-center justify-center hover:ring-1 hover:ring-loom-accent/40 transition-shadow"
                     >
                       {snapshotUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- slot snapshots are data URLs from canvas
                         <img src={snapshotUrl} alt={getSlotLabel(slot.viewType, slot.viewId)} className="w-full h-full object-contain pointer-events-none" />
                       ) : busy ? (
                         <div className="flex flex-col items-center gap-2 px-3">
@@ -603,6 +602,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                 const url = cv?.snapshotImageDataUrl ?? null;
                 if (url) {
                   return (
+                    // eslint-disable-next-line @next/next/no-img-element -- chart snapshot is a data URL from canvas
                     <img
                       src={url}
                       alt={getSlotLabel(focusedSlot.viewType, focusedSlot.viewId)}
@@ -1082,7 +1082,7 @@ function HomeContent({
                 <label htmlFor="loom-feedback-title" className="sr-only">
                   Issue title
                 </label>
-                <input aria-label="Title (optional)"
+                <input
                   id="loom-feedback-title"
                   type="text"
                   placeholder="Title (optional)"
@@ -1093,7 +1093,7 @@ function HomeContent({
                 <label htmlFor="loom-feedback-body" className="sr-only">
                   Feedback description
                 </label>
-                <textarea aria-label="Describe your feedback or paste a screenshot after opening the issue…"
+                <textarea
                   id="loom-feedback-body"
                   placeholder="Describe your feedback or paste a screenshot after opening the issue…"
                   value={feedbackBody}
@@ -1102,9 +1102,10 @@ function HomeContent({
                   className="loom-input w-full text-xs px-2 py-1.5 resize-y min-h-[72px]"
                 />
                 <div className="flex items-center gap-2 flex-wrap">
-                  <input aria-label="loom feedback screenshot"
+                  <input
                     ref={feedbackFileRef}
                     id="loom-feedback-screenshot"
+                    aria-label="Attach screenshot"
                     type="file"
                     accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
                     className="sr-only"
@@ -1240,7 +1241,13 @@ function HomeContent({
           </div>
         )}
         {chartFocus && (
-          <button type="button" className="loom-focus-exit" onClick={exitChartFocus} aria-keyshortcuts="Escape">
+          <button
+            type="button"
+            className="loom-focus-exit"
+            onClick={exitChartFocus}
+            aria-label="Exit full screen chart"
+            aria-keyshortcuts="Escape"
+          >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
               <path d="M9 4H5a1 1 0 0 0-1 1v4M15 4h4a1 1 0 0 1 1 1v4M9 20H5a1 1 0 0 1-1-1v-4M15 20h4a1 1 0 0 0 1-1v-4" />
             </svg>

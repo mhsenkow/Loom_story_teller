@@ -72,10 +72,15 @@ export function Toast() {
       {toastMessage ? (
         <div
           className={`loom-toast pointer-events-auto px-3.5 py-2.5 text-xs text-loom-text bg-loom-surface/95 backdrop-blur-md border border-loom-border rounded-lg shadow-loom-lg flex items-center justify-between gap-3 ${leaving ? "animate-slide-out" : "animate-slide-up"}`}
+          role="group"
+          tabIndex={-1}
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onFocus={() => setPaused(true)}
           onBlur={() => setPaused(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") leave(() => setToast(null));
+          }}
         >
           <span className="min-w-0 break-words leading-snug">{toastMessage}</span>
           <div className="flex items-center gap-1 shrink-0">
@@ -83,7 +88,7 @@ export function Toast() {
               <button
                 type="button"
                 onClick={onUndo}
-                className="px-2 py-1 rounded-md text-loom-accent hover:bg-loom-elevated font-medium min-h-11"
+                className="px-2 py-1 rounded-md text-loom-accent hover:bg-loom-elevated font-medium min-h-11 transition-colors"
               >
                 Undo
               </button>
@@ -91,7 +96,7 @@ export function Toast() {
             <button
               type="button"
               onClick={() => leave(() => setToast(null))}
-              className="flex-shrink-0 grid place-items-center min-h-11 min-w-11 rounded-md text-loom-muted hover:text-loom-text hover:bg-loom-elevated transition-colors"
+              className="shrink-0 grid place-items-center min-h-11 min-w-11 rounded-md text-loom-muted hover:text-loom-text hover:bg-loom-elevated transition-colors"
               aria-label="Dismiss notification"
             >
               ×

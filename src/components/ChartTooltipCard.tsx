@@ -134,7 +134,7 @@ export function ChartTooltipCard({
   return (
     <div
       ref={root}
-      className={`loom-chart-tooltip fixed z-[100] text-loom-text shadow-lg border ${interactive ? "pointer-events-auto" : "pointer-events-none"} ${
+      className={`loom-chart-tooltip fixed z-[100] text-loom-text border ${interactive ? "pointer-events-auto" : "pointer-events-none"} ${
         presentation === "glass"
           ? "px-3.5 py-2.5 rounded-xl border-loom-border/80 bg-loom-surface/95 backdrop-blur-xl"
           : presentation === "compact"
@@ -151,8 +151,9 @@ export function ChartTooltipCard({
           <button
             type="button"
             onClick={onPin}
-            className="shrink-0 min-h-8 px-2 -mt-1 text-2xs font-medium rounded border border-loom-accent/50 text-loom-accent hover:bg-loom-accent/10 focus-visible:outline focus-visible:outline-loom-accent"
+            className="shrink-0 min-h-8 px-2 -mt-1 text-2xs font-medium rounded border border-loom-accent/50 text-loom-accent hover:bg-loom-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
             aria-pressed={markPinned}
+            aria-label={markPinned ? "Unpin this readout" : "Keep this readout on the chart (and in exports / links)"}
             title={markPinned ? "Unpin this readout" : "Keep this readout on the chart (and in exports / links)"}
           >
             {markPinned ? "Unpin" : "Pin"}
@@ -163,7 +164,7 @@ export function ChartTooltipCard({
             type="button"
             onClick={onDismiss}
             onKeyDown={pinned ? (event) => { if (event.key === "Escape") { event.stopPropagation(); onDismiss(); } } : undefined}
-            className="shrink-0 min-w-8 min-h-8 -mr-1 -mt-1 text-loom-label hover:text-loom-text rounded focus-visible:outline focus-visible:outline-loom-accent"
+            className="shrink-0 min-w-8 min-h-8 -mr-1 -mt-1 text-loom-label hover:text-loom-text rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
             aria-label={pinned ? "Dismiss pinned tooltip" : "Dismiss tooltip"}
             title={pinned ? "Dismiss pinned tooltip (Esc)" : "Dismiss tooltip"}
           >×</button>

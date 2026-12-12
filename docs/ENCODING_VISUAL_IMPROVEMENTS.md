@@ -1,5 +1,7 @@
 # Encoding & Visual Panel Improvements
 
+> **Status:** Still authoritative for Encoding / Visual panel shipped-vs-next tracking. Not a dated archive. For systemic product checklist prefer [PASS_IV.md](./PASS_IV.md) (IV-3); park new cross-cutting work there or in [NEXT_STEPS.md](./NEXT_STEPS.md).
+
 Working backlog for Composer / agents. Full original plan lives in `.cursor/plans/`. This file tracks **shipped** vs **next**.
 
 ## Shipped (this pass)

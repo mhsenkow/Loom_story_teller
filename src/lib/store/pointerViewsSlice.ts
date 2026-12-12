@@ -152,7 +152,7 @@ export function createPointerViewsSlice(set: Setter) {
                 : "3x2";
           const newDashboard: DashboardItem = {
             id: dbId,
-            name: storyTitle.trim() || "Story",
+            name: storyTitle.trim() || "Untitled story",
             slots,
             layoutTemplate,
             refreshInterval: "manual",

@@ -1,15 +1,14 @@
 # =================================================================
-# Loom — Docker Compose
+# Loom — Docker Compose (static web UI)
 # =================================================================
-# Runs the static web UI in a container. Useful for:
-#   - Sharing chart stories without the Tauri desktop shell
-#   - CI/CD preview deployments
-#   - Testing the web export in isolation
+# Builds/runs the Dockerfile as service `loom-web` on host:container
+# port 3000. Same limits as the image: no Worker `/api/*`, no Tauri.
 #
-# Commands:
+# Prefer Makefile (see docs/DOCKER.md):
 #   make shuttle       → docker compose up --build
+#   make shuttle-build → docker compose build
 #   make shuttle-down  → docker compose down
-#   make shuttle-shell → shell into the container
+#   make shuttle-shell → docker compose exec loom-web /bin/sh
 # =================================================================
 
 services:

@@ -1,6 +1,16 @@
-# Chart quality pass — November 11–12, 2026
+# Chart quality audit — pass log
 
-Coordination note for the concurrent Fable/Claude work: this pass focuses on canvas correctness, legibility, responsive chart/editor space, and regression coverage. The workspace already contained typography, chart reading, mobile packaging, and other changes; those are preserved. No deployment or commit was made by this pass.
+| | |
+|---|---|
+| **Status** | Historical checkpoint log (not a live quality scoreboard) |
+| **Content last written** | 2026-11-16 (sections dated Nov 11–16 below) |
+| **Housekeeping** | 2026-12-12 — status header + path fixes only; **no re-audit** |
+
+Findings in this file (test counts, First Load JS, GPU timings, lint warning totals, journey tallies) describe the working tree on those dated sections and **may be stale** relative to `main` today. Re-run `make check`, `npm run test:charts`, and (on hardware) `npm run test:gpu` / `npm run test:gpu:app` before treating numbers as current. Product behavior authority remains [AGENTS.md](../AGENTS.md) / [DOCS.md](../DOCS.md).
+
+---
+
+Coordination note for the concurrent Fable/Claude work (Nov 11–12): this pass focused on canvas correctness, legibility, responsive chart/editor space, and regression coverage. The workspace already contained typography, chart reading, mobile packaging, and other changes; those are preserved. No deployment or commit was made by this pass.
 
 ## Behavior to preserve during integration
 
@@ -14,11 +24,11 @@ Coordination note for the concurrent Fable/Claude work: this pass focuses on can
 
 | Test | Coverage |
 | --- | --- |
-| `src/lib/__tests__/chartRenderAudit.test.ts` | Every registered chart type: 560 cases, 1,610 renderer invocations, three stage sizes, missing/zero/signed/singleton/empty data, dark colors, large text, thumbnails, dense categories, reversed layout; finite geometry and balanced canvas state |
-| `src/lib/__tests__/fixtures/chartAudit.ts` | Valid deterministic data/encodings for the full 70-type catalog; also bundled into real Chromium for visual review |
-| `src/lib/__tests__/chartQuality.test.ts` | Count/missing/negative aggregation, multi-measure validation, projected tick collisions and size-key bounds |
-| `src/components/__tests__/ChartPanelTab.test.tsx` | Encoding, Visual, Analyze and Overlays for every chart kind; field drops and undo |
-| `e2e/chart-quality.spec.ts` | 1440×1000, 1100×800, 834×1112, 390×844, 320×568 and 667×375; main chart size, reachable Share, usable editor height, all sections, keyboard navigation, aggregate editing/undo, and compact Ideas browsing |
+| [`src/lib/__tests__/chartRenderAudit.test.ts`](../src/lib/__tests__/chartRenderAudit.test.ts) | Every registered chart type: 560 cases, 1,610 renderer invocations, three stage sizes, missing/zero/signed/singleton/empty data, dark colors, large text, thumbnails, dense categories, reversed layout; finite geometry and balanced canvas state |
+| [`src/lib/__tests__/fixtures/chartAudit.ts`](../src/lib/__tests__/fixtures/chartAudit.ts) | Valid deterministic data/encodings for the full 70-type catalog; also bundled into real Chromium for visual review |
+| [`src/lib/__tests__/chartQuality.test.ts`](../src/lib/__tests__/chartQuality.test.ts) | Count/missing/negative aggregation, multi-measure validation, projected tick collisions and size-key bounds |
+| [`src/components/__tests__/ChartPanelTab.test.tsx`](../src/components/__tests__/ChartPanelTab.test.tsx) | Encoding, Visual, Analyze and Overlays for every chart kind; field drops and undo |
+| [`e2e/chart-quality.spec.ts`](../e2e/chart-quality.spec.ts) | 1440×1000, 1100×800, 834×1112, 390×844, 320×568 and 667×375; main chart size, reachable Share, usable editor height, all sections, keyboard navigation, aggregate editing/undo, and compact Ideas browsing |
 
 ## Verification checkpoint
 
@@ -28,13 +38,13 @@ The final Ideas card sizing also passed all six viewport checks after rebuilding
 
 ## 3D follow-up and handoff — November 12
 
-- **Camera UI:** `SceneCameraControls` gives orbit scatter, cube, globe and globe trails four views, bounded zoom, and reset. The compact bar is outside the canvas, so it does not cover marks or appear in PNGs. Shift + arrows rotates; + / − zoom; 0 resets. Plain arrows retain mark navigation. Wheel zoom uses a non-passive local listener, ignores horizontal-only scrolling, and leaves pivot-panel scrolling alone. Drag, pinch cancellation, primary-button filtering and pointer-capture cleanup are hardened.
+- **Camera UI:** [`SceneCameraControls`](../src/components/SceneCameraControls.tsx) gives orbit scatter, cube, globe and globe trails four views, bounded zoom, and reset. The compact bar is outside the canvas, so it does not cover marks or appear in PNGs. Shift + arrows rotates; + / − zoom; 0 resets. Plain arrows retain mark navigation. Wheel zoom uses a non-passive local listener, ignores horizontal-only scrolling, and leaves pivot-panel scrolling alone. Drag, pinch cancellation, primary-button filtering and pointer-capture cleanup are hardened.
 - **Correct coordinates:** Missing encoded Z rows are omitted. Constant X/Y/Z domains expand around the actual value, including zero, negative and large constants. Constant size stays equal when reversed. This fixes constant-depth clouds disappearing outside the frame.
-- **Projection and GPU parity:** `orbitSceneLayout` supplies the CPU projection, sorted point order, GPU camera frame and hit positions. Accelerated orbit scatter uploads normalized coordinates before float32 conversion, paints far to near, receives axes and hover targets, and clears stale points for empty data. Tick values project their true world coordinates rather than interpolating screen endpoints. Axis labels share collision boxes.
+- **Projection and GPU parity:** [`orbitSceneLayout`](../src/lib/gpuScenes.ts) supplies the CPU projection, sorted point order, GPU camera frame and hit positions. Accelerated orbit scatter uploads normalized coordinates before float32 conversion, paints far to near, receives axes and hover targets, and clears stale points for empty data. Tick values project their true world coordinates rather than interpolating screen endpoints. Axis labels share collision boxes.
 - **Voxel selection:** Ray/box intersections pick visible corners and the nearest face, respect slices and pivot transitions, and reject empty gaps. Cube taps pick from their release position instead of trusting an old hover. Short phone cubes reserve less excess label space, keeping more room for the geometry.
 - **Map layout:** Automatic category legends use the outside edges of the map canvas, keeping small globes visible beside their keys.
 
-Coverage added: `orbitQuality.test.ts` (16 data, projection, picking and keyboard cases), a GPU lifecycle case for camera uniforms and empty-frame clearing, and `e2e/three-d.spec.ts` (eight desktop/small-phone journeys, including view selection, keyboard, wheel, drag and reset). The final focused renderer run passes **629 tests**. The full `make check` checkpoint passes **3,187 Node, 163 DOM and 105 Rust tests**, with the existing live-network Rust test ignored; the additional GPU lifecycle case was verified in the focused run. The isolated production build remains **501 kB First Load JS**.
+Coverage added: [`src/lib/__tests__/orbitQuality.test.ts`](../src/lib/__tests__/orbitQuality.test.ts) (16 data, projection, picking and keyboard cases), a GPU lifecycle case for camera uniforms and empty-frame clearing, and [`e2e/three-d.spec.ts`](../e2e/three-d.spec.ts) (eight desktop/small-phone journeys, including view selection, keyboard, wheel, drag and reset). The final focused renderer run passes **629 tests**. The full `make check` checkpoint passes **3,187 Node, 163 DOM and 105 Rust tests**, with the existing live-network Rust test ignored; the additional GPU lifecycle case was verified in the focused run. The isolated production build remains **501 kB First Load JS**.
 
 The final isolated production app passes **all 19 browser tests**, including sharing, arrangement/undo, six responsive editor sizes, typography and the eight 3D journeys. `git diff --check` passes; targeted lint has no errors (existing warnings remain).
 
@@ -58,8 +68,8 @@ Changes in this pass: fixed default-circle size controls in line/radar/lollipop/
 
 For each new parameter or renderer:
 
-1. Add a valid deterministic recipe to `fixtures/chartAudit.ts` / `chartStageAudit.ts` and keep the catalog switch exhaustive.
-2. Add a discriminating `chartParameterEffects` probe using the real stage. Choose data that exercises the behavior (enough categories for Top N, dates for prior-period comparisons, varying measures for size). Repeated baseline paints must match. Assert exact numbers separately for transformations; paint differences alone can be just text changes.
+1. Add a valid deterministic recipe to [`src/lib/__tests__/fixtures/chartAudit.ts`](../src/lib/__tests__/fixtures/chartAudit.ts) / [`src/lib/__tests__/fixtures/chartStageAudit.ts`](../src/lib/__tests__/fixtures/chartStageAudit.ts) and keep the catalog switch exhaustive.
+2. Add a discriminating [`chartParameterEffects`](../src/lib/__tests__/chartParameterEffects.test.ts) probe using the real stage. Choose data that exercises the behavior (enough categories for Top N, dates for prior-period comparisons, varying measures for size). Repeated baseline paints must match. Assert exact numbers separately for transformations; paint differences alone can be just text changes.
 3. Check the actual inspector action and undo, plus save/share round trips where the stored shape changes. Declare unsupported controls in capabilities instead of leaving active no-ops.
 4. Review browser renders at large and small sizes with light/dark colors, large text and dense labels; check hover/pin/keyboard, PNG and the documented SVG approximation. Use `npm run build` followed by `LOOM_E2E=1 npm run test:e2e` for the existing viewport journeys.
 5. Run `make check`; use `make ci` before release. Verify WebGPU on physical hardware and touch gestures on iOS/Android before certifying those paths.
@@ -92,7 +102,7 @@ Final Mac validation gate: `make check`, production build, bundle budget and `gi
 
 ## Authoritative chart definitions — November 16, 2026
 
-All 70 kinds now have an exhaustive typed entry in `src/lib/chartDefinitions/catalog.ts`. Field policies, labels, capabilities, structural requirements, encoding adaptation, renderer routing, interaction policies and SVG limitations come from that contract. The inspector generates its visual sections from the definition; shared numeric descriptors drive the migrated sliders. Existing algorithms and specialized controls remain adapters, preserving chart behavior rather than pretending every chart has interchangeable geometry.
+All 70 kinds now have an exhaustive typed entry in [`src/lib/chartDefinitions/catalog.ts`](../src/lib/chartDefinitions/catalog.ts). Field policies, labels, capabilities, structural requirements, encoding adaptation, renderer routing, interaction policies and SVG limitations come from that contract. The inspector generates its visual sections from the definition; shared numeric descriptors drive the migrated sliders. Existing algorithms and specialized controls remain adapters, preserving chart behavior rather than pretending every chart has interchangeable geometry.
 
 The migration adds **1,374 contract tests**: pre-migration metadata and effective Canvas paint hashes/hit counts for every kind, a field-type matrix, section/adapter consistency, numeric range effects, immutable/unknown-kind checks, and a Worker-safe dependency check. Full-catalog DOM tests verify the generated section list; bar, scatter and line verify slider ranges, changes, undo and redo. New kinds must supply a definition, adapter and fixture/baseline; new capabilities require an explicit contract key.
 
@@ -102,7 +112,7 @@ The final headed Mac hardware project also passed all **four accelerated-chart j
 
 ## Chart-aware anomaly detection and extrapolation — November 16, 2026
 
-All 70 chart definitions now declare statistical units, mark-overlay support and the ordered-source forecast route. `chartAnalysis.test.ts` adds 87 cases: each catalog policy plus grouped bar arithmetic, 3D Z outliers, cube membership, independent series/facets, missing/flat samples, stale scope, source-index mapping and forecast guards. Eight production Canvas adapters must change actual paint with flags. Default-render goldens remain unchanged. `ChartAnalysisCard.test.tsx` adds 73 UI cases, including every chart kind, filtered-row provenance, hide/remove, forecast dates/methods/horizon/aggregation and seasonal-history rejection. `ChartAnalysisExport.test.tsx` verifies PNGs retain the painted statistical layer for scatter, orbit scatter and firefly instead of stale GPU pixels or a fresh scene without outlines.
+All 70 chart definitions now declare statistical units, mark-overlay support and the ordered-source forecast route. [`src/lib/__tests__/chartAnalysis.test.ts`](../src/lib/__tests__/chartAnalysis.test.ts) adds 87 cases: each catalog policy plus grouped bar arithmetic, 3D Z outliers, cube membership, independent series/facets, missing/flat samples, stale scope, source-index mapping and forecast guards. Eight production Canvas adapters must change actual paint with flags. Default-render goldens remain unchanged. [`src/components/__tests__/ChartAnalysisCard.test.tsx`](../src/components/__tests__/ChartAnalysisCard.test.tsx) adds 73 UI cases, including every chart kind, filtered-row provenance, hide/remove, forecast dates/methods/horizon/aggregation and seasonal-history rejection. [`src/components/__tests__/ChartAnalysisExport.test.tsx`](../src/components/__tests__/ChartAnalysisExport.test.tsx) verifies PNGs retain the painted statistical layer for scatter, orbit scatter and firefly instead of stale GPU pixels or a fresh scene without outlines.
 
 The full gate passed with 5,151 Node tests, 240 DOM tests and 105 Rust tests (one existing ignore), plus the three new focused export tests. TypeScript, Worker, Rust/clippy, MCP and production build passed; lint remains at 106 existing warnings with no errors. Five headed Mac Chrome application journeys cover bar, line, scatter, orbit scatter and cube, including detection visibility/removal and GPU fallback/recovery. A normal bar demo with no flags is accepted as a valid result; arithmetic/paint fixtures independently verify unusual-bar detection.
 
@@ -112,8 +122,8 @@ Scope limits are deliberate and visible: MAD/IQR/Z-score compare scalar measures
 
 Phone analysis now uses the taller reading sheet, while Fields/Visual retain the live preview. Evidence tables have a bounded, keyboard-focusable scroll region, real column/row headers and readable tabular numbers. Inputs preserve partial edits until blur/Enter, including blank drafts, multi-digit entry and bounds. Touch controls target 44px; WebKit selects use explicit appearance/height to avoid native sizing overriding the minimum. Phone input text uses 16px. The software-keyboard viewport moves/caps the editor, and nested portal explanations own Tab/Escape without closing the underlying sheet.
 
-`EmptyState` supplies five theme-aware inline SVG variants for dataset, filter, quiet detection, forecast and query states. Illustrations and results use short existing motion tokens, with no decorative loops; OS and app reduced-motion preferences disable them. Recovery buttons reset view filters or open the library. Explorer, Query, chart setup and Analyze share these states.
+[`EmptyState`](../src/components/EmptyState.tsx) supplies five theme-aware inline SVG variants for dataset, filter, quiet detection, forecast and query states. Illustrations and results use short existing motion tokens, with no decorative loops; OS and app reduced-motion preferences disable them. Recovery buttons reset view filters or open the library. Explorer, Query, chart setup and Analyze share these states.
 
-Regression coverage: `MobileAnalysisRefinement.test.tsx` verifies partial-input commits, empty-filter recovery and nested modal ownership. `playwright.mobile.config.ts` runs the existing six-viewport chart-editor journey plus four analysis viewports (320×568, 390×844, 667×375, 834×1112), reduced motion and a simulated software-keyboard viewport in both Chromium and WebKit. This is browser emulation on macOS; it does not claim physical iOS/Android, native-picker or native-keyboard validation.
+Regression coverage: [`src/components/__tests__/MobileAnalysisRefinement.test.tsx`](../src/components/__tests__/MobileAnalysisRefinement.test.tsx) verifies partial-input commits, empty-filter recovery and nested modal ownership. [`playwright.mobile.config.ts`](../playwright.mobile.config.ts) runs the existing six-viewport chart-editor journey plus four analysis viewports (320×568, 390×844, 667×375, 834×1112), reduced motion and a simulated software-keyboard viewport in both Chromium and WebKit. This is browser emulation on macOS; it does not claim physical iOS/Android, native-picker or native-keyboard validation.
 
 Final mobile checkpoint: production build `2026-11-16T18:13:52.343Z`; **24/24 Chromium + WebKit journeys passed**, including all four analysis sizes, nested explanation focus restoration, native-select touch sizing, reduced motion and simulated keyboard occlusion. `make check` passed with 5,151 Node tests, 246 DOM tests and 105 Rust tests (one existing ignore); lint remains at 106 existing warnings and no errors. Production build, MCP type check, bundle budget and whitespace checks passed. Browser screenshots are under `test-results/mobile-refinement/` (generated, not source assets).

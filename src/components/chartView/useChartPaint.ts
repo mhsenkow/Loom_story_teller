@@ -82,7 +82,7 @@ export function useChartPaint(args: UseChartPaintArgs): void {
   const cubeHoverRef = useRef(cubeHover);
   cubeHoverRef.current = cubeHover;
 
-  // Lightweight voxel-hover repaint for DataCube so hovering doesn't re-run the
+  // Lightweight cell-hover repaint for DataCube so hovering doesn't re-run the
   // full stage paint (and never touches non-DataCube charts).
   useEffect(() => {
     if (activeChart?.kind !== "dataCube") return;

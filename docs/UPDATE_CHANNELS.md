@@ -1,5 +1,7 @@
 # Update channels by platform (LOOM-651)
 
+How each platform delivers updates and what local data survives them.
+
 | Platform | Delivery | User recovery | Local data |
 |----------|----------|---------------|------------|
 | macOS `.app` | Manual download / future Tauri updater (not enabled) | Re-open same `.loom-data` folder | DuckDB + files on disk |

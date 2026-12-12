@@ -94,8 +94,8 @@ fn ensure_file_in_mounted(mounted: &MountedFolder, file_path: &str) -> Result<St
     Ok(normalized)
 }
 
-/// Execute a SQL query scoped to a specific data file.
-/// The file is exposed as the table "loom_active" in the query.
+/// Run a read-only SELECT or WITH against a mounted file.
+/// The file is exposed as `loom_active`; SQL is validated by `sql_policy` in `db`.
 #[tauri::command]
 pub async fn query_file(
     db: State<'_, Arc<LoomDb>>,
@@ -1129,7 +1129,7 @@ pub async fn stream_status(
     Ok(stream.status(&db).await)
 }
 
-/// Query the stream buffer table (wiki_stream) with arbitrary SQL.
+/// Run a read-only SELECT or WITH against `wiki_stream` (`sql_policy` in `stream`).
 #[tauri::command]
 pub async fn stream_query(
     db: State<'_, Arc<LoomDb>>,
@@ -1202,6 +1202,7 @@ pub async fn source_status(
     Ok(inst.status(table, &db).await)
 }
 
+/// Run a read-only SELECT or WITH against a poll-source table (`sql_policy` in `sources`).
 #[tauri::command]
 pub async fn source_query(
     kind: String,

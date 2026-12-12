@@ -37,7 +37,7 @@ function spark(checks: CheckRecord[]): string {
 
 const STATUS: Record<string, [string, string]> = {
   ok: ["OK", "#3fbf7f"], firing: ["Alert", "#f2555a"], breach: ["Confirming", "#f5a524"], expected: ["Expected", "#9a9aa8"],
-  "no-data": ["No data", "#9a9aa8"], error: ["Can't read", "#f5a524"],
+  "no-data": ["No data", "#9a9aa8"], error: ["Can’t read", "#f5a524"],
 };
 
 export function publicPageHtml(b: CloudBundle, id: string, origin: string): string {

@@ -21,6 +21,7 @@ import type { ChartRecommendation } from "@/lib/recommendations";
 const SWIPE_THRESHOLD = 88;
 const VELOCITY_THRESHOLD = 0.5;
 const EXIT_MS = 200;
+const CARD_SHADOW = "0 16px 48px -16px color-mix(in srgb, var(--loom-text) 38%, transparent)";
 
 export function VizSwipeDeck() {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -171,7 +172,7 @@ export function VizSwipeDeck() {
   useEffect(() => {
     if (!open || status !== "ready" || !current) return;
     keepRef.current?.focus();
-  }, [open, status, current?.id]);
+  }, [open, status, current]);
 
   useEffect(() => {
     if (!open || !current) return;
@@ -212,7 +213,7 @@ export function VizSwipeDeck() {
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Deep scan chart suggestions"
+      aria-label="Deep scan chart ideas"
     >
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {liveMsg}
@@ -231,6 +232,7 @@ export function VizSwipeDeck() {
               type="button"
               onClick={() => unswipeViz()}
               className="loom-btn-ghost min-h-11 px-3 text-xs shrink-0 text-loom-accent"
+              aria-label="Undo last swipe"
             >
               Undo swipe
             </button>
@@ -245,10 +247,18 @@ export function VizSwipeDeck() {
           </button>
         </div>
         {status === "ready" && deck.length > 0 && (
-          <div className="h-0.5 w-full bg-loom-elevated" aria-hidden>
+          <div
+            className="h-0.5 w-full bg-loom-elevated"
+            role="progressbar"
+            aria-label="Deck progress"
+            aria-valuemin={0}
+            aria-valuemax={deck.length}
+            aria-valuenow={Math.min(index + 1, deck.length)}
+          >
             <div
               className="h-full bg-loom-accent transition-[width] duration-200 ease-out"
               style={{ width: `${Math.round(progress * 100)}%` }}
+              aria-hidden="true"
             />
           </div>
         )}
@@ -259,7 +269,7 @@ export function VizSwipeDeck() {
           <div className="flex flex-col items-center gap-4 text-center animate-fade-in">
             <div
               className={`w-11 h-11 rounded-full border-2 border-loom-accent/30 border-t-loom-accent ${reducedMotion ? "" : "animate-spin"}`}
-              aria-hidden
+              aria-hidden="true"
             />
             <div className="space-y-1.5">
               <p className="text-sm font-medium text-loom-text">{message ?? "Scanning…"}</p>
@@ -273,7 +283,7 @@ export function VizSwipeDeck() {
         {status === "done" && (
           <div className="flex flex-col items-center gap-5 text-center max-w-sm animate-fade-in px-2">
             <div className="w-12 h-12 rounded-full bg-loom-accent/15 border border-loom-accent/35 flex items-center justify-center">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-loom-accent" aria-hidden>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-loom-accent" aria-hidden="true">
                 <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </div>
@@ -299,7 +309,7 @@ export function VizSwipeDeck() {
             {next && (
               <div
                 className="absolute w-[min(100%,22rem)] sm:w-[min(100%,26rem)] opacity-35 scale-[0.94] translate-y-4 pointer-events-none"
-                aria-hidden
+                aria-hidden="true"
               >
                 <div className="rounded-xl border border-loom-border bg-loom-elevated overflow-hidden">
                   <PeekChartStill rec={next} />
@@ -323,10 +333,10 @@ export function VizSwipeDeck() {
                 style={{
                   boxShadow:
                     likeOpacity > 0.05
-                      ? `0 16px 48px -16px rgba(0,0,0,0.5), 0 0 0 1.5px color-mix(in srgb, var(--loom-success) ${Math.round(likeOpacity * 60)}%, transparent)`
+                      ? `${CARD_SHADOW}, 0 0 0 1.5px color-mix(in srgb, var(--loom-success) ${Math.round(likeOpacity * 60)}%, transparent)`
                       : skipOpacity > 0.05
-                        ? `0 16px 48px -16px rgba(0,0,0,0.5), 0 0 0 1.5px color-mix(in srgb, var(--loom-error) ${Math.round(skipOpacity * 60)}%, transparent)`
-                        : "0 16px 48px -16px rgba(0,0,0,0.45)",
+                        ? `${CARD_SHADOW}, 0 0 0 1.5px color-mix(in srgb, var(--loom-error) ${Math.round(skipOpacity * 60)}%, transparent)`
+                        : CARD_SHADOW,
                 }}
               >
                 <ChartCard rec={current} data={data} isActive onClick={() => {}} hero />
@@ -341,7 +351,7 @@ export function VizSwipeDeck() {
                     borderColor: "var(--loom-error)",
                     color: "var(--loom-error)",
                   }}
-                  aria-hidden
+                  aria-hidden="true"
                 >
                   SKIP
                 </div>
@@ -352,7 +362,7 @@ export function VizSwipeDeck() {
                     borderColor: "var(--loom-success)",
                     color: "var(--loom-success)",
                   }}
-                  aria-hidden
+                  aria-hidden="true"
                 >
                   KEEP
                 </div>
@@ -382,6 +392,7 @@ export function VizSwipeDeck() {
             disabled={!!exitDir}
             className="min-h-12 min-w-[7rem] sm:min-w-[7.5rem] rounded-full border border-loom-border bg-loom-elevated text-sm font-medium text-loom-text transition-colors hover:border-[color:var(--loom-error)]/55 hover:text-[color:var(--loom-error)] disabled:opacity-50"
             aria-label="Skip this chart"
+            aria-keyshortcuts="j ArrowLeft"
           >
             Skip
           </button>
@@ -392,6 +403,7 @@ export function VizSwipeDeck() {
             disabled={!!exitDir}
             className="min-h-12 min-w-[7rem] sm:min-w-[7.5rem] rounded-full bg-loom-accent text-[color:var(--btn-primary-fg)] text-sm font-medium shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
             aria-label="Keep this chart"
+            aria-keyshortcuts="k ArrowRight"
           >
             Keep
           </button>

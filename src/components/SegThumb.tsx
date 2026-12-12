@@ -33,7 +33,12 @@ function place(seg: HTMLElement) {
   thumb.style.width = `${active.offsetWidth}px`;
   thumb.style.height = `${active.offsetHeight}px`;
   thumb.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
-  if (fresh) requestAnimationFrame(() => { thumb!.style.transition = ""; });
+  if (fresh) {
+    const el = thumb;
+    requestAnimationFrame(() => {
+      el.style.transition = "";
+    });
+  }
 }
 
 /** Mount once. Keeps every segmented control's selection pill in place. */

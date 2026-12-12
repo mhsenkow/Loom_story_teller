@@ -32,6 +32,7 @@ function PromptDialogForm({
   const confirmOnly = dialog.defaultValue === undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const messageId = useId();
   const hasSecondary = Boolean(dialog.secondaryConfirmLabel && dialog.onSecondaryConfirm);
 
   const closeAfter = async (fn: () => void | Promise<unknown>) => {
@@ -63,6 +64,7 @@ function PromptDialogForm({
       open
       onClose={handleCancel}
       labelledBy={titleId}
+      describedBy={dialog.message ? messageId : undefined}
       initialFocusRef={dialog.defaultValue !== undefined ? inputRef : undefined}
       zIndex={100}
       panelClassName="max-w-sm p-4 sm:p-5 space-y-4"
@@ -71,7 +73,9 @@ function PromptDialogForm({
         {dialog.title}
       </h3>
       {dialog.message ? (
-        <p className="text-xs text-loom-muted leading-relaxed">{dialog.message}</p>
+        <p id={messageId} className="text-xs text-loom-muted leading-relaxed">
+          {dialog.message}
+        </p>
       ) : null}
       {dialog.defaultValue !== undefined ? (
         <>
@@ -82,6 +86,7 @@ function PromptDialogForm({
             ref={inputRef}
             id={`${titleId}-input`}
             type="text"
+            autoComplete="off"
             className="loom-input w-full px-3 py-2 text-xs"
             value={value}
             disabled={busy}
@@ -95,7 +100,10 @@ function PromptDialogForm({
           />
         </>
       ) : null}
-      <div className={`flex gap-2 ${hasSecondary ? "flex-col-reverse sm:flex-row sm:justify-end sm:flex-wrap" : "justify-end"}`}>
+      <div
+        className={`flex gap-2 ${hasSecondary ? "flex-col-reverse sm:flex-row sm:justify-end sm:flex-wrap" : "justify-end"}`}
+        aria-busy={busy || undefined}
+      >
         <button type="button" onClick={handleCancel} disabled={busy} className="loom-btn-ghost px-3 py-1.5 text-xs order-last sm:order-none">
           Cancel
         </button>

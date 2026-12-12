@@ -22,9 +22,9 @@ export function ChartInspectorSection({
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={id}
+        aria-controls={open ? id : undefined}
         onClick={onToggle}
-        className="flex w-full items-center justify-between min-h-9 text-2xs font-semibold text-loom-muted uppercase tracking-wide hover:text-loom-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-loom-accent rounded"
+        className="flex w-full items-center justify-between min-h-9 rounded text-2xs font-semibold uppercase tracking-wide text-loom-muted transition-colors hover:text-loom-text focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
       >
         <span>{title}</span>
         <span aria-hidden>{open ? "−" : "+"}</span>

@@ -2,7 +2,6 @@
 // Primary catalog: Loom data-viz palettes. "theme" follows look-system tokens.
 
 import { parseCustomColors } from "./chartCustomColors";
-
 import { resolveRuntimeTheme } from "./resolveEffectiveTheme";
 import { type LookTheme } from "./lookSystem";
 import { ensureContrast } from "./wcagColor";
@@ -40,7 +39,7 @@ export const VIZ_REFERENCE = ["#444C4F", "#6E7175", "#9A9D91", "#B4A7B8", "#CBC0
 export const AXIS_LINE_COLOR_SWATCHES = [
   { value: "theme", label: "Theme border", color: "theme" },
   { value: "#2a2a30", label: "Graphite", color: "#2a2a30" },
-  { value: "#6b6b78", label: "Muted", color: "#6b6b78" },
+  { value: "#6b6b78", label: "Muted gray", color: "#6b6b78" },
   { value: "#000000", label: "Black", color: "#000000" },
   { value: "#ffffff", label: "White", color: "#ffffff" },
   { value: "#c8c8c4", label: "Light gray", color: "#c8c8c4" },
@@ -123,7 +122,7 @@ export const COLOR_PALETTES: ColorPalette[] = [
     name: "Auto",
     kind: "categorical",
     colors: VIZ_CATEGORICAL,
-    blurb: "Picks scale from chart kind / color field",
+    blurb: "Picks a palette from chart kind and color field",
     source: "system",
   },
   {
@@ -257,6 +256,7 @@ export const COLOR_PALETTES: ColorPalette[] = [
     name: "Loom classic",
     kind: "categorical",
     colors: LOOM_DEFAULT,
+    blurb: "Brighter accents tuned for dark chart chrome (LOOM-071)",
     source: "research",
   },
   {
@@ -264,6 +264,7 @@ export const COLOR_PALETTES: ColorPalette[] = [
     name: "Viridis",
     kind: "sequential",
     colors: ["#440154", "#482878", "#3e4a89", "#31688e", "#26838f", "#1f9e89", "#35b779", "#6dcd59", "#b4de2c", "#fde725"],
+    blurb: "Perceptually uniform sequential ramp",
     source: "research",
   },
   {
@@ -271,6 +272,7 @@ export const COLOR_PALETTES: ColorPalette[] = [
     name: "Plasma",
     kind: "sequential",
     colors: ["#0d0887", "#47039f", "#7301a8", "#9c179e", "#bd3786", "#d8576b", "#ed7953", "#fb9f3a", "#fdca26", "#f0f921"],
+    blurb: "High-contrast warm sequential ramp",
     source: "research",
   },
   {
@@ -286,6 +288,7 @@ export const COLOR_PALETTES: ColorPalette[] = [
     name: "Turbo",
     kind: "spectrum",
     colors: ["#30123b", "#4662d7", "#36aaf9", "#1bcfd4", "#49f070", "#a4fc3c", "#efe403", "#f8a530", "#ef5a11", "#7a0403"],
+    blurb: "Smooth rainbow spectrum (Google Turbo)",
     source: "research",
   },
 ];
@@ -540,7 +543,7 @@ export type ChartColorStatusHints = {
 export type ChartColorStatusInfo = {
   /** Encoding role + field, e.g. `nest: views` (no palette name). */
   fieldLabel: string;
-  /** Human palette name for a11y / status text fallback. */
+  /** Human-readable palette name for status text and footnotes. */
   paletteName: string;
   /** Stops for a glanceable ramp (continuous or categorical). */
   stops: string[];

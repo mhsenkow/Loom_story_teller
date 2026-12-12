@@ -1,45 +1,35 @@
 # First look — 100 improvements
 
-Work plan for **What's interesting right now** (Discover). Each item names the file, the change, and when it is done. Line numbers are from the 2026-11-22 audit and may drift; search for the named function.
+> **Status:** Historical work plan (audit + batches dated **2026-11-22**). Not the living tracker — remaining Discover / ChartCard follow-ups live in [PASS_IV.md](PASS_IV.md) (and [NEXT_STEPS.md](NEXT_STEPS.md)). Keep this file as the numbered Done-when backlog from that pass; do not re-open closed items here without checking Pass IV first.
+>
+> **Purpose:** Named file, change, and Done-when for Discover (“What's interesting right now”). Line numbers are from the 2026-11-22 audit and may drift; search for the named function.
 
 ## Status (2026-11-22)
 
-Landed in this pass (verified with `tsc` + focused Vitest):
+Landed in this pass (verified with `tsc` + focused Vitest), then a same-day follow-up:
 
-- **Funnel:** `DiscoverFeedFunnel` + Settings → Discover funnel (dev), probe timings / slowest feeds, `npm run discover:audit`
-- **Keep more charts:** mobile gallery **256**, softer question/family penalties (−14 / −3), family floor (≤4 families/feed), preferKinds + primary assessor rescue
-- **Cards:** full mini line/area, empty messages, heatmap/hexbin/dumbbell fallbacks, pie Other, thumb bitmap cache, analysis chip, taller phone thumbs, "N ways" badge
-- **Recipes:** many thin feeds gained time/map/compare charts (usgs, buoys, aq, pageviews, faa, climate, steam, nobel, pokemon, recalls, …)
-- **Hooks:** usgs tsunami/deep, hn velocity, debt crossing / anomaly, climate extremes; `preferKinds` on usgs/debt
-- **Cross-feed foundation:** `joinKeys.ts`, `metrics.ts` (disasters per capita, country per-million, climate×economy, money dashboard) + tests
-- **Columns:** `isCircularColumn` excludes bearings/angles from measures
+- **Funnel / scan:** drop reasons + assessor `dropReason()`; Settings → Discover funnel (dev); probe timings; resting feeds show “From earlier” cache; slow feeds 15–20s; timeout kinds deferred; append feeds need ≥3 timestamps for line/area lead; `npm run discover:audit` (scaffold → later finished in Pass IV)
+- **Keep more charts:** mobile gallery **256**, softer question/family penalties (−14 / −3), family floor (≤4 families/feed), preferKinds + assessor rescue; log-scale retry when squashed/cornered
+- **Gallery / cards:** first visit doesn’t hide sources mid-scan; thin scans don’t lock same-day cache; progressive merge; sparse matrices / one-slice pies leave first 12; subject filter via topics; “N ways” badge; lead variant thumbs + units; full mini line/area; empty messages; heatmap/hexbin/dumbbell fallbacks; pie Other; thumb bitmap cache; analysis chip / preset ink; taller phone thumbs; tall hero axes; stable force bubbles
+- **Recipes / hooks / columns:** thin feeds gained time/map/compare charts; USGS felt/tsunami/PAGER (+ registry/parser/Rust columns); HN velocity; debt/climate/FIRMS/weather/crypto/World Bank/Kp/state-income hooks; `isCircularColumn` for bearings/angles
+- **Cross-feed:** `joinKeys.ts`, `metrics.ts` + Discover metric stories (disasters / country per-million, climate×economy, money dashboard) + tests
+- **Cache:** daily discover algorithm rev 7 refreshes an older same-day gallery
 
-Landed in the follow-up (same day):
-
-- **Drop reasons:** `qualifyDiscoverChart` records `bad_emoji`, `derived_pair`, `non_additive`, and the other gates. The assessor records `squashed`, `cornered`, `short_trend`, and the rest via `dropReason()`. A squashed or cornered chart is retried once on a log scale.
-- **Scan:** resting feeds keep cached stories prefixed “From earlier”. Slow feeds (`opensky`, `firms`, `aurora`, USAFacts, FEMA, World Bank) get 15–20s. Kinds that timed out last scan run later. Append feeds with fewer than 3 timestamps don’t lead with a line or area.
-- **Gallery:** first visit doesn’t hide sources until a scan finishes. A thin scan (more than 8 unavailable feeds) does not count as a fresh same-day cache. Progressive updates merge into the cache instead of waiting for it. Sparse correlation matrices and one-slice pies leave the first 12. Subject filter uses feed topics. Lead cards show two variant thumbs and the measure’s unit.
-- **Cards:** line thumbs draw `analysisPreset` (forecast / anomaly). Tall hero line and area cards draw axes. Force bubbles start on a fixed golden angle.
-- **Hooks:** USGS PAGER alert and felt reports, FIRMS night / confidence, weather’s coldest city, crypto market-cap leader, World Bank GDP per person, space-weather Kp crossing, state income leads with the inflation-adjusted change when it is large.
-- **Cross-feed:** `discoverMetricStories` adds declarations per million, GDACS alerts per million, temperature vs unemployment, and card delinquency beside jobs and interest.
-- **USGS columns:** `felt`, `cdi`, `mmi`, `alert` append in the registry, the web parser, and Rust. Desktop drops a drifted `usgs_quakes` table and recreates it.
-- **Cache:** daily discover algorithm is 7, so an older same-day gallery refreshes.
-
-Still open: entity highlight on thumbs; EONET keeping every geometry; NWS alert centroids; FEMA page size (Worker subrequest budget); a full pixel-ink pass over every ChartCard drawer; live `discover:audit` against the Worker (the script still writes a scaffold).
+**Still open as of that pass** (many later closed — check [PASS_IV.md](PASS_IV.md)): NWS alert centroids; FEMA page size (Worker subrequest budget); fuller ChartCard pixel-ink pass. Pass IV also closed entity-highlight thumbs, EONET full geometry, and live `discover:audit`.
 
 ---
 
 ## What the audit found
 
-All 64 feeds (plus Wikipedia) have a hook. Charts are lost **after** they are generated, in five places:
+Snapshot of gaps on **2026-11-22** (most addressed in Status above; numbered items below stay as the original Done-when list). Charts were lost **after** generation in five places:
 
-1. **Quality gates drop charts without a reason.** `qualifyDiscoverChart` and `createDiscoverAssessor` return `null`, and `buildDiscoverStorySteps` just skips the chart (`discoverStories.ts` ~351, ~401). Nobody can see what was dropped or why.
-2. **Caps and diversity trim the pool.** Mobile keeps 120 stories in total. `maxPerSource` is `0.2 × limit`. The ranker subtracts 28 points from each repeated question (`discoverRanking.ts` ~80).
-3. **Cards hide variants.** `groupDiscoverStories` folds every chart that answers the same question into one card with a dropdown.
-4. **Cards draw less than the opened chart.** `ChartCard` has its own simpler drawers (e.g. `drawLine` ~1067). They draw no axes, units, forecasts, or anomalies, and many failure paths leave the canvas blank. On phones the chart area is about 88 px tall.
-5. **Thin curated sets for some feeds.** `faa_delays`, `buoys`, `aurora`, `pageviews`, `starlink`, `gdacs`, `mbta`, `nyc_parking`, and `steam` have only 3–4 curated charts despite rich columns. 16 chart kinds are never curated.
+1. **Quality gates dropped charts without a reason.** `qualifyDiscoverChart` / `createDiscoverAssessor` returned `null`; `buildDiscoverStorySteps` skipped quietly (`discoverStories.ts`).
+2. **Caps and diversity trimmed the pool.** Mobile kept 120 stories; `maxPerSource` was `0.2 × limit`; ranker −28 per repeated question (`discoverRanking.ts`).
+3. **Cards hid variants.** `groupDiscoverStories` folded same-question charts into one card + dropdown.
+4. **Cards drew less than the opened chart.** `ChartCard` mini drawers lacked axes/units/forecasts/anomalies; blanks on failure; ~88 px phone height.
+5. **Thin curated sets.** Several rich feeds had only 3–4 charts; 16 chart kinds never curated.
 
-There is also unused potential. `seriesSignals` is used only by the USAFacts hooks, and `trendCrossing` is not called outside tests. `smartAnalytics` is never used by hooks. `joinKeys` are declared on feeds, but no story uses them (`joinKeys.ts` and `metrics.ts` don't exist yet).
+Unused potential then: `seriesSignals` / `trendCrossing` / `smartAnalytics` underused by hooks; join keys declared but unused until `joinKeys.ts` / `metrics.ts` landed (items 95–100).
 
 ## Suggested Composer batches
 
@@ -71,7 +61,7 @@ After each batch, run `make check`. Add the item's test under `src/lib/__tests__
 
 7. **Rescue the preferred chart.** When the assessor drops the hook's `preferKind` chart, try the next curated chart of the same kind before giving the headline to something else (`buildDiscoverStorySteps`, ~401).
 8. **Several preferred kinds per hook.** Add `preferKinds: ChartKind[]` to `DiscoverHookResult` and make sure each preferred kind keeps at least one story (`discoverHooks.ts`, `pickPreferredChart`).
-9. **Raise the mobile cap.** Change `DISCOVER_STORY_LIMIT_MOBILE` (120) to `max(240, kinds × 4)`. Check the result against `PERFORMANCE_BUDGETS.md`; cards paint lazily, so the cost is mostly memory.
+9. **Raise the mobile cap.** Change `DISCOVER_STORY_LIMIT_MOBILE` (120) to `max(240, kinds × 4)`. Check the result against [PERFORMANCE_BUDGETS.md](PERFORMANCE_BUDGETS.md); cards paint lazily, so the cost is mostly memory.
 10. **Keep a minimum of families per feed.** Before trimming to `maxPerSource` (`applyDiversityFilters`, ~819), keep the best story from each of up to 4 chart families per feed.
 11. **Soften the repeat penalties.** In `orderDiscoverStories`, lower the question penalty from −28 to −14 and the family penalty from −5 to −3. Snapshot-test the first 24 results.
 12. **Fill compare kinds after the assessor.** `ensureCompareKindsInWindow` runs before the assessor, so compare kinds it adds can still be dropped. Run it again on the survivors (`sourceStory.ts` ~501).
@@ -102,7 +92,7 @@ After each batch, run `make check`. Add the item's test under `src/lib/__tests__
 31. **Line thumbnails use the full renderer.** Replace `ChartCard.drawLine` with `renderFullLine(..., { mini: true })` from `canvasCharts/lineHeatmap.ts`. This brings dates, rolling bands, and anomaly highlights to the card.
 32. **Same for area charts.** Replace the card's area drawer with the full area renderer in mini mode.
 33. **Audit the rest.** For each kind `ChartCard` redraws on its own, either use the full renderer in mini mode or document why not. Add a list in `chartDefinitions` so the duplication can't grow back.
-34. **No silent blanks.** Every early `return` after `clearRect` in `paintKind` should call `drawEmptyMessage` with a short reason, as `oddCharts.ts` already does.
+34. **No silent blanks.** Every early `return` after `clearRect` in `paintKind` should call `drawEmptyMessage` with a short reason, as `src/lib/oddCharts.ts` / `oddRender.ts` already do.
 35. **Heatmap and hexbin without Y.** When Y is missing, draw a histogram of X instead of a blank (~618).
 36. **Dumbbell without a second measure.** Drop these at qualify time with a reason; don't draw them blank (~638).
 37. **Stable force bubbles.** Replace `Math.random()` in the card's `forceBubble` (~1644) with the deterministic golden-angle layout from `flowCharts.ts`.
@@ -179,12 +169,12 @@ Apply each change in both `workers/sourceTransforms.ts` (or `src/lib/sourceParse
 90. **Buoys**: keep dew point, visibility, and average wave period (`ndbcLatestObs`).
 91. **OpenSky via ADSB**: fill `origin_country` (it is forced to `""` today) and keep `vertical_rate`.
 92. **FEMA**: raise `$top=200` or add a history pack so yearly and per-state trends are real.
-93. **Angles aren't amounts.** In `columns.ts` and `columnClassify.ts`, treat `wind_dir`, `bearing`, `true_track`, `raan`, and `mean_anomaly` as circular: no sums or means, and prefer a rose chart.
+93. **Angles aren't amounts.** In `recs/columns.ts` and `columnClassify.ts`, treat `wind_dir`, `bearing`, `true_track`, `raan`, and `mean_anomaly` as circular: no sums or means, and prefer a rose chart.
 94. **Prefer the feed's time field.** In `discoverCandidates.ts`, when a feed's grain is `event` or `reading`, prefer its own time field for line and area candidates so thin feeds still get a time chart.
 
 ## I. Cross-feed stories (95–100)
 
-These follow Phases 3–5 in `docs/DATA_FEED_COLLECTIONS_PLAN.md`.
+These follow Phases 3–5 in [DATA_FEED_COLLECTIONS_PLAN.md](DATA_FEED_COLLECTIONS_PLAN.md).
 
 95. **`src/lib/joinKeys.ts`.** Map each join key to a canonical value: state → FIPS, country → ISO3, plus year, month, and date. Report the match rate and unmatched samples, reusing the aliases in `geoAtlas.ts`.
 96. **`src/lib/metrics.ts`.** Aggregate each input to a shared grain, join, then evaluate a formula. Add `metricToSql` for desktop.

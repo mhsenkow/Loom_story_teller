@@ -54,7 +54,7 @@ export function magnitudeTicks(min: number, max: number, kind: "linear" | "log" 
 function niceStep(raw: number): number {
   if (!(raw > 0) || !Number.isFinite(raw)) return 1;
   const exp = Math.floor(Math.log10(raw));
-  const base = Math.pow(10, exp);
+  const base = 10 ** exp;
   const f = raw / base;
   const nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
   return nf * base;
@@ -308,7 +308,7 @@ export function timeTicks(min: number, max: number, count = 6): { ticks: number[
   const iv = TIME_INTERVALS.find((i) => i.ms >= target) ?? TIME_INTERVALS[TIME_INTERVALS.length - 1]!;
   const ticks: number[] = [];
   if (iv.unit === "ms") {
-    // Align to the interval in UTC (weeks start on the first tick's day)
+    // Align tick origins to UTC interval boundaries (ceil from min).
     let t = Math.ceil(min / iv.n) * iv.n;
     for (let i = 0; t <= max && i < 400; t += iv.n, i++) ticks.push(t);
   } else {

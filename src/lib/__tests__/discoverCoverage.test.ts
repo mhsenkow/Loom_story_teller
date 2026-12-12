@@ -62,7 +62,10 @@ describe("discover coverage", () => {
     const [sample, stats] = meteo;
     const stories = buildDiscoverStories("meteo", stats, sample, enumerateDiscoverCharts(stats, [], "meteo", sample), 400);
     const by = (k: string) => stories.filter((s) => s.chartKind === k);
-    for (const k of ["calendar", "rose", "ecdf", "sparkGrid", "density", "qq", "connectedScatter", "stripes", "errorBars"]) {
+    for (const k of [
+      "calendar", "rose", "ecdf", "sparkGrid", "density", "qq", "connectedScatter", "stripes", "errorBars",
+      "gantt", "rangeBar", "bullet", "alluvial", "dotPlot", "combo", "windRose", "icicle",
+    ]) {
       expect(by(k).length, k).toBeGreaterThan(0);
     }
     expect(by("qq").every((s) => s.chart.yField == null && s.chart.colorField == null)).toBe(true);
@@ -89,6 +92,10 @@ describe("discover coverage", () => {
     })).toBe(true);
     // An interval needs several rows per group; a word needs to be a label, not an id.
     expect(fit({ ...base, kind: "errorBars", xField: "airline", yField: "altitude", colorField: null })).toBe(true);
+    expect(fit({ ...base, kind: "bullet", xField: "airline", yField: "altitude", colorField: null, sizeField: "velocity" })).toBe(true);
+    expect(fit({ ...base, kind: "dotPlot", xField: "airline", yField: "altitude", colorField: null })).toBe(true);
+    expect(fit({ ...base, kind: "rangeBar", xField: "airline", yField: "altitude", colorField: null, sizeField: "velocity" })).toBe(true);
+    expect(fit({ ...base, kind: "gantt", xField: "airline", yField: "ts", colorField: null, sizeField: "altitude" })).toBe(true);
     expect(fit({ ...base, kind: "wordCloud", xField: "callsign", yField: "velocity", colorField: null })).toBe(false);
     expect(fit({ ...base, kind: "sparkGrid", xField: "ts", yField: "altitude", colorField: null })).toBe(false);
     expect(fit({ ...base, kind: "connectedScatter", xField: "altitude", yField: "velocity", colorField: null, sizeField: "ts" })).toBe(true);

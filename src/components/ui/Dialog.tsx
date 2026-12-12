@@ -30,7 +30,7 @@ export type DialogProps = {
   sheetOnMobile?: boolean;
   /**
    * Near-fullscreen stage: tiny gutter, rounded card that owns the viewport.
-   * Use for browse grids (What’s interesting) where content needs room.
+   * Use for browse grids (What's interesting) where content needs room.
    */
   stage?: boolean;
 };

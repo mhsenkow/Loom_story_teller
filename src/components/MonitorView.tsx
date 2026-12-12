@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLoomStore } from "@/lib/store";
-import { SOURCE_BY_KIND } from "@/lib/sourceRegistry";
+import { SOURCE_BY_KIND, sourceKindFromPath, type SourceKind } from "@/lib/sourceRegistry";
 import { describeRule, fmtValue, monitorUsefulness } from "@/lib/monitoring/engine";
 import { describeSchedule } from "@/lib/monitoring/schedule";
 import { MONITOR_TEMPLATES } from "@/lib/monitoring/templates";
@@ -30,7 +30,6 @@ import { metricSeries, simulate, spanLabel } from "@/lib/monitoring/backfill";
 import { suggestMonitorsForFeed } from "@/lib/monitoring/suggest";
 import { monitorDraftFromChart } from "@/lib/monitoring/fromChart";
 import { chartLinkFromState } from "@/lib/chartLink";
-import { sourceKindFromPath, type SourceKind } from "@/lib/sourceRegistry";
 import { draftForFeed, type MonitorDraft } from "@/lib/monitoring/templates";
 import type { QueryResult } from "@/lib/queryTypes";
 import { MonitorSparkline } from "./monitor/MonitorSparkline";
@@ -124,7 +123,7 @@ function AlertReview({ alert, monitor }: { alert: MonitorAlert; monitor?: Monito
         <p className="text-2xs text-loom-label uppercase tracking-wide">What happened?</p>
         <div className="flex flex-wrap gap-1">
           {(Object.keys(ALERT_OUTCOME_LABELS) as AlertOutcome[]).map((o) => (
-            <button key={o} type="button" className="loom-btn text-2xs px-2 py-1 rounded-md" onClick={() => pick(o)}>{ALERT_OUTCOME_LABELS[o]}</button>
+            <button key={o} type="button" className="loom-btn text-2xs px-2 py-1 rounded-md" aria-label={`Mark as ${ALERT_OUTCOME_LABELS[o]}`} onClick={() => pick(o)}>{ALERT_OUTCOME_LABELS[o]}</button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -143,7 +142,7 @@ function ReplayChart({ draft, height = 96 }: { draft: Pick<Monitor, "metric" | "
   const feed = useFeedSample(draft.metric.source);
   const series = useMemo(() => (feed.sample ? metricSeries(draft.metric, feed.sample) : []), [feed.sample, draft.metric]);
   const sim = useMemo(() => simulate({ ...draft, id: "replay" }, series), [draft, series]);
-  if (feed.loading) return <div className="text-2xs text-loom-muted" style={{ height }}>Loading feed…</div>;
+  if (feed.loading) return <div className="text-2xs text-loom-muted" style={{ height }} role="status" aria-live="polite">Loading feed…</div>;
   if (!series.length || draft.rule.kind === "stale") return <MonitorSparkline checks={[]} rule={draft.rule} unit={draft.metric.unit} />;
   return (
     <div>
@@ -158,7 +157,7 @@ function ReplayChart({ draft, height = 96 }: { draft: Pick<Monitor, "metric" | "
 function SuggestionCard({ title, blurb, draft, badge }: { title: string; blurb: string; draft: MonitorDraft; badge?: string }) {
   const openMonitorEditor = useLoomStore((s) => s.openMonitorEditor);
   return (
-    <button type="button" className="loom-card text-left rounded-md border border-loom-border p-3 hover:border-loom-accent space-y-1.5 min-w-0" onClick={() => openMonitorEditor("new", draft, "quick")}>
+    <button type="button" className="loom-card text-left rounded-md border border-loom-border p-3 hover:border-loom-accent space-y-1.5 min-w-0" aria-label={`Set up monitor: ${title}`} onClick={() => openMonitorEditor("new", draft, "quick")}>
       <span className="flex items-center gap-1.5">
         <span className="text-sm font-medium text-loom-text truncate">{title}</span>
         {badge && <span className="loom-badge shrink-0">{badge}</span>}
@@ -238,9 +237,9 @@ function MonitorCard({ m, checks, alerts }: { m: Monitor; checks: CheckRecord[];
   const use = monitorUsefulness(alerts);
   const feed = SOURCE_BY_KIND[m.metric.source];
   return (
-    <article className="loom-card rounded-md border border-loom-border p-3 space-y-2" aria-label={m.name}>
+    <article className="loom-card rounded-md border border-loom-border p-3 space-y-2" aria-label={`${m.name}, ${st.label}`}>
       <header className="flex items-start gap-2">
-        <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${st.dot} ${running ? "animate-pulse" : ""}`} aria-hidden />
+        <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${st.dot} ${running ? "animate-pulse" : ""}`} title={st.label} aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-loom-text leading-tight">
             {m.name}
@@ -286,7 +285,7 @@ function MonitorCard({ m, checks, alerts }: { m: Monitor; checks: CheckRecord[];
         </button>
         <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md" onClick={() => openMonitorEditor(m.id)}>Edit</button>
         <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md" onClick={() => setMonitorEnabled(m.id, !m.enabled)}>{m.enabled ? "Pause" : "Resume"}</button>
-        <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md text-loom-error ml-auto" onClick={() => { removeMonitor(m.id); setToast(`Stopped watching “${m.name}”`); }}>Delete</button>
+        <button type="button" className="loom-btn-ghost text-2xs px-2 py-1 rounded-md text-loom-error ml-auto" aria-label={`Delete monitor “${m.name}”`} onClick={() => { removeMonitor(m.id); setToast(`Stopped watching “${m.name}”`); }}>Delete</button>
       </div>
     </article>
   );
@@ -294,12 +293,12 @@ function MonitorCard({ m, checks, alerts }: { m: Monitor; checks: CheckRecord[];
 
 function worstStatus(ms: Monitor[], checks: Record<string, CheckRecord[]>): CheckStatus | "idle" {
   const order: (CheckStatus | "idle")[] = ["firing", "error", "breach", "no-data", "expected", "ok", "idle"];
-  let best: CheckStatus | "idle" = "idle";
+  let worst: CheckStatus | "idle" = "idle";
   for (const m of ms) {
     const s = checks[m.id]?.at(-1)?.status ?? "idle";
-    if (order.indexOf(s) < order.indexOf(best)) best = s;
+    if (order.indexOf(s) < order.indexOf(worst)) worst = s;
   }
-  return best;
+  return worst;
 }
 
 export function MonitorView() {
@@ -312,7 +311,7 @@ export function MonitorView() {
   const [perm, setPerm] = useState<NotifyPermission>("unsupported");
   const [showHistory, setShowHistory] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const hasFeedOpen = useLoomStore((s) => !!s.selectedFile?.path.startsWith("stream://"));
+  const hasFeedOpen = useLoomStore((s) => !!s.selectedFile?.path?.startsWith("stream://"));
 
   useEffect(() => { void notificationPermission().then(setPerm); }, []);
 
@@ -365,7 +364,7 @@ export function MonitorView() {
             )}
             {monitors.length > 0 && <button type="button" className="loom-btn-ghost text-xs px-2 py-1.5 rounded-md" onClick={exportAll}>Export</button>}
             <button type="button" className="loom-btn-ghost text-xs px-2 py-1.5 rounded-md" onClick={() => fileRef.current?.click()}>Import</button>
-            <input aria-label="Choose file" ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+            <input aria-label="Import monitors JSON file" ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
             <button type="button" className="loom-btn-primary text-sm px-3 py-1.5 rounded-md" onClick={() => {
               const kind = sourceKindFromPath(useLoomStore.getState().selectedFile?.path) ?? "usgs";
               openMonitorEditor("new", draftForFeed(kind), "quick");
@@ -433,11 +432,11 @@ export function MonitorView() {
 
         {reviewed.length > 0 && (
           <section className="space-y-2">
-            <button type="button" className="text-xs text-loom-muted" aria-expanded={showHistory} onClick={() => setShowHistory((x) => !x)}>
+            <button type="button" className="text-xs text-loom-muted" aria-expanded={showHistory} aria-controls="mon-reviewed-list" onClick={() => setShowHistory((x) => !x)}>
               {showHistory ? "Hide" : "Show"} reviewed alerts ({reviewed.length})
             </button>
             {showHistory && (
-              <ul className="divide-y divide-loom-border border border-loom-border rounded-md">
+              <ul id="mon-reviewed-list" className="divide-y divide-loom-border border border-loom-border rounded-md">
                 {reviewed.slice(0, 100).map((a) => (
                   <li key={a.id} className="px-3 py-2 text-xs flex flex-wrap gap-x-3">
                     <span className="text-loom-text">{byId.get(a.monitorId)?.name ?? "Deleted"}</span>

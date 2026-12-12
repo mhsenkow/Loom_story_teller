@@ -11,8 +11,10 @@ import type { InspectResult, SourceKind, SourceStatus, StreamStatus } from "./ta
 import { SOURCE_BY_KIND, SOURCE_DEFS, effectivePollIntervalMs, sortRowsByOrderBy } from "./sourceRegistry";
 import { treasuryDebt } from "../../workers/sourceTransforms";
 import { numOrNullVal, parseSourceRows, type Cell } from "./sourceParsers";
-export { parseSourceRows, stormLevel, assertUsgsBody } from "./sourceParsers";
+import { sourcePayloadCacheable } from "./workerCatalogPolicy";
 import { readSourceSnapshotCache, writeSourceSnapshotCache } from "./sourceSnapshotCache";
+
+export { assertUsgsBody, parseSourceRows, stormLevel } from "./sourceParsers";
 
 const MAX_ROWS = 8_000;
 const WIKI_SSE = "https://stream.wikimedia.org/v2/stream/recentchange";
@@ -43,6 +45,11 @@ interface BufferState {
   maxRows: number;
   failStreak: number;
   nextRetryAt: number | null;
+  /** Bumped on stop so in-flight polls discard results and do not reschedule. */
+  pollGen: number;
+  pollRetryAfterFlight: boolean;
+  /** Active worker fetch for this feed (aborted on stop). */
+  pollAbort: AbortController | null;
 }
 
 function emptyBuffer(columns: string[], types: string[], maxRows = MAX_ROWS): BufferState {
@@ -65,6 +72,9 @@ function emptyBuffer(columns: string[], types: string[], maxRows = MAX_ROWS): Bu
     maxRows,
     failStreak: 0,
     nextRetryAt: null,
+    pollGen: 0,
+    pollRetryAfterFlight: false,
+    pollAbort: null,
   };
 }
 
@@ -254,11 +264,11 @@ export function formatStreamFetchError(kind: SourceKind, err: unknown): string {
   return msg.length > 120 ? `${msg.slice(0, 117)}…` : msg;
 }
 
-async function fetchSourceJson(kind: SourceKind): Promise<unknown> {
+async function fetchSourceJson(kind: SourceKind, signal?: AbortSignal): Promise<unknown> {
   const direct = DIRECT_SOURCES[kind];
   if (direct) {
     try {
-      const res = await fetch(direct.url, { signal: AbortSignal.timeout(20_000) });
+      const res = await fetch(direct.url, { signal: signal ?? AbortSignal.timeout(20_000) });
       if (res.ok) {
         const out = direct.transform(await res.json()) as unknown[] | { rows?: unknown[] };
         const n = Array.isArray(out) ? out.length : (out.rows?.length ?? 0);
@@ -269,6 +279,8 @@ async function fetchSourceJson(kind: SourceKind): Promise<unknown> {
     }
   }
   const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort);
   const timer = setTimeout(() => ctrl.abort(), 12_000);
   try {
     const { apiUrl } = await import("./openDataCatalog");
@@ -277,11 +289,17 @@ async function fetchSourceJson(kind: SourceKind): Promise<unknown> {
       const err = await res.json().catch(() => ({})) as { error?: string };
       throw new Error(err.error || `Source ${kind} failed (${res.status})`);
     }
-    const body = await res.json();
-    writeSourceSnapshotCache(kind, body);
-    return body;
+    return await res.json();
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+function cacheSnapshotIfGood(kind: SourceKind, body: unknown, rows: Cell[][]): void {
+  const text = JSON.stringify(body);
+  if (rows.length > 0 || sourcePayloadCacheable(kind, text)) {
+    writeSourceSnapshotCache(kind, body);
   }
 }
 
@@ -298,7 +316,7 @@ const SOURCE_MERGE: Record<SourceKind, { mode: "replace" | "append"; key?: numbe
   // Rolling USGS day feed + active NWS set — replace so revisions apply and
   // expired alerts / rolled-off quakes leave the buffer (matches desktop).
   usgs: { mode: "replace", key: 0 },
-  eonet: { mode: "replace", key: 0 },
+  eonet: { mode: "replace" },
   gdacs: { mode: "replace", key: 0 },
   nws: { mode: "replace", key: 0 },
   meteo: { mode: "replace" },
@@ -383,7 +401,8 @@ function hydrateSourceBufferFromCache(kind: SourceKind): boolean {
   return true;
 }
 
-async function pollSourceOnce(kind: SourceKind) {
+/** @returns false when nothing was applied (empty replace poll, stale generation, abort). */
+async function pollSourceOnce(kind: SourceKind, pollGen: number, signal?: AbortSignal): Promise<boolean> {
   const buf = sourceBufs[kind];
   let body: unknown;
   // Sparse ISS buffer → seed one orbit so ribbons aren't a single tip.
@@ -401,10 +420,12 @@ async function pollSourceOnce(kind: SourceKind) {
   }
   if (body === undefined) {
     try {
-      body = await fetchSourceJson(kind);
+      body = await fetchSourceJson(kind, signal);
+      if (pollGen !== buf.pollGen) return false;
       sourceBufs[kind].snapshotFromCache = false;
       sourceBufs[kind].snapshotCapturedAt = null;
     } catch (e) {
+      if (pollGen !== buf.pollGen || (signal?.aborted && !buf.running)) return false;
       const cached = readSourceSnapshotCache(kind);
       if (cached && sourceBufs[kind].rows.length === 0) {
         body = cached.body;
@@ -415,7 +436,10 @@ async function pollSourceOnce(kind: SourceKind) {
       }
     }
   }
+  if (pollGen !== buf.pollGen) return false;
   const rows = parseSourceRows(kind, body);
+  if (pollGen !== buf.pollGen) return false;
+  cacheSnapshotIfGood(kind, body, rows);
 
   if (kind === "opensky") {
     // Append snapshots so trailRibbon can stitch paths per icao24 over time.
@@ -433,16 +457,17 @@ async function pollSourceOnce(kind: SourceKind) {
       const id = `${String(row[0] ?? "")}|${String(row[9] ?? "")}`;
       if (id !== "|") buf.seenIds.add(id);
     }
-    return;
+    return rows.length > 0;
   }
 
   const merge = SOURCE_MERGE[kind];
   if (merge.mode === "replace") {
-    if (rows.length === 0) return;
+    if (rows.length === 0) return false;
     buf.rows = [];
     buf.seenIds.clear();
   }
   pushRows(buf, rows, merge.key);
+  return true;
 }
 
 function parseWikiEvent(raw: string): Cell[] | null {
@@ -582,22 +607,40 @@ function sourcePollIntervalMs(kind: SourceKind): number {
  */
 async function runSourcePoll(kind: SourceKind): Promise<void> {
   const buf = sourceBufs[kind];
-  if (!buf.running || buf.pollInFlight || buf.pausedForHidden) return;
+  if (!buf.running || buf.pausedForHidden) return;
+  if (buf.pollInFlight) {
+    buf.pollRetryAfterFlight = true;
+    return;
+  }
+  const pollGen = buf.pollGen;
   buf.pollInFlight = true;
+  buf.pollRetryAfterFlight = false;
+  buf.pollAbort = new AbortController();
   try {
-    await pollSourceOnce(kind);
+    const applied = await pollSourceOnce(kind, pollGen, buf.pollAbort.signal);
+    if (pollGen !== buf.pollGen || !buf.running) return;
+    if (!applied) return;
     buf.lastError = null;
     buf.lastSuccessAt = Date.now();
     buf.failStreak = 0;
     buf.nextRetryAt = null;
   } catch (e) {
+    if (pollGen !== buf.pollGen) return;
     buf.failStreak += 1;
     buf.lastError = formatStreamFetchError(kind, e);
     buf.nextRetryAt = Date.now() + sourcePollIntervalMs(kind);
   } finally {
     buf.pollInFlight = false;
+    buf.pollAbort = null;
+    const retry = buf.pollRetryAfterFlight;
+    buf.pollRetryAfterFlight = false;
+    if (retry && buf.running && !buf.pausedForHidden) {
+      void runSourcePoll(kind);
+      return;
+    }
   }
   if (!buf.running || buf.pausedForHidden) return;
+  if (pollGen !== buf.pollGen) return;
   const ms = sourcePollIntervalMs(kind);
   if (ms <= 0) return;
   if (SOURCE_POLL_MS[kind] === 0 && buf.rows.length > 0) return;
@@ -619,7 +662,11 @@ export async function webSourceStart(kind: SourceKind): Promise<void> {
 
 export async function webSourceStop(kind: SourceKind): Promise<void> {
   const buf = sourceBufs[kind];
+  buf.pollGen += 1;
   buf.running = false;
+  buf.pollRetryAfterFlight = false;
+  buf.pollAbort?.abort();
+  buf.pollAbort = null;
   if (buf.pollTimer) {
     clearTimeout(buf.pollTimer);
     buf.pollTimer = null;

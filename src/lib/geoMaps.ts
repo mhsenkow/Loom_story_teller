@@ -16,6 +16,13 @@ import type { GeoMapKind } from "./geoMapsRec";
 import { formatTooltipNumber, type HitTarget } from "./chartTooltip";
 import { drawMarkerPath } from "./chartMarks";
 import { type MarkSymbol, markSymbols } from "./markSymbols";
+import {
+  drawVectorMapMarkers,
+  findBearingColumnIndex,
+  findSpeedColumnIndex,
+  vectorMapValuesFromRow,
+  type VectorMapProjectedMarker,
+} from "./canvasCharts/vectorMapDraw";
 export interface GeoRenderOpts {
   lineCap?: CanvasLineCap;
   lineJoin?: CanvasLineJoin;
@@ -46,6 +53,10 @@ export interface GeoRenderOpts {
   shapeField?: string | null;
   emojiField?: string | null;
   emojiMap?: import("./chartEmoji").ChartEmojiMap | null;
+  /** Sort trail segments along this column when set. */
+  timeField?: string | null;
+  /** Group trail / arc segments by entity id when set. */
+  trailId?: string | null;
 }
 
 function num(v: unknown): number {
@@ -469,6 +480,49 @@ function pointColor(colors: string[], p: GeoPoint): string {
   return colors[p.category % colors.length] ?? colors[0] ?? "#6c5ce7";
 }
 
+function sortTime(v: unknown): number {
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "number" && Number.isFinite(v)) {
+    return Math.abs(v) < 1e11 ? v * 1000 : v;
+  }
+  if (typeof v === "string" && v.trim() !== "") {
+    const t = Date.parse(v.trim().replace(" ", "T"));
+    if (Number.isFinite(t)) return t;
+    return num(v);
+  }
+  return num(v);
+}
+
+/** Group trail points by trailId (fallback: color category), sort each path by timeField or row order. */
+export function groupGeoTrailPaths<T extends GeoPoint>(
+  rows: unknown[][],
+  columns: string[],
+  pts: T[],
+  trailId: string | null | undefined,
+  timeField: string | null | undefined,
+): Map<number, T[]> {
+  const trailI = trailId ? columns.indexOf(trailId) : -1;
+  const timeI = timeField ? columns.indexOf(timeField) : -1;
+  const trailIdx = trailI >= 0 ? categoryIndex(rows, trailI) : null;
+  const byGroup = new Map<number, T[]>();
+  for (const p of pts) {
+    const g = trailI >= 0 ? (trailIdx!.get(String(p.row[trailI])) ?? 0) : p.category;
+    const list = byGroup.get(g) ?? [];
+    list.push(p);
+    byGroup.set(g, list);
+  }
+  const cmp = (a: T, b: T) => {
+    if (timeI >= 0) {
+      const ta = sortTime(a.row[timeI]);
+      const tb = sortTime(b.row[timeI]);
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+    }
+    return a.rowIndex - b.rowIndex;
+  };
+  for (const list of byGroup.values()) list.sort(cmp);
+  return byGroup;
+}
+
 function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string, alpha: number, halo: string, haloW: number) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -672,6 +726,135 @@ function renderProjectedPoints(
   ctx.restore();
 }
 
+function renderVectorMap(
+  ctx: CanvasRenderingContext2D,
+  rows: unknown[][],
+  columns: string[],
+  xField: string,
+  yField: string | null,
+  colorField: string | null,
+  sizeField: string | null,
+  w: number,
+  h: number,
+  pad: number,
+  opts: GeoRenderOpts,
+): void {
+  const ink = mapInk(opts);
+  const font = opts.fontFamily ?? "Inter";
+  const mini = !!opts.mini;
+  ctx.save();
+  paintBackground(ctx, w, h, ink);
+  const { lonI, latI } = resolveLonLat(columns, xField, yField);
+  const bearingI = findBearingColumnIndex(columns);
+  const atlas = opts.atlas ?? peekWorldAtlas();
+  if (!atlas) {
+    drawEmptyMessage(ctx, w, h, mini ? "…" : "Loading map…", ink, font, mini, opts.axisFontSize);
+    ctx.restore();
+    return;
+  }
+  if (lonI < 0 || latI < 0) {
+    drawEmptyMessage(ctx, w, h, "Need latitude + longitude columns", ink, font, mini, opts.axisFontSize);
+    ctx.restore();
+    return;
+  }
+  if (bearingI < 0) {
+    drawEmptyMessage(ctx, w, h, "Need a bearing / heading / wind direction column", ink, font, mini, opts.axisFontSize);
+    ctx.restore();
+    return;
+  }
+  const colorI = colorField ? columns.indexOf(colorField) : -1;
+  const speedI = findSpeedColumnIndex(columns, sizeField, bearingI);
+  const pts = collectPoints(rows, lonI, latI, colorI, speedI);
+  const colors = opts.colors.length ? opts.colors : VIZ_CATEGORICAL;
+  const { projection, regional } = fitPointsProjection(pts, atlas, w, h, pad);
+  const path = geoPath(projection, undefined);
+  drawBasemap(ctx, path, atlas, ink, !mini && !regional);
+  if (regional) drawRegionalDetail(ctx, path, regional, ink);
+
+  if (pts.length === 0) {
+    drawEmptyMessage(ctx, w, h, "No rows have valid latitude / longitude", ink, font, mini, opts.axisFontSize);
+    ctx.restore();
+    return;
+  }
+
+  const alpha = opts.opacity ?? 0.85;
+  const n = pts.length;
+  const density = n > 4000 ? 0.6 : n > 1500 ? 0.75 : 1;
+  const sizeMul = Math.max(0.45, Math.min(2.4, (opts.pointSize ?? 12) / 12));
+  const baseLen =
+    Math.max(mini ? 5 : 7, Math.min(mini ? 9 : 14, Math.min(w, h) / (mini ? 28 : 42))) * density * sizeMul;
+  const markers: VectorMapProjectedMarker[] = [];
+  for (const p of pts) {
+    const xy = projection([p.lon, p.lat]);
+    if (!xy) continue;
+    const { bearingDeg, speed } = vectorMapValuesFromRow(p.row, bearingI, speedI);
+    if (!Number.isFinite(bearingDeg)) continue;
+    markers.push({
+      x: xy[0],
+      y: xy[1],
+      bearingDeg,
+      speed,
+      fill: pointColor(colors, p),
+      rowIndex: p.rowIndex,
+    });
+  }
+  if (markers.length === 0) {
+    drawEmptyMessage(ctx, w, h, "No rows have a valid bearing / heading", ink, font, mini, opts.axisFontSize);
+    ctx.restore();
+    return;
+  }
+
+  const sized = speedI >= 0;
+  const showKey = !mini && sized;
+  let speedMin = Infinity;
+  let speedMax = -Infinity;
+  if (sized) {
+    for (const m of markers) {
+      if (!Number.isFinite(m.speed)) continue;
+      if (m.speed < speedMin) speedMin = m.speed;
+      if (m.speed > speedMax) speedMax = m.speed;
+    }
+  }
+
+  drawVectorMapMarkers(ctx, markers, {
+    opacity: alpha,
+    halo: ink.halo,
+    baseLength: baseLen,
+    minLength: baseLen * 0.5,
+    maxLength: baseLen * 2.1,
+    lineWidth: mini ? 1 : 1.35,
+    headSize: mini ? 3.2 : 4.5,
+    hits: opts.hits,
+    speedExtent: Number.isFinite(speedMin) && speedMax > speedMin ? { min: speedMin, max: speedMax } : null,
+  });
+
+  if (showKey && Number.isFinite(speedMin) && speedMax > speedMin) {
+    const scale = sizeScale(
+      pts.filter((p) => Number.isFinite(num(p.row[speedI]))),
+      baseLen * 0.5,
+      baseLen * 2.1,
+      !!opts.channelInvert?.size,
+    );
+    if (scale) {
+      const { side, bottom } = mapInsets(pad);
+      drawSizeKey(ctx, {
+        x: side,
+        bottom: h - bottom + 2,
+        min: scale.min,
+        max: scale.max,
+        radiusOf: (v) => scale.radiusOf(v),
+        title: sizeField ?? columns[speedI] ?? undefined,
+        ink,
+        axisFontSize: opts.axisFontSize,
+        fontFamily: font,
+        fill: colorI >= 0 ? ink.muted : colors[0],
+        maxWidth: w - 2 * side,
+      });
+    }
+  }
+  ctx.restore();
+}
+
 /** Mean direction of points on the sphere → [lon, lat] degrees. */
 function sphericalCentroid(pts: { lon: number; lat: number }[]): [number, number] {
   let x = 0, y = 0, z = 0;
@@ -810,13 +993,7 @@ function renderGlobeLike(
     drawEmptyMessage(ctx, w, h, "No rows have valid latitude / longitude", ink, font, mini, opts.axisFontSize);
   } else if (trails && pts.length >= 2) {
     const projected = pts.map((p) => ({ ...p, ...lonLatToSphere(p.lon, p.lat, yaw, pitch, frame) }));
-    // Each color group is its own path in row order (time order upstream).
-    const byCat = new Map<number, typeof projected>();
-    for (const p of projected) {
-      const list = byCat.get(p.category) ?? [];
-      list.push(p);
-      byCat.set(p.category, list);
-    }
+    const byCat = groupGeoTrailPaths(rows, columns, projected, opts.trailId, opts.timeField);
     ctx.lineCap = opts.lineCap ?? "round";
     for (const [cat, list] of byCat) {
       const col = colors[cat % colors.length] ?? colors[0]!;
@@ -913,13 +1090,7 @@ function renderArcMap(
   }
   const alpha = opts.opacity ?? 0.8;
 
-  // Consecutive rows within a color group become great-circle arcs.
-  const byCat = new Map<number, GeoPoint[]>();
-  for (const p of pts) {
-    const list = byCat.get(p.category) ?? [];
-    list.push(p);
-    byCat.set(p.category, list);
-  }
+  const byCat = groupGeoTrailPaths(rows, columns, pts, opts.trailId, opts.timeField);
   ctx.lineCap = opts.lineCap ?? "round";
   for (const [cat, list] of byCat) {
     if (list.length < 2) continue;
@@ -983,6 +1154,10 @@ export function renderGeoMapCanvas(
   }
   if (kind === "geoBubbles") {
     renderProjectedPoints(ctx, rows, columns, xField, yField, colorField ?? null, sizeField ?? null, w, h, pad, opts, "bubbles");
+    return;
+  }
+  if (kind === "vectorMap") {
+    renderVectorMap(ctx, rows, columns, xField, yField, colorField ?? null, sizeField ?? null, w, h, pad, opts);
     return;
   }
   renderProjectedPoints(ctx, rows, columns, xField, yField, colorField ?? null, sizeField ?? null, w, h, pad, opts, "points");

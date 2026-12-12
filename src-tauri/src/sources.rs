@@ -18,7 +18,7 @@ use duckdb::{appender_params_from_iter, params, params_from_iter, Connection};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex as TokioMutex;
 
@@ -1312,11 +1312,11 @@ pub struct SourceInstance {
     pub started_at: Arc<TokioMutex<Option<i64>>>,
     cancel_token: Arc<TokioMutex<Option<tokio::sync::oneshot::Sender<()>>>>,
     eps_state: Arc<TokioMutex<(u64, std::time::Instant)>>,
-    poll_generation: Arc<std::sync::atomic::AtomicU64>,
+    poll_generation: Arc<AtomicU64>,
     poll_worker: Arc<TokioMutex<PollWorker>>,
     last_ok_at: Arc<TokioMutex<Option<i64>>>,
     last_error: Arc<TokioMutex<Option<String>>>,
-    consecutive_failures: Arc<std::sync::atomic::AtomicU32>,
+    consecutive_failures: Arc<AtomicU32>,
     next_poll_at: Arc<TokioMutex<Option<i64>>>,
 }
 
@@ -1334,11 +1334,11 @@ impl SourceInstance {
             started_at: Arc::new(TokioMutex::new(None)),
             cancel_token: Arc::new(TokioMutex::new(None)),
             eps_state: Arc::new(TokioMutex::new((0, std::time::Instant::now()))),
-            poll_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            poll_generation: Arc::new(AtomicU64::new(0)),
             poll_worker: Arc::new(TokioMutex::new(None)),
             last_ok_at: Arc::new(TokioMutex::new(None)),
             last_error: Arc::new(TokioMutex::new(None)),
-            consecutive_failures: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            consecutive_failures: Arc::new(AtomicU32::new(0)),
             next_poll_at: Arc::new(TokioMutex::new(None)),
         }
     }
@@ -2180,19 +2180,22 @@ pub(crate) fn eonet_rows(body: &Value) -> Result<Vec<Row>, String> {
         .get("events")
         .and_then(Value::as_array)
         .ok_or("EONET: no events")?;
-    Ok(events
-        .iter()
-        .filter_map(|ev| {
-            let id = ev.get("id").and_then(Value::as_str)?;
-            // Latest geometry (ISO dates sort lexically).
-            let g = ev.get("geometry")?.as_array()?.iter().max_by(|a, b| {
-                let da = a.get("date").and_then(Value::as_str).unwrap_or("");
-                let db = b.get("date").and_then(Value::as_str).unwrap_or("");
-                da.cmp(db)
-            })?;
-            let (lat, lon) = geometry_lat_lon(g)?;
-            let closed = ev.get("closed").map(|c| !c.is_null()).unwrap_or(false);
-            Some(vec![
+    let mut out = Vec::new();
+    for ev in events {
+        let id = match ev.get("id").and_then(Value::as_str) {
+            Some(s) => s,
+            None => continue,
+        };
+        let geom = match ev.get("geometry").and_then(Value::as_array) {
+            Some(g) => g,
+            None => continue,
+        };
+        let closed = ev.get("closed").map(|c| !c.is_null()).unwrap_or(false);
+        for g in geom {
+            let Some((lat, lon)) = geometry_lat_lon(g) else {
+                continue;
+            };
+            out.push(vec![
                 Cell::str(id),
                 js(ev.get("title")),
                 js(ev.pointer("/categories/0/title")),
@@ -2203,9 +2206,10 @@ pub(crate) fn eonet_rows(body: &Value) -> Result<Vec<Row>, String> {
                 jf(g.get("magnitudeValue")),
                 js(g.get("magnitudeUnit")),
                 Cell::str(if closed { "closed" } else { "open" }),
-            ])
-        })
-        .collect())
+            ]);
+        }
+    }
+    Ok(out)
 }
 
 // ---- NWS ----
@@ -4215,8 +4219,8 @@ const GUTENDEX_POPULAR_URL: &str = "https://gutendex.com/books/?sort=popular";
 const NYC_INSPECTIONS_URL: &str = "https://data.cityofnewyork.us/resource/43nn-pn8j.json?$limit=1000&$order=inspection_date%20DESC&$where=inspection_date%3E%272001-01-01%27";
 const CHICAGO_CRIME_URL: &str =
     "https://data.cityofchicago.org/resource/ijzp-q8t2.json?$limit=1000&$order=date%20DESC";
-/// `$select` leaves the plate column out entirely.
-/// issue_date is text upstream with typos like "2097-12-11" — capped at tomorrow.
+/// NYC Open Data parking violations: `$select` omits the plate column entirely.
+/// `issue_date` is text upstream with typos like "2097-12-11" — capped at tomorrow.
 fn nyc_parking_url(today: i64) -> String {
     format!(
         "https://data.cityofnewyork.us/resource/nc67-uf89.json?$limit=1000&$order=issue_date%20DESC&$select=summons_number,issue_date,violation_time,violation,fine_amount,penalty_amount,amount_due,county,state,issuing_agency,precinct&$where=issue_date%20between%20%272000-01-01%27%20and%20%27{}%27",

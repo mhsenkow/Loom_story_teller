@@ -1,6 +1,6 @@
 // Chart-kind swap entrance on canvas layers (LOOM-141).
 import { useEffect, useRef } from "react";
-import type { RefObject } from "react";
+import type { MutableRefObject, RefObject } from "react";
 import { playChartSwap } from "@/lib/motion";
 import type { ChartRecommendation } from "@/lib/recommendations";
 
@@ -16,8 +16,8 @@ export type UseChartSwapAnimationArgs = {
   axesOverlayRef: RefObject<HTMLCanvasElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   canvas2DRef: RefObject<HTMLCanvasElement | null>;
-  prevChartSwapKeyRef: React.MutableRefObject<string | null>;
-  chartSwapAnimsRef: React.MutableRefObject<Animation[]>;
+  prevChartSwapKeyRef: MutableRefObject<string | null>;
+  chartSwapAnimsRef: MutableRefObject<Animation[]>;
 };
 
 export function useChartSwapAnimation(args: UseChartSwapAnimationArgs) {
@@ -52,6 +52,10 @@ export function useChartSwapAnimation(args: UseChartSwapAnimationArgs) {
       gpu ? [axesOverlayRef.current, canvasRef.current, canvas2DRef.current] : [canvas2DRef.current],
       reducedMotion,
     );
+    return () => {
+      for (const a of chartSwapAnimsRef.current) a.cancel();
+      chartSwapAnimsRef.current = [];
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- replay only when the chart key changes
   }, [chartSwapKey]);
 }

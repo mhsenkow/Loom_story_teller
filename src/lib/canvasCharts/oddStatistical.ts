@@ -1,9 +1,7 @@
 // =================================================================
-// Loom — Statistical & Distribution Odd Canvas 2D renderers
+// Loom — Statistical & distribution odd Canvas 2D renderers
 // =================================================================
-// ECDF, Sparkline Grid, KDE Density, Q-Q Plot, Connected Scatter,
-// Warming Stripes, and Mean ± CI Error Bars.
-// =================================================================
+// ECDF, sparkline grid, KDE density, Q–Q plot, connected scatter, warming stripes, error bars.
 import { fitTextEllipsis } from "../chartLayout";
 import { formatDateCell } from "../dateFormat";
 import { aggregateAxisTitle, formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
@@ -508,7 +506,13 @@ export function drawConnectedScatter(ctx: CanvasRenderingContext2D, rows: unknow
 
 export function drawStripes(ctx: CanvasRenderingContext2D, rows: unknown[][], env: OddEnv, xi: number, yi: number) {
   if (xi < 0 || yi < 0) return "Stripes need an order column and a numeric column";
-  const model = orderedKeys(rows, xi, env.mini ? 40 : 90, true);
+  const maxKeys =
+    env.opts.topN != null
+      ? Math.max(2, Math.min(240, Math.round(env.opts.topN)))
+      : env.mini
+        ? 40
+        : 90;
+  const model = orderedKeys(rows, xi, maxKeys, true);
   const sums = new Map<string, number[]>();
   for (const r of rows) {
     const v = env.opts.yAggregate === "count" ? 1 : toNum(r[yi]);

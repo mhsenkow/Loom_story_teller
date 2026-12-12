@@ -47,9 +47,9 @@ function MomentActions({ mo, large }: { mo: Moment; large?: boolean }) {
           {busy === "neo" ? "Sending…" : "Post to NeoSpace"}
         </button>
       )}
-      <button type="button" className={btn} disabled={!!busy} onClick={async () => { setBusy("png"); try { await downloadMomentPng(mo); } finally { setBusy(null); } }}>Image</button>
+      <button type="button" className={btn} disabled={!!busy} aria-label="Save moment as image" onClick={async () => { setBusy("png"); try { await downloadMomentPng(mo); } finally { setBusy(null); } }}>Image</button>
       {monitor && <button type="button" className={btn} onClick={() => { focusMoment(null); void openMonitorChart(monitor); }}>{monitor.chart ? "Open chart" : "Chart feed"}</button>}
-      {large && <button type="button" className={`${btn} text-loom-error ml-auto`} onClick={() => { removeMoment(mo.id); focusMoment(null); }}>Delete</button>}
+      {large && <button type="button" className={`${btn} text-loom-error ml-auto`} aria-label="Delete moment" onClick={() => { removeMoment(mo.id); focusMoment(null); }}>Delete</button>}
     </div>
   );
 }
@@ -78,14 +78,14 @@ function FocusedMoment({ mo }: { mo: Moment }) {
   const focusMoment = useLoomStore((s) => s.focusMoment);
   const svg = useMemo(() => momentSvg(mo, { palette: MOMENT_THEME }), [mo]);
   return (
-    <Dialog open onClose={() => focusMoment(null)} ariaLabel={mo.monitorName} zIndex={110} sheetOnMobile={false} panelClassName="max-w-3xl max-h-[92vh] overflow-y-auto p-4 space-y-3">
+    <Dialog open onClose={() => focusMoment(null)} ariaLabel={momentText(mo)} zIndex={110} sheetOnMobile={false} panelClassName="max-w-3xl max-h-[92vh] overflow-y-auto p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-2xs uppercase tracking-wide text-loom-label">Moment · {new Date(mo.at).toLocaleString()}</p>
-        <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" onClick={() => focusMoment(null)}>Close</button>
+        <button type="button" className="loom-btn-ghost text-xs px-2 py-1 rounded-md" aria-label="Close" onClick={() => focusMoment(null)}>Close</button>
       </div>
       <div className="rounded-md overflow-hidden [&>svg]:w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
       {mo.decision && <p className="text-sm text-loom-text"><span className="text-loom-label">Plan:</span> {mo.decision}</p>}
-      {mo.storyUrl && <p className="text-2xs text-loom-muted break-all">Published at <a className="underline" href={mo.storyUrl} target="_blank" rel="noreferrer">{mo.storyUrl}</a></p>}
+      {mo.storyUrl && <p className="text-2xs text-loom-muted break-all">Published at <a className="underline" href={mo.storyUrl} target="_blank" rel="noopener noreferrer">{mo.storyUrl}</a></p>}
       <MomentActions mo={mo} large />
     </Dialog>
   );
@@ -102,7 +102,7 @@ export function MomentsSection() {
     <section className="space-y-2" aria-labelledby="mon-moments">
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="mon-moments" className="text-sm font-medium text-loom-text">What happened <span className="text-loom-muted font-normal">· {moments.length} moment{moments.length === 1 ? "" : "s"}</span></h2>
-        {moments.length > 6 && <button type="button" className="text-2xs text-loom-muted underline" onClick={() => setAll((x) => !x)}>{all ? "Show fewer" : "Show all"}</button>}
+        {moments.length > 6 && <button type="button" className="text-2xs text-loom-muted underline" aria-expanded={all} onClick={() => setAll((x) => !x)}>{all ? "Show fewer" : `Show all ${moments.length}`}</button>}
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
         {shown.map((m) => <MomentCard key={m.id} mo={m} />)}

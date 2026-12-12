@@ -1,8 +1,8 @@
 // =================================================================
-// ExplorerView — Data Table + Overview
+// ExplorerView — Data table
 // =================================================================
-// The default view when a file is selected. Shows a full-width
-// data table with sortable columns and row-level detail.
+// The default view when a file is selected. Full-width table with
+// sortable columns, filters, and row-level detail.
 // =================================================================
 
 "use client";
@@ -22,6 +22,7 @@ import {
   numericMinMaxForColumn,
   parseExplorerNumericFilter,
   remapSelectedRowIndices,
+  explorerVisibleRowCopyText,
 } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
 import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
@@ -47,6 +48,8 @@ function colWidthStorageKey(filePath: string): string {
 
 const ROW_HEIGHT = 28;
 const VIRTUALIZE_THRESHOLD = 30;
+const EMPTY_COLUMNS: string[] = [];
+const EMPTY_RAW_ROWS: (string | number | boolean | null)[][] = [];
 
 type SortDir = "asc" | "desc" | null;
 type SparklineViz = "line" | "histogram";
@@ -220,7 +223,7 @@ export function ExplorerView() {
     viewTimeField,
     viewTimeWindow,
     setStatsFocusColumn,
-    setPanelOpen
+    setPanelOpen,
   } = useLoomStore(
     useShallow((s) => ({
       selectedFile: s.selectedFile,
@@ -346,9 +349,9 @@ export function ExplorerView() {
       setSelectedRowIndices(remapped);
     }
   }, [sampleRows, selectedRowIndices, setSelectedRowIndices]);
-  const allColumns = sampleRows?.columns ?? [];
+  const allColumns = sampleRows?.columns ?? EMPTY_COLUMNS;
   const types = sampleRows?.types;
-  const rawRows = sampleRows?.rows ?? [];
+  const rawRows = sampleRows?.rows ?? EMPTY_RAW_ROWS;
   // Prefer live sample total — mount may leave FileEntry.row_count at 0 until patched.
   const totalRowCount = Math.max(
     selectedFile?.row_count ?? 0,
@@ -365,16 +368,20 @@ export function ExplorerView() {
   const sortDir: SortDir = tableSortDir;
   const [tableEnhance, setTableEnhance] = useState(DEFAULT_TABLE_ENHANCE);
   // On phones, keep header cells lean so columns stay scannable
-  const enhance = isMobile
-    ? {
-      ...tableEnhance,
-      showSparklines: false,
-      showTrendCue: false,
-      showNullRate: false,
-      showValueBars: tableEnhance.showValueBars,
-      showHeat: tableEnhance.showHeat,
-    }
-    : tableEnhance;
+  const enhance = useMemo(
+    () =>
+      isMobile
+        ? {
+            ...tableEnhance,
+            showSparklines: false,
+            showTrendCue: false,
+            showNullRate: false,
+            showValueBars: tableEnhance.showValueBars,
+            showHeat: tableEnhance.showHeat,
+          }
+        : tableEnhance,
+    [isMobile, tableEnhance],
+  );
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; rowIndex: number; colIndex: number } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const columnsToggleRef = useRef<HTMLButtonElement>(null);
@@ -386,6 +393,11 @@ export function ExplorerView() {
   useEffect(() => {
     setFilterInputValues(tableColumnFilters ?? {});
   }, [selectedFile?.path, tableColumnFilters]);
+
+  useEffect(() => {
+    for (const t of Object.values(filterDebounceRef.current)) clearTimeout(t);
+    filterDebounceRef.current = {};
+  }, [selectedFile?.path]);
 
   /** Undo/redo restore filters in the store; mirror them into the filter boxes. */
   const syncFilterInputs = useCallback(() => {
@@ -578,20 +590,24 @@ export function ExplorerView() {
 
   const useVirtual = displayRows.length > VIRTUALIZE_THRESHOLD;
 
-  useEffect(() => {
-    if (focusedRowIndex == null || !tableScrollRef.current) return;
-    const row = tableScrollRef.current.querySelector(
-      `[data-explorer-focus-row="${focusedRowIndex}"]`,
-    );
-    row?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [focusedRowIndex]);
-
+  // eslint-disable-next-line react-hooks/incompatible-library -- virtualizer API is stable; displayRows.length drives row count
   const rowVirtualizer = useVirtualizer({
     count: displayRows.length,
     getScrollElement: () => tableScrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 8,
   });
+
+  useEffect(() => {
+    if (focusedRowIndex == null || !tableScrollRef.current) return;
+    if (useVirtual) {
+      rowVirtualizer.scrollToIndex(focusedRowIndex, { align: "auto" });
+    }
+    const row = tableScrollRef.current.querySelector(
+      `[data-explorer-focus-row="${focusedRowIndex}"]`,
+    );
+    row?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [focusedRowIndex, useVirtual, rowVirtualizer]);
 
   const copyCell = useCallback((rowIndex: number, colIndex: number) => {
     const row = displayRows[rowIndex];
@@ -608,10 +624,10 @@ export function ExplorerView() {
   const copyRow = useCallback((rowIndex: number) => {
     const row = displayRows[rowIndex];
     if (!row) return;
-    const text = row.map((c) => (c === null || c === undefined ? "" : String(c))).join("\t");
+    const text = explorerVisibleRowCopyText(row, columns, allColumns);
     void navigator.clipboard.writeText(text).then(() => setToast("Row copied"));
     setContextMenu(null);
-  }, [displayRows]);
+  }, [displayRows, columns, allColumns, setToast]);
 
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcName, setCalcName] = useState("");
@@ -1223,6 +1239,7 @@ export function ExplorerView() {
                       <label className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 max-md:min-h-10 hover:bg-loom-elevated/60 cursor-pointer text-xs text-loom-text">
                         <input
                           type="checkbox"
+                          aria-label={`Show column ${col}`}
                           checked={visible}
                           onChange={() => {
                             pushTableUndo();
@@ -1509,7 +1526,11 @@ export function ExplorerView() {
                     />
                   </label>
                 </th>
-                <th className="px-2 py-1 text-left text-2xs font-semibold text-loom-muted whitespace-nowrap sticky top-0 left-8 z-20 bg-loom-bg border-b border-loom-border border-r border-loom-border/50 w-10 min-w-10">
+                <th
+                  scope="col"
+                  aria-label="Row number"
+                  className="px-2 py-1 text-left text-2xs font-semibold text-loom-muted whitespace-nowrap sticky top-0 left-8 z-20 bg-loom-bg border-b border-loom-border border-r border-loom-border/50 w-10 min-w-10"
+                >
                   #
                 </th>
                 {columns.map((col, ci) => {
@@ -1566,7 +1587,7 @@ export function ExplorerView() {
                           ? `${col} — on chart as ${chartRole}. Click to sort, right-click or long-press to profile, drag to reorder`
                           : "Click to sort, right-click or long-press to profile, drag to reorder"
                       }
-                      aria-sort={isSorted ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
+                      aria-sort={isSorted ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                     >
                       <div className="flex flex-col gap-0.5">
                         <span className="inline-flex items-center gap-1">
@@ -1589,8 +1610,8 @@ export function ExplorerView() {
                               {sortDir === "asc" ? "↑" : "↓"}
                             </span>
                           )}
-                          {trend === 1 && <span className="text-loom-success font-normal" aria-label="trend up">↑</span>}
-                          {trend === -1 && <span className="text-loom-warning font-normal" aria-label="trend down">↓</span>}
+                          {trend === 1 && <span className="text-loom-success font-normal" aria-label="Trend up">↑</span>}
+                          {trend === -1 && <span className="text-loom-warning font-normal" aria-label="Trend down">↓</span>}
                           {nullP != null && (
                             <button
                               type="button"
@@ -1771,7 +1792,7 @@ export function ExplorerView() {
           <IllustratedEmptyState title="No rows yet">This dataset has no observations. Try another source or refresh it when new data is available.</IllustratedEmptyState>
         ) : (
           <div className="flex items-center justify-center h-full text-sm text-loom-muted">
-            Loading data...
+            Loading data…
           </div>
         )}
       </div>

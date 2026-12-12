@@ -205,6 +205,7 @@ export function DataLibraryAssets({ section }: { section: LibrarySection }) {
               <button
                 type="button"
                 disabled={busy !== null}
+                aria-busy={busy === c.id || undefined}
                 className="loom-btn-primary min-h-11"
                 onClick={async () => {
                   setBusy(c.id);
@@ -352,7 +353,12 @@ export function DataLibraryAssets({ section }: { section: LibrarySection }) {
               </label>
             </span>
             {filtering && (
-              <button type="button" className="discover-clear-inline" onClick={clearBrowse}>
+              <button
+                type="button"
+                className="discover-clear-inline"
+                aria-label="Clear filters"
+                onClick={clearBrowse}
+              >
                 Clear
               </button>
             )}
@@ -531,7 +537,6 @@ export function DataLibraryAssets({ section }: { section: LibrarySection }) {
           <input
             id={searchId}
             type="search"
-            aria-label="Search my data"
             value={browse.query}
             onChange={(e) => patch({ query: e.target.value })}
             placeholder="Find a dataset, topic, or field…"

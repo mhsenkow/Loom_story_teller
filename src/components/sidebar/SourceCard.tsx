@@ -34,6 +34,8 @@ export function SourceCard({ def }: { def: SourceDef }) {
   const health = useLoomStore((s) => s.feedHealth[def.kind]);
   const healthNote = feedHealthNote(health);
   const resting = health?.state === "resting";
+  const patchy = health?.state === "degraded";
+  const showHealthChip = !!(healthNote && (resting || patchy));
   const setSourceStatus = useLoomStore((s) => s.setSourceStatus);
   const setToast = useLoomStore((s) => s.setToast);
   const addRecentFile = useLoomStore((s) => s.addRecentFile);
@@ -143,19 +145,24 @@ export function SourceCard({ def }: { def: SourceDef }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-loom-text leading-tight">
             {def.label}
-            {healthNote && !running && (
+            {showHealthChip && (
               <span
                 title={healthNote}
+                aria-label={healthNote}
                 className={`ml-1.5 align-middle text-2xs font-normal px-1.5 py-px rounded-full border ${
                   resting ? "border-loom-border text-loom-muted" : "border-loom-warning/40 text-loom-warning-text"
                 }`}
               >
-                {resting ? "Resting" : "Patchy"}
+                {resting
+                  ? health?.lastOk
+                    ? `Resting · ${formatLastOkAge(health.lastOk)}`
+                    : "Resting"
+                  : "Patchy"}
               </span>
             )}
           </p>
           {/* Visible, not a tooltip: touch devices never show title text. */}
-          {healthNote && !running && <p className="text-2xs text-loom-muted mt-0.5 leading-snug">{healthNote}</p>}
+          {showHealthChip && !running && <p className="text-2xs text-loom-muted mt-0.5 leading-snug">{healthNote}</p>}
           <p className="text-2xs text-loom-muted mt-0.5 leading-snug">{def.description}</p>
         </div>
         {!running ? (
@@ -230,6 +237,7 @@ export function SourceCard({ def }: { def: SourceDef }) {
               href={def.homepage}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={`${def.attribution} (opens in a new tab)`}
               className="block min-w-0 text-2xs text-loom-label hover:text-loom-accent w-fit"
             >
               {def.attribution}
@@ -239,6 +247,7 @@ export function SourceCard({ def }: { def: SourceDef }) {
             type="button"
             onClick={() => setSchemaOpen((v) => !v)}
             aria-expanded={schemaOpen}
+            aria-label={schemaOpen ? `Hide ${def.label} schema` : `Show ${def.label} schema`}
             className="text-2xs text-loom-muted hover:text-loom-text underline decoration-dotted underline-offset-2"
           >
             {schemaOpen ? "Hide schema" : `${def.columns.length} fields · ${def.grain}`}

@@ -52,12 +52,13 @@ describe("ColumnFieldPicker", () => {
       </div>,
     );
     fireEvent.click(screen.getByRole("button", { name: "X field" }));
-    expect(screen.getByRole("dialog")).toContainElement(
-      screen.getByRole("combobox"),
-    );
+    // Nested picker uses role=dialog; assert against the portal host, not getByRole("dialog").
+    const picker = document.querySelector("[data-loom-field-picker]");
+    expect(picker).toContainElement(screen.getByRole("combobox"));
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit chart" })).toBeInTheDocument();
     expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.querySelector("[data-loom-field-picker]")).toBeNull();
     expect(outerEscape).not.toHaveBeenCalled();
   });
   it("keeps arrow navigation stable with None enabled and skips incompatible fields", () => {

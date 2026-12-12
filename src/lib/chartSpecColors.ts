@@ -1,27 +1,35 @@
-// Apply the live palette to portable Vega specs, including explicit ranges in nested layers.
+// =================================================================
+// chartSpecColors — live palette → portable Vega-Lite specs (export)
+// =================================================================
+// Recursively replaces encoding color ranges/schemes and default mark
+// colors so SVG export matches the on-screen palette.
+// =================================================================
+
 type Spec = Record<string, unknown>;
-const object = (v: unknown): v is Spec =>
+
+const isRecord = (v: unknown): v is Spec =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
+/** Clone `spec` and inject categorical `colors` / continuous `stops` without mutating the source. */
 export function applyChartSpecColors(
   spec: Spec,
   colors: string[],
   stops: string[],
 ): Spec {
   const next = { ...spec };
-  if (object(spec.encoding)) {
+  if (isRecord(spec.encoding)) {
     const encoding = { ...spec.encoding };
-    if (object(encoding.color)) {
+    if (isRecord(encoding.color)) {
       const color = { ...encoding.color };
       if (
         color.field != null ||
         color.aggregate != null ||
         color.datum != null
       ) {
-        const scale = object(color.scale) ? { ...color.scale } : {};
+        const scale = isRecord(color.scale) ? { ...color.scale } : {};
         delete scale.scheme;
         delete scale.reverse;
-        if (color.scale !== null)
+        if (color.scale !== null) {
           color.scale = {
             ...scale,
             range:
@@ -31,16 +39,19 @@ export function applyChartSpecColors(
                   : stops
                 : colors,
           };
-      } else if ("value" in color) color.value = colors[0];
+        }
+      } else if ("value" in color) {
+        color.value = colors[0];
+      }
       encoding.color = color;
     }
     next.encoding = encoding;
   }
-  const encoding = object(next.encoding) ? next.encoding : {};
+  const encoding = isRecord(next.encoding) ? next.encoding : {};
   const mark =
     typeof spec.mark === "string"
       ? { type: spec.mark }
-      : object(spec.mark)
+      : isRecord(spec.mark)
         ? spec.mark
         : null;
   if (
@@ -61,12 +72,14 @@ export function applyChartSpecColors(
     next.mark = { ...mark, color: colors[0] };
   }
   for (const key of ["layer", "concat", "hconcat", "vconcat"]) {
-    if (Array.isArray(spec[key]))
+    if (Array.isArray(spec[key])) {
       next[key] = spec[key].map((child: unknown) =>
-        object(child) ? applyChartSpecColors(child, colors, stops) : child,
+        isRecord(child) ? applyChartSpecColors(child, colors, stops) : child,
       );
+    }
   }
-  if (object(spec.spec))
+  if (isRecord(spec.spec)) {
     next.spec = applyChartSpecColors(spec.spec, colors, stops);
+  }
   return next;
 }

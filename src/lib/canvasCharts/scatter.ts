@@ -4,7 +4,8 @@ import { chartNumber } from "../chartNumbers";
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
-import { fieldLabel, formatAxisTooltip, plotOf, setLegend } from "./plumbing";
+import { fieldLabel, formatAxisTooltip, plotOf, pushHit, setLegend } from "./plumbing";
+import { canvasThemeMuted } from "./chartTheme";
 import { drawLogOmittedPill } from "../chartLooks";
 import { densityAwarePointMarks } from "../chartLayout";
 import { type ChartRenderOpts } from "../chartRenderTypes";
@@ -15,6 +16,7 @@ import { type PointVisualOverrides, drawAxisTicks, drawEmojiMark, drawGridLines,
 import { DEFAULT_COLORS } from "./shared";
 import { directedUnit } from "../channelInvert";
 import { markSymbols } from "../markSymbols";
+import { drawEmptyMessage, resolveChartInk } from "../chartInk";
 
 export function renderFullScatter(
   ctx: CanvasRenderingContext2D,
@@ -60,7 +62,21 @@ export function renderFullScatter(
   const yScaleKind = (opts?.yScale ?? "linear") as YScaleKind;
   if (yScaleKind === "log" && !fit && !sharedBounds) {
     const positive = plotYs.filter(v => v > 0);
-    if (!positive.length) return;
+    if (!positive.length) {
+      if (!opts?.mini) {
+        drawEmptyMessage(
+          ctx,
+          w,
+          h,
+          "Log scale needs positive Y values",
+          resolveChartInk(opts ?? {}),
+          opts?.fontFamily ?? "Inter",
+          false,
+          opts?.axisFontSize,
+        );
+      }
+      return;
+    }
     yMin = Math.min(...positive);
     yMax = Math.max(...positive);
   }
@@ -129,7 +145,9 @@ export function renderFullScatter(
   // Residual mode: zero line; otherwise optional fit line under residual stems
   if (fit) {
     const zy = toSY(0);
-    ctx.strokeStyle = opts?.themeMuted ?? "rgba(128,128,128,0.55)";
+    ctx.save();
+    ctx.strokeStyle = canvasThemeMuted(opts);
+    ctx.globalAlpha = 0.55;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -137,6 +155,7 @@ export function renderFullScatter(
     ctx.lineTo(rect.right, zy);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
   }
 
   const symbols = markSymbols(opts, opts?.fieldNames, rows, nValid);
@@ -155,7 +174,12 @@ export function renderFullScatter(
       if (!catMap.has(k)) catMap.set(k, next++);
       cat = catMap.get(k)!;
     }
-    const dimmed = Boolean(focusList?.length && seriesLabel && !focusList.includes(seriesLabel));
+    const entityDim =
+      opts?.entityFocus != null &&
+      String(r[opts.entityFocus.fieldIdx] ?? "") !== opts.entityFocus.value;
+    const dimmed =
+      entityDim ||
+      Boolean(focusList?.length && seriesLabel && !focusList.includes(seriesLabel));
     let radius = baseRadius;
     if (sizeIdx >= 0) {
       const s = chartNumber(r[sizeIdx]);
@@ -201,7 +225,7 @@ export function renderFullScatter(
       drawMark(ctx, symbol.shape, sx, sy, radius, fillColor, drawAlpha, opts, pointOverrides);
     }
     if (anom?.has(ri)) {
-      ctx.strokeStyle = fillColor ?? cols[0]!;
+      ctx.strokeStyle = fillColor;
       ctx.lineWidth = 1.5;
       ctx.globalAlpha = 0.9;
       ctx.beginPath();
@@ -213,7 +237,7 @@ export function renderFullScatter(
       const cols2 = [fieldLabel(opts, xi), fit ? `${fieldLabel(opts, yi)} residual` : fieldLabel(opts, yi)];
       const vals: (string | number | null)[] = [formatAxisTooltip(opts, xi, x), formatAxisTooltip(opts, yi, y)];
       if (ci >= 0) { cols2.unshift(fieldLabel(opts, ci)); vals.unshift(String(r[ci])); }
-      opts.hits.push({
+      pushHit(opts, {
         shape: "circle", cx: sx, cy: sy, r: Math.max(4, radius),
         match: [[xi, String(r[xi])], [yi, String(r[yi])]],
         rowIndex: sampleIdxOf(ri),

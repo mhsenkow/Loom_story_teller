@@ -4,26 +4,29 @@
 import React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryView } from "../QueryView";
 import { useLoomStore } from "@/lib/store";
+import { isDesktop, queryFile } from "@/lib/tauri";
 
 vi.mock("@/components/SqlEditor", () => ({
   SqlEditor: ({
     value,
     onChange,
     onRun,
+    runEnabled = true,
   }: {
     value: string;
     onChange: (v: string) => void;
     onRun?: () => void;
+    runEnabled?: boolean;
   }) => (
     <textarea
       aria-label="SQL query"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && e.metaKey) onRun?.();
+        if (runEnabled && e.key === "Enter" && e.metaKey) onRun?.();
       }}
     />
   ),
@@ -35,6 +38,7 @@ vi.mock("@/lib/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tauri")>();
   return {
     ...actual,
+    isDesktop: vi.fn(() => false),
     queryFile: vi.fn(),
     streamQuery: vi.fn(),
     sourceQuery: vi.fn(),
@@ -43,6 +47,8 @@ vi.mock("@/lib/tauri", async (importOriginal) => {
 
 describe("QueryView", () => {
   beforeEach(() => {
+    cleanup();
+    vi.mocked(isDesktop).mockReturnValue(false);
     useLoomStore.setState({
       selectedFile: {
         path: "web://uploads/a.csv",
@@ -116,5 +122,35 @@ describe("QueryView", () => {
     fireEvent.contextMenu(screen.getAllByText("a").find((el) => el.tagName === "TD")!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy row" }));
     expect(writeText).toHaveBeenCalledWith("a\t1");
+  });
+
+  it("does not run SQL on web (guard + empty copy)", async () => {
+    vi.mocked(queryFile).mockResolvedValue({
+    columns: ["x"],
+    types: ["VARCHAR"],
+    rows: [["ok"]],
+    total_rows: 1,
+  });
+    render(<QueryView />);
+    expect(screen.queryByText(/Press Execute/i)).toBeNull();
+    expect(screen.getByText(/use the editor above to read and copy queries/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Desktop SQL/i }));
+    expect(queryFile).not.toHaveBeenCalled();
+    const ta = document.querySelector('[aria-label="SQL query"]') as HTMLTextAreaElement;
+    fireEvent.keyDown(ta, { key: "Enter", metaKey: true });
+    expect(queryFile).not.toHaveBeenCalled();
+  });
+
+  it("runs SQL on desktop when Execute is pressed", async () => {
+    vi.mocked(isDesktop).mockReturnValue(true);
+    vi.mocked(queryFile).mockResolvedValue({
+      columns: ["x"],
+      types: ["VARCHAR"],
+      rows: [["ok"]],
+      total_rows: 1,
+    });
+    render(<QueryView />);
+    fireEvent.click(screen.getByRole("button", { name: /^Execute/ }));
+    await vi.waitFor(() => expect(queryFile).toHaveBeenCalled());
   });
 });

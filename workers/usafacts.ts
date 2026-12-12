@@ -25,7 +25,7 @@ type Json = Record<string, unknown>;
 
 const asObj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-/** Finite number or numeric string only — blank, ".", "-" and non-numbers are null. */
+/** Finite number or numeric string only — blank/whitespace and non-numbers are null, never 0 (LOOM-498). */
 const numOrNull = (v: unknown): number | null => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v !== "string") return null;

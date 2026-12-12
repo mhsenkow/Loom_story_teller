@@ -86,8 +86,9 @@ export interface ChartLinkChart {
 
 export interface ChartLink {
   /**
-   * Dataset path: `stream://…`, `mock://…`, `web://…`, or `file:<name>` for a
-   * local file (only the file name is shared, never the sender's folder).
+   * Dataset path: `stream://…`, `mock://…`, `web://…`, `metric://…` (discover
+   * cross-feed snapshot), or `file:<name>` for a local file (only the file name
+   * is shared, never the sender's folder).
    */
   src: string;
   /** Remote CSV URL for catalog datasets (`web://…`) so another device can refetch it. */
@@ -149,25 +150,33 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v !== 
 /** Dataset path as shared: local files keep only their name. */
 export function chartLinkSrc(file: Pick<FileEntry, "path" | "name">): string {
   const p = file.path;
-  if (/^(stream|mock|web):\/\//.test(p)) return p;
+  if (/^(stream|mock|web|metric):\/\//.test(p)) return p;
   return `file:${file.name || p.split(/[\\/]/).pop() || p}`;
 }
 
 /** Can a recipient on another device reopen this dataset without the sender's files? */
 export function isPortableChartLink(link: Pick<ChartLink, "src" | "url">): boolean {
-  return link.src.startsWith("stream://") || link.src.startsWith("mock://") || (link.src.startsWith("web://") && !!link.url);
+  return (
+    link.src.startsWith("stream://") ||
+    link.src.startsWith("mock://") ||
+    link.src.startsWith("metric://") ||
+    (link.src.startsWith("web://") && !!link.url)
+  );
 }
 
 /** Does the open file satisfy this link's dataset? */
 export function chartLinkMatchesFile(link: Pick<ChartLink, "src">, file: Pick<FileEntry, "path" | "name"> | null): boolean {
   if (!file) return false;
   if (link.src === file.path) return true;
+  if (link.src.startsWith("metric://") && file.path.startsWith("metric://")) {
+    return link.src === file.path;
+  }
   return link.src.startsWith("file:") && link.src.slice(5) === file.name;
 }
 
 /** Short label for the dataset a link needs ("USGS Quakes" style labels live in the UI). */
 export function chartLinkDatasetLabel(link: Pick<ChartLink, "src">): string {
-  return link.src.replace(/^(stream|mock|web):\/\//, "").replace(/^file:/, "");
+  return link.src.replace(/^(stream|mock|web|metric):\/\//, "").replace(/^file:/, "");
 }
 
 function cleanVisual(v: ChartVisualOverrides | undefined): Record<string, Primitive> | undefined {

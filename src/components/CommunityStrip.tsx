@@ -6,8 +6,7 @@
 // Shows the best-received charts and the freshest comments so people run
 // into each other's finds. A loved chart opens as its discover story when
 // one matches, otherwise from its saved recipe on the live feed. Links
-// switch the grid to the community sorts (favorites / discussed / least
-// liked) — the "best vs worst" view.
+// switch the grid to community sorts (favorites, discussed, divisive, least liked).
 //
 // Titles are never taken from the server: they are this device's own
 // story headline, or a plain description built from the recipe's columns.
@@ -84,7 +83,7 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
 
   if (!loved.length && !chatter.length) {
     return (
-      <p className="community-invite">
+      <p className="community-invite" role="note">
         <span aria-hidden>▲▼</span> Vote on charts you like or don’t — the most-loved rise to the top for everyone. No account needed.
       </p>
     );
@@ -95,10 +94,10 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
       <header className="community-strip-head">
         <h3 id="community-strip-title">From the community</h3>
         <nav aria-label="Community views" className="community-strip-links">
-          <button type="button" onClick={() => onBrowse("community")}>Favorites</button>
-          <button type="button" onClick={() => onBrowse("discussed")}>Most discussed</button>
-          <button type="button" onClick={() => onBrowse("divisive")}>Divisive</button>
-          <button type="button" onClick={() => onBrowse("leastLiked")}>Least liked</button>
+          <button type="button" aria-label="Browse community favorites" onClick={() => onBrowse("community")}>Favorites</button>
+          <button type="button" aria-label="Browse most discussed charts" onClick={() => onBrowse("discussed")}>Most discussed</button>
+          <button type="button" aria-label="Browse divisive charts" onClick={() => onBrowse("divisive")}>Divisive</button>
+          <button type="button" aria-label="Browse least liked charts" onClick={() => onBrowse("leastLiked")}>Least liked</button>
         </nav>
       </header>
       <div className="community-strip-body">
@@ -106,7 +105,12 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
           <ol className="community-loved" aria-label="Most loved charts">
             {loved.map((item) => (
               <li key={item.key} data-social-key={item.key}>
-                <button type="button" onClick={() => openItem(item)} title={`${item.up} up · ${item.down} down`}>
+                <button
+                  type="button"
+                  onClick={() => openItem(item)}
+                  title={`${item.up} up · ${item.down} down`}
+                  aria-label={`Open chart: ${titleOf(item.key, item.link)}`}
+                >
                   <span className="community-loved-score" aria-label={`${item.up - item.down} net votes`}>
                     ▲ {formatSocialCount(item.up - item.down)}
                   </span>
@@ -125,7 +129,11 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
               const title = titleOf(c.key, c.link);
               return (
                 <li key={c.id}>
-                  <button type="button" onClick={() => openThread({ key: c.key, title, link: c.link ?? undefined })}>
+                  <button
+                    type="button"
+                    aria-label={`View discussion on ${title}`}
+                    onClick={() => openThread({ key: c.key, title, link: c.link ?? undefined })}
+                  >
                     <span className="community-chatter-body">“{c.body}”</span>
                     <span className="community-chatter-meta">
                       {c.name} · {formatSocialAgo(c.at)} · on {title}

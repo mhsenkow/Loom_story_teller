@@ -1,3 +1,7 @@
+// =================================================================
+// ShareTargetIngest — PWA share target → browser import flow
+// =================================================================
+
 "use client";
 
 import { useEffect, useRef } from "react";
@@ -16,19 +20,22 @@ export function ShareTargetIngest({ onFiles }: { onFiles: (files: File[]) => voi
     if (!token) return;
     started.current = true;
     void (async () => {
-      const file = await loadSharedTargetFile(token);
-      if (!file) {
-        setToast("Shared file not found — import from Files instead");
-        return;
+      try {
+        const file = await loadSharedTargetFile(token);
+        if (!file) {
+          setToast("Shared file not found — import from Files instead");
+          return;
+        }
+        if (!isSupportedWebUpload(file.name)) {
+          setToast("That shared file type is not supported — try CSV or JSON");
+          return;
+        }
+        onFiles([file]);
+        setToast(`Imported shared file “${file.name}”`);
+      } finally {
+        const clean = window.location.hash.replace(/[#&]?ingest=share:[^&]+/, "");
+        window.history.replaceState(null, "", window.location.pathname + window.location.search + clean);
       }
-      if (!isSupportedWebUpload(file.name)) {
-        setToast("That shared file type is not supported — try CSV or JSON");
-        return;
-      }
-      onFiles([file]);
-      setToast(`Imported shared file “${file.name}”`);
-      const clean = window.location.hash.replace(/[#&]?ingest=share:[^&]+/, "");
-      window.history.replaceState(null, "", window.location.pathname + window.location.search + clean);
     })();
   }, [onFiles, setToast]);
 

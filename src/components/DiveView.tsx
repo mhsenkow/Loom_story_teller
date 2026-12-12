@@ -263,10 +263,7 @@ export function DiveView() {
       useLoomStore.getState().setDiveQuery({ src: link.src, query: link.query });
     };
     window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (window.location.hash.startsWith("#dive=")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    };
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   const timeCols = profiles.filter((p) => p.kind === "time");
@@ -321,7 +318,6 @@ export function DiveView() {
     (column: string, value: string, exclude: boolean) => drill(column, value, exclude || (isMobile && tapExclude)),
     [drill, isMobile, tapExclude],
   );
-
 
   const zoomTo = useCallback(
     (a: number, b: number) => {
@@ -512,6 +508,7 @@ export function DiveView() {
       {/* ── Query builder ───────────────────────────────────────── */}
       <aside
         ref={asideRef}
+        aria-label="Dive query builder"
         className={`shrink-0 border-loom-border overflow-y-auto p-3 space-y-4 bg-loom-surface/40 ${wide ? "border-r" : "max-h-[42%] border-b"}`}
         style={wide ? { width: sideW } : undefined}
       >
@@ -815,7 +812,7 @@ export function DiveView() {
               })}
               {!query.metrics.some((m) => m.agg === "count") && (
                 <label className="flex items-center gap-1.5 text-2xs text-loom-muted">
-                  <input type="checkbox" checked={query.hits !== false} onChange={(e) => update({ hits: e.target.checked })} className="accent-[var(--loom-accent)]" />
+                  <input type="checkbox" checked={query.hits !== false} onChange={(e) => update({ hits: e.target.checked })} className="accent-[var(--loom-accent)]" aria-label="Show hits (rows per group) in the table" />
                   Show hits (rows per group) in the table
                 </label>
               )}
@@ -900,7 +897,7 @@ export function DiveView() {
       )}
 
       {/* ── Results ─────────────────────────────────────────────── */}
-      <section className="flex-1 min-w-0 min-h-0 flex flex-col">
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col" aria-label="Dive results">
         <ViewCohortBar surface="dive" />
         <header className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-loom-border">
           <nav className="loom-seg" aria-label="Dive view">
@@ -957,6 +954,7 @@ export function DiveView() {
               );
             }}
             title="Inspect matched Dive rows in Explorer"
+            aria-label="Open matched rows in Explorer"
           >
             Explorer
           </button>
@@ -968,7 +966,6 @@ export function DiveView() {
               onClick={() => {
                 const st = useLoomStore.getState();
                 const m = query.metrics[query.orderBy ?? 0] ?? query.metrics[0]!;
-                const kind = sourceKindFromPath(path)!;
                 const aggMap: Record<string, YAggregateOption> = {
                   avg: "mean",
                   sum: "sum",
@@ -1108,7 +1105,7 @@ function TimeBound({ label, value, onCommit }: { label: string; value: string; o
       />
       <datalist id={listId}>
         {(label === "To" ? ["latest", "now", ...DIVE_TIME_PRESETS] : DIVE_TIME_PRESETS).map((p) => (
-          <option key={p} value={p} />
+          <option key={p} value={p} aria-label={p} />
         ))}
       </datalist>
     </label>
@@ -1439,7 +1436,7 @@ function DiveSamples({
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                   {cols.map((c) => (
                     <label key={c} className="flex items-center gap-1 text-2xs text-loom-text font-mono">
-                      <input type="checkbox" checked={!visible || visible.includes(c)} onChange={() => toggle(c)} className="accent-[var(--loom-accent)]" />
+                      <input type="checkbox" checked={!visible || visible.includes(c)} onChange={() => toggle(c)} className="accent-[var(--loom-accent)]" aria-label={c} />
                       {c}
                     </label>
                   ))}

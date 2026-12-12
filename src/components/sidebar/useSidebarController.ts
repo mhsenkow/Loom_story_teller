@@ -1,11 +1,14 @@
 "use client";
 
+// Sidebar drawer state and handlers: folder mount, web ingest, linked device folder, recents, URL import.
+
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useSidebarOverlays } from "@/lib/useMediaQuery";
-import { useLoomStore, type FileEntry } from "@/lib/store";
+import { useLoomStore, type ColumnInfo, type FileEntry, type QueryResult } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
-import { pickFolder, scanFolder, inspectFile, isDesktop, fetchCsvTextWeb, streamStart, streamSnapshot, sourceStart, sourceSnapshot, type SourceKind } from "@/lib/tauri";
+import { pickFolder, scanFolder, inspectFile, isDesktop, fetchCsvTextWeb, streamStart, sourceStart, sourceSnapshot, type SourceKind } from "@/lib/tauri";
+import { wikiStreamSnapshotWithRetry } from "@/lib/streamSnapshotRetry";
 import { getRecentFiles as getPersistedRecentFiles } from "@/lib/persist";
 import { activateDataset } from "@/lib/datasetPipeline";
 import { formatWebImportError } from "@/lib/webImportUi";
@@ -22,6 +25,7 @@ import { reconcileLinkedFolder, formatLinkedFolderReconcileToast, type LinkedFil
 import { formatWebBatchImportToast } from "@/lib/webBatchImport";
 import { ipcErrorMessage, leaveSourcesShowChart } from "./shared";
 import { LOOM_LOAD_CSV_EVENT, LOOM_OPEN_RECENT_EVENT, type LoomLoadCsvDetail, type LoomOpenRecentDetail } from "@/lib/loomDatasetEvents";
+
 export function useSidebarController() {
   const {
     mountedFolder,
@@ -159,7 +163,7 @@ export function useSidebarController() {
 
   async function commitWebInspect(
     entry: FileEntry,
-    inspect: { stats: import("@/lib/store").ColumnInfo[]; sample: import("@/lib/store").QueryResult },
+    inspect: { stats: ColumnInfo[]; sample: QueryResult },
     opts?: { replaceCache?: boolean; importId?: number },
   ) {
     if (opts?.importId != null && !isActiveWebImport(opts.importId)) return;
@@ -200,7 +204,7 @@ export function useSidebarController() {
     const { importId, signal } = startBrowserImport();
     setIsScanning(true);
     try {
-      const cache: Record<string, { stats: import("@/lib/store").ColumnInfo[]; sample: import("@/lib/store").QueryResult }> = {};
+      const cache: Record<string, { stats: ColumnInfo[]; sample: QueryResult }> = {};
       const entries: FileEntry[] = [];
       const errors: string[] = [];
       const diagNotes: string[] = [];
@@ -347,22 +351,48 @@ export function useSidebarController() {
     setOpeningRecentPath(file.path);
     setToast(`Opening ${file.name}…`);
     try {
-    if (file.path.startsWith('combination://')) {
-      const recipe = useLoomStore.getState().dataLibrary.combinations.find(c => file.path === `combination://${c.id}`);
-      if (!recipe) { setToast('This combination was removed. Create a new one in the Data library.'); return; }
-      try { await (await import('@/lib/dataLibraryRuntime')).openCombination(recipe); }
-      catch (error) { setToast(error instanceof Error ? error.message : 'Could not refresh the combination.'); }
-      return;
-    }
-    // Live stream / poll source — reconnect and snapshot into Chart.
-    if (file.path.startsWith("stream://")) {
-      const kind = file.path.replace(/^stream:\/\//, "") as SourceKind | "wiki";
-      try {
-        if (kind === "wiki") {
-          await streamStart();
-          const snap = await streamSnapshot(500);
+      if (file.path.startsWith("combination://")) {
+        const recipe = useLoomStore.getState().dataLibrary.combinations.find(
+          (c) => file.path === `combination://${c.id}`,
+        );
+        if (!recipe) {
+          setToast("This combination was removed. Create a new one in the Data library.");
+          return;
+        }
+        try {
+          await (await import("@/lib/dataLibraryRuntime")).openCombination(recipe);
+        } catch (error) {
+          setToast(error instanceof Error ? error.message : "Couldn't refresh the combination.");
+        }
+        return;
+      }
+      // Live stream / poll source — reconnect and snapshot into Chart.
+      if (file.path.startsWith("stream://")) {
+        const kind = file.path.replace(/^stream:\/\//, "") as SourceKind | "wiki";
+        try {
+          if (kind === "wiki") {
+            await streamStart();
+            const snap = await wikiStreamSnapshotWithRetry(500);
+            if (!snap.sample.rows.length) {
+              setToast("Wikipedia Live is starting — tap Chart it in the Data library in a few seconds");
+              setDataRegionOpen(true);
+              setDataSourcesExpanded(true);
+              return;
+            }
+            activateDataset({
+              file: { ...file, row_count: snap.sample.total_rows },
+              stats: snap.stats,
+              sample: snap.sample,
+              shortlist: { type: "stream" },
+            });
+            leaveSourcesShowChart();
+            setToast(`Reopened ${file.name}`);
+            return;
+          }
+          await sourceStart(kind);
+          const snap = await sourceSnapshot(kind, SOURCE_EXPLORE_ROWS);
           if (!snap.sample.rows.length) {
-            setToast("Wikipedia Live is starting — tap Chart it in the Data library in a few seconds");
+            setToast(`${file.name} is connecting — tap Chart it when rows appear`);
             setDataRegionOpen(true);
             setDataSourcesExpanded(true);
             return;
@@ -371,123 +401,105 @@ export function useSidebarController() {
             file: { ...file, row_count: snap.sample.total_rows },
             stats: snap.stats,
             sample: snap.sample,
-            shortlist: { type: "stream" },
+            shortlist: { type: "source", kind },
           });
           leaveSourcesShowChart();
           setToast(`Reopened ${file.name}`);
+        } catch (e) {
+          setToast(`Couldn’t reopen: ${ipcErrorMessage(e)}`);
+        }
+        return;
+      }
+
+      // Web / mock: prefer in-memory inspect cache, else re-fetch remote URL.
+      if (file.path.startsWith("web://") || file.path.startsWith("mock://")) {
+        const state = useLoomStore.getState();
+        const cached = state.webFileCache[file.path];
+        // Store may have dropped sourceUrl on older entries — recover from disk.
+        let sourceUrl = file.sourceUrl;
+        if (!sourceUrl) {
+          sourceUrl = getPersistedRecentFiles().find((f) => f.path === file.path)?.sourceUrl;
+        }
+        if (cached) {
+          const inList = state.files.some((f) => f.path === file.path);
+          if (!inList) {
+            setMountedFolder(file.path.startsWith("mock://") ? "mock://demo-folder" : WEB_VAULT_PATH);
+            setFiles([
+              ...state.files.filter((f) => f.path !== file.path),
+              { ...file, sourceUrl: sourceUrl ?? file.sourceUrl },
+            ]);
+          }
+          activateDataset({
+            file: { ...file, sourceUrl: sourceUrl ?? file.sourceUrl },
+            stats: cached.stats,
+            sample: cached.sample,
+          });
+          setViewMode("chart");
+          leaveSourcesShowChart();
+          setToast(`Opened ${file.name}`);
           return;
         }
-        await sourceStart(kind);
-        const snap = await sourceSnapshot(kind, SOURCE_EXPLORE_ROWS);
-        if (!snap.sample.rows.length) {
-          setToast(`${file.name} is connecting — tap Chart it when rows appear`);
-          setDataRegionOpen(true);
-          setDataSourcesExpanded(true);
+        // Durable IndexedDB restore for local uploads after refresh
+        if (file.path.startsWith("web://")) {
+          const disk = await getWebFileInspect(file.path);
+          if (disk) {
+            const inspect = { stats: disk.stats, sample: disk.sample };
+            setWebFileCache({ ...state.webFileCache, [file.path]: inspect });
+            await commitWebInspect(
+              {
+                ...file,
+                extension: disk.extension || file.extension,
+                row_count: disk.sample.total_rows ?? disk.sample.rows.length,
+                size_bytes: disk.sizeBytes || file.size_bytes,
+                sourceUrl: sourceUrl ?? file.sourceUrl,
+              },
+              inspect,
+            );
+            setToast(`Reopened ${file.name}`);
+            return;
+          }
+        }
+        if (sourceUrl) {
+          await handleLoadRemoteCsv(sourceUrl, file.name);
           return;
         }
-        activateDataset({
-          file: { ...file, row_count: snap.sample.total_rows },
-          stats: snap.stats,
-          sample: snap.sample,
-          shortlist: { type: "source", kind },
-        });
-        leaveSourcesShowChart();
-        setToast(`Reopened ${file.name}`);
+        if (file.path.startsWith("mock://")) {
+          const result = await inspectFile(file.path);
+          activateDataset({ file, stats: result.stats, sample: result.sample });
+          addRecentFile(file);
+          leaveSourcesShowChart();
+          return;
+        }
+        // Dead recent (local upload or pre-sourceUrl catalog) — prune so it stops teasing.
+        const pruned = state.recentFiles.filter((f) => f.path !== file.path);
+        useLoomStore.getState().setRecentFiles(pruned);
+        setToast("That recent file can’t be reopened here — open it again from the Data library.");
+        return;
+      }
+
+      const parent = file.path.includes("/") ? file.path.replace(/\/[^/]+$/, "") : "";
+      if (mountedFolder === parent && files.some((f) => f.path === file.path)) {
+        await handleSelectFile(file);
+        return;
+      }
+      if (!parent) {
+        setToast("Can’t reopen that path — mount the folder again.");
+        return;
+      }
+      setMountedFolder(parent);
+      setIsScanning(true);
+      try {
+        const result = await scanFolder(parent);
+        setFiles(result);
+        const found = result.find((f) => f.path === file.path);
+        if (found) await handleSelectFile(found);
+        else setToast("File not found in that folder.");
       } catch (e) {
-        setToast(`Couldn’t reopen: ${ipcErrorMessage(e)}`);
+        console.error("Open recent failed:", e);
+        setToast("Couldn’t reopen that file. Mount the folder again.");
+      } finally {
+        setIsScanning(false);
       }
-      return;
-    }
-
-    // Web / mock: prefer in-memory inspect cache, else re-fetch remote URL.
-    if (file.path.startsWith("web://") || file.path.startsWith("mock://")) {
-      const state = useLoomStore.getState();
-      const cached = state.webFileCache[file.path];
-      // Store may have dropped sourceUrl on older entries — recover from disk.
-      let sourceUrl = file.sourceUrl;
-      if (!sourceUrl) {
-        sourceUrl = getPersistedRecentFiles().find((f) => f.path === file.path)?.sourceUrl;
-      }
-      if (cached) {
-        const inList = state.files.some((f) => f.path === file.path);
-        if (!inList) {
-          setMountedFolder(file.path.startsWith("mock://") ? "mock://demo-folder" : WEB_VAULT_PATH);
-          setFiles([
-            ...state.files.filter((f) => f.path !== file.path),
-            { ...file, sourceUrl: sourceUrl ?? file.sourceUrl },
-          ]);
-        }
-        activateDataset({
-          file: { ...file, sourceUrl: sourceUrl ?? file.sourceUrl },
-          stats: cached.stats,
-          sample: cached.sample,
-        });
-        setViewMode("chart");
-        leaveSourcesShowChart();
-        setToast(`Opened ${file.name}`);
-        return;
-      }
-      // Durable IndexedDB restore for local uploads after refresh
-      if (file.path.startsWith("web://")) {
-        const disk = await getWebFileInspect(file.path);
-        if (disk) {
-          const inspect = { stats: disk.stats, sample: disk.sample };
-          setWebFileCache({ ...state.webFileCache, [file.path]: inspect });
-          await commitWebInspect(
-            {
-              ...file,
-              extension: disk.extension || file.extension,
-              row_count: disk.sample.total_rows ?? disk.sample.rows.length,
-              size_bytes: disk.sizeBytes || file.size_bytes,
-              sourceUrl: sourceUrl ?? file.sourceUrl,
-            },
-            inspect,
-          );
-          setToast(`Reopened ${file.name}`);
-          return;
-        }
-      }
-      if (sourceUrl) {
-        await handleLoadRemoteCsv(sourceUrl, file.name);
-        return;
-      }
-      if (file.path.startsWith("mock://")) {
-        const result = await inspectFile(file.path);
-        activateDataset({ file, stats: result.stats, sample: result.sample });
-        addRecentFile(file);
-        leaveSourcesShowChart();
-        return;
-      }
-      // Dead recent (local upload or pre-sourceUrl catalog) — prune so it stops teasing.
-      const pruned = state.recentFiles.filter((f) => f.path !== file.path);
-      useLoomStore.getState().setRecentFiles(pruned);
-      setToast("That recent file can’t be reopened here — open it again from the Data library.");
-      return;
-    }
-
-    const parent = file.path.includes("/") ? file.path.replace(/\/[^/]+$/, "") : "";
-    if (mountedFolder === parent && files.some((f) => f.path === file.path)) {
-      await handleSelectFile(file);
-      return;
-    }
-    if (!parent) {
-      setToast("Can’t reopen that path — mount the folder again.");
-      return;
-    }
-    setMountedFolder(parent);
-    setIsScanning(true);
-    try {
-      const result = await scanFolder(parent);
-      setFiles(result);
-      const found = result.find((f) => f.path === file.path);
-      if (found) await handleSelectFile(found);
-      else setToast("File not found in that folder.");
-    } catch (e) {
-      console.error("Open recent failed:", e);
-      setToast("Couldn’t reopen that file. Mount the folder again.");
-    } finally {
-      setIsScanning(false);
-    }
     } finally {
       setOpeningRecentPath(null);
     }
@@ -513,7 +525,10 @@ export function useSidebarController() {
       const result = cached ?? await inspectFile(file.path, 2500);
       if (useLoomStore.getState().selectedFile?.path !== file.path) return;
       activateDataset({ file, stats: result.stats, sample: result.sample, inspectingFilePath: null });
-      if (useLoomStore.getState().dataRegionOpen) { setDataRegionOpen(false); setDataSourcesExpanded(false); }
+      if (useLoomStore.getState().dataRegionOpen) {
+        setDataRegionOpen(false);
+        setDataSourcesExpanded(false);
+      }
       // Only remember files that actually opened, so a broken file can't
       // become the session the next launch tries to resume.
       addRecentFile(file);

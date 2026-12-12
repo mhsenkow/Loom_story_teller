@@ -63,4 +63,10 @@ describe("workerCatalogPolicy", () => {
     }
     expect(sourcePayloadCacheable("buoys", columnar([]))).toBe(false);
   });
+
+  it("rejects empty EONET events and unknown JSON shapes", () => {
+    expect(sourcePayloadCacheable("eonet", JSON.stringify({ events: [] }))).toBe(false);
+    expect(sourcePayloadCacheable("eonet", JSON.stringify({ events: [{ id: "1" }] }))).toBe(true);
+    expect(sourcePayloadCacheable("covid", JSON.stringify({ note: "maintenance" }))).toBe(false);
+  });
 });

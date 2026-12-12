@@ -402,6 +402,7 @@ describe("handlePublishStory", () => {
       headers: {
         "Content-Type": "application/json",
         Origin: "https://localhost",
+        "Sec-Fetch-Site": "cross-site",
       },
       body: JSON.stringify({ html }),
     });
@@ -421,6 +422,7 @@ describe("handlePublishStory", () => {
       headers: {
         "Content-Type": "application/json",
         Origin: "https://loom.ibm.io",
+        "Sec-Fetch-Site": "same-origin",
       },
       body: JSON.stringify({ html }),
     });
@@ -437,6 +439,7 @@ describe("handlePublishStory", () => {
       headers: {
         "Content-Type": "application/json",
         Origin: "https://evil.example.com",
+        "Sec-Fetch-Site": "cross-site",
       },
       body: JSON.stringify({ html }),
     });
@@ -567,13 +570,22 @@ describe("storyMutationAuthorized", () => {
     expect(storyMutationAuthorized(req, makeEnv())).toBe(true);
   });
 
-  it("allows approved origin without token", async () => {
+  it("allows approved origin with Sec-Fetch-Site", async () => {
+    const { storyMutationAuthorized } = await importHandlers();
+    const req = makeRequest("https://loom.ibm.io/api/stories", {
+      method: "POST",
+      headers: { Origin: "https://loom.ibm.io", "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(storyMutationAuthorized(req, makeEnv())).toBe(true);
+  });
+
+  it("rejects approved origin without Sec-Fetch-Site", async () => {
     const { storyMutationAuthorized } = await importHandlers();
     const req = makeRequest("https://loom.ibm.io/api/stories", {
       method: "POST",
       headers: { Origin: "https://loom.ibm.io" },
     });
-    expect(storyMutationAuthorized(req, makeEnv())).toBe(true);
+    expect(storyMutationAuthorized(req, makeEnv())).toBe(false);
   });
 
   it("rejects wrong token and wrong origin", async () => {
@@ -583,6 +595,7 @@ describe("storyMutationAuthorized", () => {
       headers: {
         Authorization: "Bearer wrong-token",
         Origin: "https://evil.example.com",
+        "Sec-Fetch-Site": "cross-site",
       },
     });
     expect(storyMutationAuthorized(req, makeEnv())).toBe(false);

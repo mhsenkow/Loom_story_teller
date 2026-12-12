@@ -1,5 +1,8 @@
 # Loom — Data Storyteller
 
+[![CI](https://img.shields.io/github/actions/workflow/status/mhsenkow/Loom_story_teller/ci.yml?branch=main&label=CI)](https://github.com/mhsenkow/Loom_story_teller/actions/workflows/ci.yml?query=branch%3Amain)
+[![Live](https://img.shields.io/badge/live-loom.ibm.io-2ea44f)](https://loom.ibm.io)
+
 **Find interesting data, turn it into a readable chart, and share it — in your browser, on your phone, or as a macOS app.**
 
 **▶ Try it: [loom.ibm.io](https://loom.ibm.io)** — no install. Live earthquakes, flights, Wikipedia edits, crypto, and weather are one click away, or load your own CSVs.
@@ -8,7 +11,7 @@
 
 The desktop app (Tauri + DuckDB) adds folder mounting, millions of rows, SQL over CSV/Parquet, and WebGPU scatter. Charts are Vega-Lite specs drawn on Canvas / WebGPU; export PNG, SVG, or a link that reopens the exact chart.
 
-**Contributors & AI agents:** See [DOCS.md](DOCS.md) for architecture and [AGENTS.md](AGENTS.md) for a concise repo map and conventions. Platform support: [docs/CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md). Verification gates: [docs/DEPLOYMENT_GATES.md](docs/DEPLOYMENT_GATES.md).
+**Contributors & AI agents:** See [DOCS.md](DOCS.md) for architecture, [AGENTS.md](AGENTS.md) for a concise repo map and conventions, and [IMPROVEMENTS.md](IMPROVEMENTS.md) for where backlog lives. Platform support: [docs/CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md). Verification gates: [docs/DEPLOYMENT_GATES.md](docs/DEPLOYMENT_GATES.md).
 
 ---
 
@@ -54,7 +57,7 @@ The desktop app (Tauri + DuckDB) adds folder mounting, millions of rows, SQL ove
 - **3D camera controls** — Orbit scatter, cubes, globes and globe trails have Perspective / Front / Side / Above views, zoom buttons and Reset. Drag to rotate, pinch or scroll to zoom; focus the chart and use Shift + arrows to rotate, + / − to zoom, and 0 to reset. Plain arrows still inspect marks. Controls stay outside the plotted data and PNG exports.
 - **Data cube 3D** — Pick **Rows**, **Columns**, and **Depth** (any column type: categories, numbers, dates are binned to ≤12 slots) plus an optional **Value** with Sum / Average / Min / Max (default: row count). Each non-empty cell is a voxel sized and colored by its value. Drag to orbit, scroll to zoom, hover a voxel for its row · column · depth and value. Renders with WebGPU when available (Canvas 2D fallback for exports and thumbnails).
   - **Pivot it** — drag the **Rows / Columns / Depth** chips onto each other (or click two, or **↻ Pivot** to rotate all three) and the voxels fly to their new positions; drop a Schema column on a chip to replace that axis. **Slice** a depth layer with ◀ ▶, `[` / `]`, or by clicking a voxel (other layers ghost; Esc for all). **▦ Table** docks a linked pivot table (rows × columns for the slice, or rolled up across depth, with row / column / grand totals) — hover a cell to light its voxels.
-- **Export** — Copy or download PNG/SVG; copy chart config as JSON. Annotations and custom ref lines are per chart.
+- **Export** — Copy or download PNG/SVG; copy chart config as JSON. Annotations and custom ref lines are per chart. Share and Export show whether the Vega-Lite spec is **native**, a **stand-in**, or **none** for that chart type ([portability matrix](docs/PORTABLE_SPEC_PARITY_2026-10-12.md)).
 
 ### Dive (Scuba-style slice and dice)
 - **Ask questions by clicking** — pick a **time window** (last 15 min → last year, ending at the newest row, or **Custom** with absolute or relative bounds like `-3 hours` / `yesterday`), **filters**, **group by** (nested), and **metrics** (count, count distinct, sum, avg, min, max, **p5 … p99.9**; min / max / avg also work on time columns as first / last seen). Results update instantly.
@@ -114,10 +117,10 @@ How these were captured (and how to refresh them): [docs/screenshots/README.md](
 ### Prerequisites
 
 - **macOS 14+** (Sonoma) with Apple Silicon recommended
-- **Rust** 1.75+ (`rustup`)
-- **Node.js** 24.x (e.g. `nvm`)
-- **Tauri CLI**: `cargo install tauri-cli`
-- **Docker** (optional, for containerized web UI)
+- **Rust** 1.75+ (`rustup`; CI uses `stable`)
+- **Node.js** 24 (`.nvmrc` / `engines`: `>=24 <25`; e.g. `nvm use`)
+- **Tauri CLI**: shipped as `@tauri-apps/cli` after `make setup` (invoked via `npm run tauri` / `make spin`)
+- **Docker** (optional) — static web UI only; see Docker notes below
 
 ### First time
 
@@ -142,6 +145,10 @@ Run `make` (or `make help`) to list all commands. Every target uses a weaving me
 | `make spin` | Full dev: Tauri + Next.js hot reload; starts Ollama in background if available |
 | `make thread` | Frontend-only dev (no Rust) — good for UI work and web-only testing |
 | `npx wrangler dev --port 8787` + `LOOM_DEV_API=http://localhost:8787 npm run dev` | Web dev with the Worker’s `/api/*` + `/s/*` (live feeds, catalog search, share links) proxied locally |
+| `make tablet` | iOS simulator / device (Tauri web-parity shell) |
+| `make phone` | Android Studio / device (Capacitor web-parity shell) |
+| `make phone-sync` | Rebuild web export + `cap sync android` (no AAB) |
+| `make thread-mcp` | Local MCP Worker on :8787 |
 | `make warp` | Rust backend type-check only (`cargo check`) |
 | `make setup` | First-time: install npm deps and fetch Rust deps |
 
@@ -150,9 +157,11 @@ Run `make` (or `make help`) to list all commands. Every target uses a weaving me
 | Command | Description |
 |--------|-------------|
 | `make weave` | Production build → `.app` bundle |
+| `make weave-mas` | Mac App Store `.pkg` (sandbox + user-selected folders) |
 | `make weave-web` | Static web export only (output in `./out`) |
 | `make weave-rust` | Rust release binary only |
 | `make tablet-weave` | iOS App Store IPA (Tauri) |
+| `make tablet-xcode` | Open iOS project in Xcode for Archive / TestFlight |
 | `make phone-weave` | Android Play Store AAB (Capacitor) — see `android/PLAY_STORE.md` |
 
 ### Data
@@ -165,21 +174,22 @@ Run `make` (or `make help`) to list all commands. Every target uses a weaving me
 
 ### Docker
 
+Static Next.js export served with `serve` on **http://localhost:3000**. The image does **not** include the Cloudflare Worker — `/api/*` and `/s/*` (catalog, live feeds, fetch-csv, stories, feedback) need a separate `wrangler dev` or the hosted Worker at [loom.ibm.io](https://loom.ibm.io).
+
 | Command | Description |
 |--------|-------------|
-| `make shuttle` | Build and run web UI in Docker |
+| `make shuttle` | Build and run web UI in Docker (`docker compose up --build`) |
 | `make shuttle-build` | Build Docker image only |
 | `make shuttle-down` | Stop containers |
-| `make shuttle-shell` | Shell into running container |
+| `make shuttle-shell` | Shell into running `loom-web` container |
 
 ### Cloud (Cloudflare)
 
 | Command | Description |
 |--------|-------------|
-| `make loft` | Build static export and deploy to Cloudflare Workers |
+| `make loft` | Run `check-ts` + Worker check + tests, then build + deploy to Cloudflare Workers |
 | `make loft-mcp` | Deploy Loom MCP / ChatGPT plugin Worker |
-| `make loft-dry` | Same build, dry-run deploy (no upload) |
-| `make thread-mcp` | Local MCP Worker on :8787 |
+| `make loft-dry` | Build + dry-run deploy (no upload) |
 
 Hosted at **[loom.ibm.io](https://loom.ibm.io)** — the browser web UI. Live feeds (USGS, Wikipedia, NWS, weather, flights, crypto, Hacker News…), catalog discovery (Data.gov / UK), and published story links run through the Cloudflare Worker (`workers/catalog-proxy.ts`); CSV **Load** is in-memory and size-capped. Full DuckDB folder workflows need the desktop app.
 
@@ -222,10 +232,15 @@ For physical Mac GPU validation, build first, then run `npm run test:gpu` and `n
 
 | Command | Description |
 |--------|-------------|
-| `make test` | Run unit tests (Vitest) |
-| `make check` | Run all checks (TypeScript + Rust) |
+| `make preflight` | Node/npm/Rust version gate (reads `.nvmrc`) |
+| `make test` | Unit tests (Vitest + Rust `cargo test --lib`) |
+| `make test-coverage` | Vitest coverage thresholds (`src/lib` + workers) |
+| `make check` | Fast local gate: TS + lint + Worker `tsc` + Rust fmt/check/clippy + Vitest + coverage |
+| `make ci` | Full PR gate (preflight, checks, MCP `tsc`, static build, bundle budget, Rust) — Playwright e2e is GitHub-only |
 | `make check-ts` | TypeScript type-check + lint |
-| `make check-rust` | Rust check + clippy |
+| `make check-worker` | Catalog Worker TypeScript (`workers/tsconfig.json`) |
+| `make check-mcp` | MCP Worker TypeScript |
+| `make check-rust` | Rust `fmt --check` + `cargo check` + clippy (`-D warnings`) |
 | `make fmt` | Format code (Prettier + rustfmt) |
 
 ### Cleanup
@@ -236,7 +251,7 @@ For physical Mac GPU validation, build first, then run `npm run test:gpu` and `n
 | `make unravel` | Deep clean (node_modules, .next, out, targets, data) |
 | `make tidy` | Light clean (build caches only) |
 
-All of these are also exposed as npm scripts: `npm run spin`, `npm run weave`, `npm run spool`, etc.
+Common day-to-day targets also have npm aliases (`npm run spin`, `npm run weave`, `npm run spool`, `npm run tablet`, `npm run phone`, …). Prefer `make` / `make help` for the full list — Docker (`shuttle*`), `loft*`, `warp`, and the full `make check` / `make ci` gates are Make-only (note: `npm run check` is `tsc` only).
 
 ---
 
@@ -308,48 +323,51 @@ Loom_story_teller/
 │   │   └── page.tsx             # Three-panel layout (Sidebar | Main | DetailPanel)
 │   ├── components/
 │   │   ├── Sidebar.tsx          # Files, Data & sources, live stream + poll source cards
-│   │   ├── TopBar.tsx           # View tabs (Explorer / Chart / Query)
+│   │   ├── TopBar.tsx           # View tabs (Explorer / Chart / Query / Dive / Monitor)
 │   │   ├── DetailPanel.tsx      # Right panel: Stats, Chart (encoding + Visual), Export, Smart
 │   │   ├── ChartView.tsx        # Thin composer → chartView/ (LOOM-141)
 │   │   ├── chartView/           # paintActiveChart, ChartStage, useChartViewCore, export/GPU hooks
 │   │   ├── ChartCard.tsx        # Thumbnail + “Try” for suggestions
-│   │   ├── ExplorerView.tsx    # Full-width data table
-│   │   ├── QueryView.tsx       # SQL editor + results
+│   │   ├── ExplorerView.tsx     # Full-width data table
+│   │   ├── QueryView.tsx        # SQL editor + results
 │   │   └── PreviewFooter.tsx   # Collapsible preview + Schema (drag tokens)
 │   ├── lib/
-│   │   ├── store.ts             # Zustand state
+│   │   ├── store.ts             # Zustand state (+ store/ slices)
 │   │   ├── tauri.ts             # Typed IPC bridge (invoke wrappers)
-│   │   ├── vega.ts              # Vega-Lite spec builders
-│   │   ├── webgpu.ts            # WebGPU pipeline (scatter)
+│   │   ├── chartDefinitions.ts  # Chart kinds + Vega-Lite portable specs
+│   │   ├── chartSpecParity.ts   # Native / stand-in / none export matrix
+│   │   ├── vegaThemeConfig.ts   # Theme → Vega export config
+│   │   ├── webgpu.ts            # WebGPU pipeline (scatter + scenes helpers)
 │   │   ├── dive.ts              # Dive engine: filters, group by, metrics/percentiles, buckets, compare, SQL, links
 │   │   ├── diveSource.ts        # Dive row loading (DuckDB sample on desktop, JS buffers on web)
 │   │   ├── diveExpr.ts          # Dive derived columns: DuckDB-style expression parser + evaluator
 │   │   ├── dataCube.ts          # Data cube binning, aggregation, camera, Canvas renderer, hover pick
 │   │   ├── webgpuCube.ts        # WebGPU instanced-voxel renderer for the data cube (cube.wgsl)
-│   │   ├── recommendations.ts  # Heuristics + recommendStreamStory / recommendSourceStory + SQL snippets
+│   │   ├── sourceRegistry.ts    # 64 poll feeds (columns, cadence, sidebar groups)
+│   │   ├── recommendations.ts   # Heuristics + recommendStreamStory / recommendSourceStory + SQL snippets
 │   │   ├── ollama.ts            # Ollama API for AI suggestions
 │   │   ├── mock-data.ts         # Browser fallbacks when not in Tauri
 │   │   ├── format.ts            # Number/byte formatting
 │   │   ├── chartPalettes.ts     # Chart color palettes
-│   │   └── smartAnalytics.ts   # Anomaly, forecast, trend, reference lines, clustering
-│   ├── shaders/
-│   │   └── scatter.wgsl         # Compute + vertex + fragment
+│   │   └── smartAnalytics.ts    # Anomaly, forecast, trend, reference lines, clustering
+│   ├── shaders/                 # WGSL: scatter, scenes, cube, globe
 │   └── styles/
 │       └── globals.css          # Design tokens, theme
 │
-├── scripts/
+├── scripts/                     # See scripts/README.md; prefer Makefile entrypoints
 │   └── generate_data.py         # Sample data (scatter, sales, timeseries)
-├── docs/
-│   └── screenshots/            # Screenshots for README
+├── docs/                        # See docs/README.md index
+│   └── screenshots/             # Screenshots for README
+├── workers/                     # catalog-proxy + feed health (see workers/README.md)
+├── mcp/                         # Remote MCP / ChatGPT plugin Worker
+│   ├── src/index.ts             # Tools: profile / recommend / build_chart
+│   └── SUBMISSION.md            # OpenAI plugin directory checklist
 ├── Makefile                     # Command Loom (run `make` for help)
 ├── Dockerfile                   # Web UI container
 ├── docker-compose.yml
-├── mcp/                         # Remote MCP + ChatGPT plugin Worker
-│   ├── src/index.ts             # Tools: profile / recommend / build_chart
-│   └── SUBMISSION.md            # OpenAI plugin directory checklist
 ├── wrangler.jsonc               # Cloudflare Workers static web UI
 ├── next.config.mjs              # Static export for Tauri
-├── tailwind.config.ts          # Token-linked theme
+├── tailwind.config.ts           # Token-linked theme
 └── package.json
 ```
 

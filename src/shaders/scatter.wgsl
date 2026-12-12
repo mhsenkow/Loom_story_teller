@@ -20,7 +20,7 @@ struct Uniforms {
   point_size: f32,
   opacity: f32,
   size_scale: f32,
-  /** Plot inset in the same units as viewport_* (device pixels). */
+  // Plot inset in the same units as viewport_* (device pixels).
   pad_x: f32,
   pad_y: f32,
   device_pixel_ratio: f32,

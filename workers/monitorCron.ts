@@ -46,7 +46,7 @@ export const CLOUD_MIN_INTERVAL_MINUTES = 15;
 const HISTORY_CAP = 200;
 const ALERT_CAP = 100;
 /** Bundles untouched by their device for this long expire (KV TTL). */
-const BUNDLE_TTL_SECS = 60 * 60 * 24 * 45;
+export const BUNDLE_TTL_SECS = 60 * 60 * 24 * 45;
 const PREFIX = "mon:";
 
 export interface CloudWebhook {
@@ -97,7 +97,7 @@ export type Notifier = (bundle: CloudBundle, m: Monitor, reason: string, moment?
 
 /** Raw `/api/source/<kind>` body for one feed. */
 export type SourceFetch = (kind: SourceKind) => Promise<unknown>;
-/** Upstream body → rows in registry column order (sourceParsers' parseSourceRows). */
+/** Upstream body → rows in registry column order (`parseSourceRows` in sourceParsers). */
 export type SourceParse = (kind: SourceKind, body: unknown) => unknown[][];
 
 async function sha256(text: string): Promise<string> {
@@ -389,8 +389,6 @@ export function mergeUpload(prev: CloudBundle | null, monitors: Monitor[], webho
     syncedAt: now,
   };
 }
-
-export { BUNDLE_TTL_SECS };
 
 /** Push payload the service worker shows (`public/sw.js`). Kept under the 3.8 KB push limit. */
 export function pushPayload(m: Monitor, reason: string, moment?: Moment) {

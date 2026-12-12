@@ -1,6 +1,8 @@
-# PR and main-branch quality gate (frontend + Worker + MCP + Rust check).
+# Quality gate on every push and pull_request (web + Worker + MCP + Rust + e2e).
 # Local mirror: `make ci` (LOOM-697).
-# Capacitor iOS (`ios/`) is not compiled here — native shells ship via `make tablet-weave` / release-tauri.
+# Capacitor iOS (`ios/`) is not compiled here — native shells ship via
+# `make tablet-weave` / Release Tauri (macOS).
+# Permissions: contents read-only (checkout + artifacts; no deploy tokens).
 name: CI
 
 on:
@@ -40,6 +42,9 @@ jobs:
 
       - name: Unit tests (node + dom)
         run: npm run test:run
+
+      - name: Coverage thresholds
+        run: npm run test:coverage
 
       - name: Static export build
         run: npm run build

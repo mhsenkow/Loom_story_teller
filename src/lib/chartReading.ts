@@ -1,4 +1,7 @@
-/** Plain-language facts computed only from exact values registered by the current paint. */
+// =================================================================
+// chartReading — plain-language facts from values registered at paint
+// =================================================================
+
 import type { ChartRecommendation } from "./recommendations";
 import type { HitTarget } from "./chartTooltip";
 
@@ -52,7 +55,7 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
       headline: `${strength} ${dir} association between ${chart.xField} and ${measure} (r = ${r.toFixed(2)}, R² = ${(r2 * 100).toFixed(0)}%, n = ${n.toLocaleString()}).`,
       context: `${measure} vs ${chart.xField} · ${n.toLocaleString()} plotted points. Pearson correlation measures linear fit only.`,
       guide: "Look for clusters, curves, or isolated outliers that can pull a linear correlation up or down.",
-      facts: [fact("Highest Y", high), ...(low !== high ? [fact("Lowest Y", low)] : [])],
+      facts: [fact(`Highest ${measure}`, high), ...(low !== high ? [fact(`Lowest ${measure}`, low)] : [])],
     };
   }
   if (chart.kind === "box") {
@@ -63,7 +66,7 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
           ? `${tied} groups share the highest median ${measure} (${number(high.data.value)}).`
           : `${high.data.label} has the highest median ${measure} at ${number(high.data.value)}.`,
       context: `${measure} · ${points.length.toLocaleString()} groups shown. Boxes span Q1–Q3 around the median.`,
-      guide: "Compare center lines for typical values and box height for middle-50% spread.",
+      guide: "Compare center lines for typical values and box height for the middle 50% spread.",
       facts: [fact("Highest median", high), ...(low !== high ? [fact("Lowest median", low)] : [])],
     };
   }
@@ -111,7 +114,7 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
   if (chart.kind === "pie") {
     const total = points.reduce((sum, p) => sum + p.data.value, 0);
     if (total > 0 && Number.isFinite(total) && tied === 1) headline = `${high.data.label} is the largest slice: ${number(high.data.value / total * 100)}% of the displayed total.`;
-    guide = "Each slice is part of the displayed total. Other combines smaller categories. Only positive slice values are included.";
+    guide = "Each slice is part of the displayed total. The Other slice combines smaller categories. Only positive slice values are included.";
   } else if (chart.kind === "histogram") {
     headline = tied === 1 ? `${high.data.label} is the busiest range, with ${number(high.data.value)} observations.` : `${tied} ranges tie for the most observations: ${number(high.data.value)} each.`;
     guide = "Each bar counts observations in a range. Taller bars mean more observations, not larger individual values.";

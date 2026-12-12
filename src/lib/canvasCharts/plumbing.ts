@@ -28,7 +28,7 @@ export function aggregateValues(values: number[], agg: YAggregateOption): number
   return agg === "mean" ? sum / count : agg === "min" ? min : agg === "max" ? max : sum;
 }
 
-export function pushHit(opts: ChartRenderOpts | undefined, t: HitTarget) {
+export function pushHit(opts: ChartRenderOpts | undefined, t: HitTarget): void {
   opts?.hits?.push(t);
 }
 
@@ -39,12 +39,15 @@ export function fieldLabel(opts: ChartRenderOpts | undefined, idx: number, fallb
 
 export function valueTitle(opts: ChartRenderOpts | undefined, yi: number, fallbackAgg: YAggregateOption = "sum"): string {
   if (opts?.seriesNormalize === "index100") return "Index (first non-zero = 100)";
-  if (opts?.seriesNormalize === "zscore") return "Standard deviations from mean";
+  if (opts?.seriesNormalize === "zscore") return "Z-score (standard deviations from mean)";
   const agg: YAggregateOption = yi < 0 ? "count" : (opts?.yAggregate ?? fallbackAgg);
   return aggregateAxisTitle(agg, yi >= 0 ? fieldLabel(opts, yi) : null);
 }
 
-export function setLegend(opts: ChartRenderOpts | undefined, entries: { label: string; color: string; shape?: string; glyph?: string }[]) {
+export function setLegend(
+  opts: ChartRenderOpts | undefined,
+  entries: { label: string; color: string; shape?: string; glyph?: string }[],
+): void {
   if (opts) opts.legend = entries;
 }
 

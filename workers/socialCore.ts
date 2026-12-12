@@ -119,7 +119,7 @@ export function checkName(raw: unknown): TextCheck {
   if (typeof raw !== "string") return { ok: false, error: "Pick a different name." };
   const text = cleanText(raw).replace(/\s+/g, " ");
   if (text.length > NAME_MAX) return { ok: false, error: `Names can be up to ${NAME_MAX} characters.` };
-  if (!/^[\p{L}\p{N} ._'-]*$/u.test(text)) return { ok: false, error: "Names can use letters, numbers, spaces, and . _ ' -" };
+  if (!/^[\p{L}\p{N} ._'-]*$/u.test(text)) return { ok: false, error: "Names can use letters, numbers, spaces, and . _ ' -." };
   if (LINKISH.test(text) || BLOCKED.some((re) => re.test(text)) || RESERVED_NAME.test(text)) {
     return { ok: false, error: "Pick a different name." };
   }
@@ -214,7 +214,7 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Stored voter id: peppered so the table can't be matched to device tokens. */
+/** Stored voter id: peppered so the table cannot be matched to device tokens. */
 export async function hashVoter(voter: string, pepper = ""): Promise<string> {
   return (await sha256Hex(`loom-social-v1|${pepper}|${voter}`)).slice(0, 32);
 }

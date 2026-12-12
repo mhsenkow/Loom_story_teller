@@ -1,4 +1,5 @@
-// Shift+drag horizontal brush-zoom + crosshair for line / area / bar (Pass III).
+// Shift+drag (or Select mode) horizontal brush-zoom and crosshair pointer tracking for
+// line / area / bar charts (LOOM-141). Keyboard mark navigation lives in useCanvas2DInteractions.
 import { usesCartesianXZoom } from "@/lib/chartInteractionSurface";
 import {
   mergeCartesianXSpan,
@@ -39,6 +40,9 @@ export type UseCartesianXInteractionsArgs = {
   brushStartRef: MutableRefObject<{ x: number; y: number } | null>;
 };
 
+/** Minimum brush width in screen pixels before a drag commits an x-axis zoom span. */
+const MIN_BRUSH_WIDTH_PX = 12;
+
 function plotSpanToDataX(plot: CartesianPlotRef, px: number): number {
   const chartW = plot.plot.right - plot.plot.left;
   const t = chartW > 0 ? (px - plot.plot.left) / chartW : 0;
@@ -49,6 +53,7 @@ function plotSpanToDataX(plot: CartesianPlotRef, px: number): number {
   return Math.max(0, Math.min(1, t));
 }
 
+/** Pointer handlers for cartesian x zoom brush and crosshair readouts on the chart stage. */
 export function useCartesianXInteractions(args: UseCartesianXInteractionsArgs) {
   const {
     activeChart,
@@ -142,7 +147,7 @@ export function useCartesianXInteractions(args: UseCartesianXInteractionsArgs) {
     const el = containerRef.current;
     if (!br || !plot || !el) return;
     const width = Math.abs(br.x2 - br.x1);
-    if (width < 12) return;
+    if (width < MIN_BRUSH_WIDTH_PX) return;
     const rect = el.getBoundingClientRect();
     const scaleX = plot.w / rect.width;
     const x1 = (Math.min(br.x1, br.x2) - rect.left) * scaleX;

@@ -1,7 +1,7 @@
 "use client";
 
 // Native color well plus keyboard-friendly hex entry, shared by chart ink controls.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { normalizeChartHex } from "@/lib/chartCustomColors";
 
 export function ChartColorInput({
@@ -36,6 +36,7 @@ function HexField({
   value: string;
   onChange: (color: string) => void;
 }) {
+  const hintId = useId();
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState(false);
   const commit = () => {
@@ -47,12 +48,16 @@ function HexField({
     }
   };
   return (
-    <>
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <input
+        type="text"
         aria-label={`${label} hex`}
         aria-invalid={invalid}
+        aria-describedby={invalid ? hintId : undefined}
         value={draft}
         maxLength={7}
+        autoComplete="off"
+        placeholder="#RRGGBB"
         spellCheck={false}
         onChange={(e) => {
           setDraft(e.target.value);
@@ -69,10 +74,10 @@ function HexField({
         className="loom-input min-w-0 w-full min-h-9 text-xs font-mono px-2"
       />
       {invalid && (
-        <span className="text-2xs text-loom-muted" role="status">
+        <span id={hintId} className="text-2xs text-loom-muted" role="status">
           Use #RGB or #RRGGBB
         </span>
       )}
-    </>
+    </div>
   );
 }

@@ -235,7 +235,7 @@ export function SocrataCatalogSection({
         </div>
       </div>
 
-      <div aria-live="polite" aria-atomic="true" className="min-h-[1.25rem]">
+      <div aria-live="polite" aria-atomic="true" aria-busy={loading || undefined} className="min-h-[1.25rem]">
         {loading && <p className="text-2xs text-loom-muted px-1 py-2">Searching portals…</p>}
         {!loading && error && <p className="text-2xs text-loom-warning-text px-1 py-1">{error}</p>}
         {!loading && !error && datasets.length === 0 && (
@@ -265,6 +265,7 @@ export function SocrataCatalogSection({
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent"
+        aria-label="Socrata Discovery API documentation (opens in new tab)"
       >
         Powered by the Socrata Discovery API
         {EXTERNAL_ICON}
@@ -337,7 +338,7 @@ function SocrataCard({
           target="_blank"
           rel="noopener noreferrer"
           className="text-2xs text-loom-muted hover:text-loom-accent"
-          aria-label={`Open ${ds.name} on ${ds.domain}`}
+          aria-label={`Open ${ds.name} on ${ds.domain} (opens in new tab)`}
         >
           Portal
         </a>
@@ -462,12 +463,17 @@ export function TidyTuesdaySection({
         </span>
       </div>
 
-      <div aria-live="polite" aria-atomic="true">
+      <div aria-live="polite" aria-atomic="true" aria-busy={loading || undefined}>
         {loading && <p className="text-2xs text-loom-muted px-1 py-2">Loading weeks…</p>}
         {!loading && error && (
           <p className="text-2xs text-loom-warning-text px-1 py-1">
             {error}{" "}
-            <button type="button" onClick={() => setReload((n) => n + 1)} className="underline hover:text-loom-text">
+            <button
+              type="button"
+              onClick={() => setReload((n) => n + 1)}
+              className="underline hover:text-loom-text"
+              aria-label="Retry loading TidyTuesday weeks"
+            >
               Retry
             </button>
           </p>
@@ -492,7 +498,7 @@ export function TidyTuesdaySection({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-2xs text-loom-muted hover:text-loom-accent shrink-0"
-                  aria-label={`Read about the ${week.date} TidyTuesday dataset`}
+                  aria-label={`Read about the ${week.date} TidyTuesday dataset (opens in new tab)`}
                 >
                   About
                 </a>
@@ -502,29 +508,42 @@ export function TidyTuesdaySection({
                 {week.files.map((file) => {
                   const id = `tt:${week.date}/${file.name}`;
                   const busy = loadingId === id || savingId === id;
-                  return <div key={file.name} className="flex items-center gap-1 min-w-0"><SaveButton sourceRef={id} label={file.name} asset={{ ref: id, name: `${title ?? week.date} · ${file.name}`, url: file.url, credit: "TidyTuesday" }} />{actionable ? (
-                    <button
-                      key={file.name}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleFile(week, file)}
-                      className={`${BTN_EXPLORE} font-mono max-w-full truncate`}
-                      title={file.name}
-                      aria-label={`${canLoadInBrowser ? "Explore" : "Save"} ${file.name} from ${title ?? week.date}`}
-                    >
-                      {busy ? (canLoadInBrowser ? "Loading…" : "Saving…") : file.name}
-                    </button>
-                  ) : (
-                    <a
-                      key={file.name}
-                      href={file.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-2xs font-mono text-loom-muted hover:text-loom-accent truncate max-w-full"
-                    >
-                      {file.name}
-                    </a>
-                  )}</div>;
+                  return (
+                    <div key={file.name} className="flex items-center gap-1 min-w-0">
+                      <SaveButton
+                        sourceRef={id}
+                        label={file.name}
+                        asset={{
+                          ref: id,
+                          name: `${title ?? week.date} · ${file.name}`,
+                          url: file.url,
+                          credit: "TidyTuesday",
+                        }}
+                      />
+                      {actionable ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleFile(week, file)}
+                          className={`${BTN_EXPLORE} font-mono max-w-full truncate`}
+                          title={file.name}
+                          aria-label={`${canLoadInBrowser ? "Explore" : "Save"} ${file.name} from ${title ?? week.date}`}
+                        >
+                          {busy ? (canLoadInBrowser ? "Loading…" : "Saving…") : file.name}
+                        </button>
+                      ) : (
+                        <a
+                          href={file.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-2xs font-mono text-loom-muted hover:text-loom-accent truncate max-w-full"
+                          aria-label={`${file.name} (opens in new tab)`}
+                        >
+                          {file.name}
+                        </a>
+                      )}
+                    </div>
+                  );
                 })}
               </div>
             </li>
@@ -545,6 +564,7 @@ export function TidyTuesdaySection({
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent"
+        aria-label="TidyTuesday on GitHub (opens in new tab)"
       >
         TidyTuesday on GitHub (R for Data Science community)
         {EXTERNAL_ICON}

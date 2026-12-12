@@ -32,9 +32,12 @@ export function addDensityCell<K>(cells: Map<K, DensityCell>, key: K, value: unk
 }
 
 export function densityMeasure(opts?: ChartRenderOpts): { index: number; aggregate: YAggregateOption; title: string } {
-  const index = opts?.colorField ? opts.fieldNames?.indexOf(opts.colorField) ?? -1 : -1;
+  const colorField = opts?.colorField ?? "";
+  const index = colorField ? opts?.fieldNames?.indexOf(colorField) ?? -1 : -1;
   const aggregate = index < 0 ? "count" : opts?.yAggregate ?? "mean";
-  return { index, aggregate, title: aggregate === "count" ? "Rows" : aggregateAxisTitle(aggregate, opts!.colorField!) };
+  const title =
+    aggregate === "count" ? "Rows" : aggregateAxisTitle(aggregate, colorField || "value");
+  return { index, aggregate, title };
 }
 
 export function densityValue(cell: DensityCell | undefined, aggregate: YAggregateOption): number | null {

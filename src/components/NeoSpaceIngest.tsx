@@ -138,13 +138,13 @@ export function NeoSpaceIngest() {
         const kind = parseChartKind(msg.preferred.kind);
         const forced = kind
           ? createChartRec(
-          kind,
-          inspect.stats,
-          msg.preferred.xField,
-          msg.preferred.yField || null,
-          msg.preferred.colorField || null,
-          selected.name,
-        )
+              kind,
+              inspect.stats,
+              msg.preferred.xField,
+              msg.preferred.yField || null,
+              msg.preferred.colorField || null,
+              selected.name,
+            )
           : null;
         if (forced) {
           if (msg.preferred.title) forced.title = msg.preferred.title;
@@ -191,7 +191,7 @@ export function NeoSpaceIngest() {
 
     window.addEventListener("message", onMessage);
     announceReady();
-    // Retry ready in case NeoSpace listener attaches late
+    // Retry ready if the opener's postMessage listener attaches late
     const t1 = window.setTimeout(announceReady, 400);
     const t2 = window.setTimeout(announceReady, 1200);
 

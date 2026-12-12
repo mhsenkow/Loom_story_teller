@@ -1,5 +1,9 @@
-// Shared, measured chart text fitting. Truncate whole graphemes, never parts
-// of an emoji or accented letter; wrap long identifiers without losing text.
+// =================================================================
+// Loom — Shared canvas text fitting (ellipsis + wrap)
+// =================================================================
+// Truncate whole graphemes — never split emoji or accented letters;
+// wrap long identifiers on word boundaries when possible.
+// =================================================================
 
 type TextMeasure = { measureText(text: string): { width: number } };
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
@@ -48,6 +52,7 @@ function fittingEnd(ctx: TextMeasure, text: string, width: number, suffix = ""):
   return endAt(lo);
 }
 
+/** First visible character of a value (for compact axis keys). */
 export function firstGrapheme(value: unknown): string | null {
   const text = String(value ?? "").trim();
   if (!text) return null;
@@ -55,6 +60,7 @@ export function firstGrapheme(value: unknown): string | null {
   return text.slice(0, ends?.[0] ?? 1);
 }
 
+/** Single-line label trimmed to `maxWidth` with a trailing ellipsis. */
 export function fitTextEllipsis(ctx: TextMeasure, text: string, maxWidth: number): string {
   if (!text || !(maxWidth > 0)) return "";
   if (ctx.measureText(text).width <= maxWidth) return text;
@@ -63,6 +69,7 @@ export function fitTextEllipsis(ctx: TextMeasure, text: string, maxWidth: number
   return text.slice(0, fittingEnd(ctx, text, maxWidth, ellipsis)).trimEnd() + ellipsis;
 }
 
+/** Word-aware wrap; the last line ellipsizes if still too wide. */
 export function fitTextWrap(ctx: TextMeasure, text: string, maxWidth: number, maxLines: number): string[] {
   // Preserve non-breaking spaces inside formatted values.
   let remaining = text.replace(/[\t\n\v\f\r \u2028\u2029]+/g, " ").trim();

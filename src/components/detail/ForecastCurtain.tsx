@@ -53,7 +53,7 @@ export function ForecastMethodList({ method, season, code, holt, onMethod, onSea
         const copy = FORECAST_METHOD_COPY[id];
         const pressed = id === method;
         return <li key={id}>
-          <button type="button" aria-pressed={pressed} className={`w-full rounded border px-3 py-3 text-left ${pressed ? "border-loom-accent bg-loom-surface" : "border-loom-border"}`} onClick={() => onMethod(id)}>
+          <button type="button" aria-pressed={pressed} className={`w-full rounded border px-3 py-3 text-left transition-colors ${pressed ? "border-loom-accent bg-loom-surface" : "border-loom-border hover:border-loom-accent/40"}`} onClick={() => onMethod(id)}>
             <span className="flex items-baseline justify-between gap-3">
               <span className="text-sm font-semibold text-loom-text">{FORECAST_METHOD_LABEL[id]}</span>
               <span className="text-2xs uppercase tracking-wider text-loom-muted">{copy.complexity}</span>
@@ -64,7 +64,7 @@ export function ForecastMethodList({ method, season, code, holt, onMethod, onSea
       })}
     </ul>
     <div className="space-y-3 text-sm">
-      <h3 className="font-semibold">{FORECAST_METHOD_LABEL[method]}</h3>
+      <h3 className="font-semibold text-loom-text">{FORECAST_METHOD_LABEL[method]}</h3>
       {method === "holt" && holt && (
         <p className="text-xs text-loom-muted">
           Grid search on loaded points chose α = {holt.alpha}, β = {holt.beta}, φ = {holt.phi.toFixed(2)} (minimizes one-step squared error).
@@ -78,6 +78,9 @@ export function ForecastMethodList({ method, season, code, holt, onMethod, onSea
       <AnalysisNumberInput label="Season length" value={season} min={2} max={24} onCommit={onSeason} />
     </label>}
     <p className="text-xs text-loom-muted">Every method needs 8 plotted points, a horizon from 1 to 50, and an X axis that moves forward. The horizon counts plotted intervals, not necessarily days. Empty values are skipped. The result describes the loaded data, not unseen rows.</p>
-    <details><summary className="cursor-pointer text-sm text-loom-text">Full calculation code · TypeScript</summary><pre className="mt-2 overflow-auto max-h-72 whitespace-pre text-2xs" tabIndex={0}><code>{code}</code></pre></details>
+    <details>
+      <summary className="cursor-pointer select-none text-sm text-loom-text">Full calculation code · TypeScript</summary>
+      <pre className="mt-2 max-h-72 overflow-auto whitespace-pre text-2xs" tabIndex={0} aria-label="TypeScript source for forecast calculations"><code>{code}</code></pre>
+    </details>
   </div>;
 }

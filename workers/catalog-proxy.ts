@@ -2,7 +2,8 @@
 // Loom — Cloudflare Worker (static UI + open-data API)
 // =================================================================
 // Serves Next static export via ASSETS; `/api/catalog/*`, `/api/fetch-csv`,
-// `/api/source/*` (live poll feeds), and `/api/feedback` (GitHub issues).
+// `/api/source/*` (live poll feeds), `/api/health` (feed status aggregate),
+// and `/api/feedback` (GitHub issues). Outcomes flow through sourceHealth.ts.
 // =================================================================
 
 import {
@@ -315,7 +316,12 @@ export function storyMutationAuthorized(request: Request, env: Env): boolean {
     return true;
   }
   const requestOrigin = request.headers.get("Origin");
-  return originAllowed(requestOrigin, allowedOriginHostsFromEnv(env));
+  if (!originAllowed(requestOrigin, allowedOriginHostsFromEnv(env))) return false;
+  // Browsers send Sec-Fetch-Site on fetch(); require a present value so
+  // headerless scripts with a forged Origin fail closed. Values themselves
+  // remain forgeable — rate limits + admin token cover determined abuse.
+  const site = (request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+  return site === "same-origin" || site === "same-site" || site === "cross-site" || site === "none";
 }
 
 function json(data: unknown, status = 200): Response {
@@ -664,9 +670,10 @@ export async function handleFetchCsv(
 // Every kind is one fetcher that returns JSON text in the shape the browser
 // parser in src/lib/webStreams.ts reads. `handleSource` wraps it in
 // caches.default (per-kind TTL + a stale window served when the upstream
-// fails) and every upstream call has a timeout so one hung API can't stall
-// the request. Note: the Cache API is a no-op on *.workers.dev — caching
-// only takes effect on the custom domain (loom.ibm.io) and in wrangler dev.
+// fails), records each attempt in sourceHealth.ts (LOOM_STORIES KV), and
+// times out upstream calls so one hung API can't stall the request. Note:
+// the Cache API is a no-op on *.workers.dev — caching only takes effect on
+// the custom domain (loom.ibm.io) and in wrangler dev.
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -2152,8 +2159,7 @@ async function handleCatalogSearch(
 }
 
 async function handleFeedback(request: Request, env: Env): Promise<Response> {
-  const origin = request.headers.get("Origin");
-  if (!originAllowed(origin, allowedOriginHostsFromEnv(env))) {
+  if (!storyMutationAuthorized(request, env)) {
     return json({ error: "Forbidden origin" }, 403);
   }
 
@@ -2282,6 +2288,56 @@ function storyPageUrl(origin: string, id: string, title: string | undefined): st
   return `${origin}/plot/${storySlug(title)}/${id}`;
 }
 
+const LOOM_SHARE_IMG_TOKEN = "__LOOM_SHARE_IMG__";
+const LOOM_OG_IMG_TOKEN = "__LOOM_OG_IMG__";
+const LOOM_PAGE_URL_TOKEN = "__LOOM_PAGE_URL__";
+const LOOM_OEMBED_URL_TOKEN = "__LOOM_OEMBED_URL__";
+
+function storyOgPlaceholder(origin: string): string {
+  return `${origin}/og.png`;
+}
+
+function storyHtmlHasUnreplacedTokens(html: string): boolean {
+  return (
+    html.includes(LOOM_OG_IMG_TOKEN) ||
+    html.includes(LOOM_SHARE_IMG_TOKEN) ||
+    html.includes(LOOM_PAGE_URL_TOKEN) ||
+    html.includes(LOOM_OEMBED_URL_TOKEN)
+  );
+}
+
+function hostedStoryImageUrl(
+  origin: string,
+  id: string,
+  title: string | undefined,
+  contentType: string | undefined,
+): string | null {
+  if (!contentType) return null;
+  const ext = contentType === "image/jpeg" ? "jpg" : "png";
+  return `${storyPageUrl(origin, id, title)}.${ext}`;
+}
+
+/** Replace leftover publish tokens so unfurlers never see literal __LOOM_*__ values. */
+export function finalizeStoryHtmlTokens(
+  html: string,
+  origin: string,
+  id: string,
+  title: string | undefined,
+  hostedImageUrl: string | null,
+): string {
+  const page = storyPageUrl(origin, id, title);
+  let out = html.split(LOOM_PAGE_URL_TOKEN).join(page);
+  out = out.split(LOOM_OEMBED_URL_TOKEN).join(`${origin}/oembed?url=${encodeURIComponent(page)}`);
+  const ogFallback = hostedImageUrl ?? storyOgPlaceholder(origin);
+  if (out.includes(LOOM_OG_IMG_TOKEN)) {
+    out = out.split(LOOM_OG_IMG_TOKEN).join(ogFallback);
+  }
+  if (out.includes(LOOM_SHARE_IMG_TOKEN)) {
+    out = out.split(LOOM_SHARE_IMG_TOKEN).join(hostedImageUrl ?? ogFallback);
+  }
+  return out;
+}
+
 /** Id or id.ext from /plot/{slug}/{id}, /plot/{id}, /s/{id}, or /p/{id}. */
 function storyFileFromPath(pathname: string): string | null {
   const path = pathname.replace(/\/+$/, "");
@@ -2369,6 +2425,7 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
   // image beside the page and point og:image / twitter:image / <img> at it.
   // KV (not Cache API) so NeoSpace can fetch .img from any Cloudflare colo.
   // Prefer stable tokens from buildChartSharePageHtml; also rewrite legacy data: embeds.
+  let hostedImageUrl: string | null = null;
   const og = payload.ogImage?.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
   if (og && og[2]!.length < MAX_STORY_HTML_BYTES) {
     const bytes = Uint8Array.from(atob(og[2]!), (c) => c.charCodeAt(0));
@@ -2379,16 +2436,15 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
       expirationTtl: ttl,
       metadata: { contentType: og[1]!, width: 1200, height: 627 },
     });
-    const ext = og[1] === "image/jpeg" ? "jpg" : "png";
-    const hosted = `${storyPageUrl(origin, id, payload.title)}.${ext}`;
+    hostedImageUrl = hostedStoryImageUrl(origin, id, payload.title, og[1]);
     html = html
-      .split("__LOOM_SHARE_IMG__")
-      .join(hosted)
-      .split("__LOOM_OG_IMG__")
-      .join(hosted);
+      .split(LOOM_SHARE_IMG_TOKEN)
+      .join(hostedImageUrl!)
+      .split(LOOM_OG_IMG_TOKEN)
+      .join(hostedImageUrl!);
     if (payload.ogImage) {
-      html = html.split(`content="${payload.ogImage}"`).join(`content="${hosted}"`);
-      html = html.split(`src="${payload.ogImage}"`).join(`src="${hosted}"`);
+      html = html.split(`content="${payload.ogImage}"`).join(`content="${hostedImageUrl}"`);
+      html = html.split(`src="${payload.ogImage}"`).join(`src="${hostedImageUrl}"`);
     }
   }
 
@@ -2398,10 +2454,7 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
     html = html.replace(/data-loom-open="1"\s+href="[^"]*"/g, `data-loom-open="1" href="${storyOpen}"`);
   }
 
-  // Canonical, og:url, and oEmbed so LinkedIn / Slack / iMessage / X unfurl the public page.
-  const page = storyPageUrl(origin, id, payload.title);
-  html = html.split("__LOOM_PAGE_URL__").join(page);
-  html = html.split("__LOOM_OEMBED_URL__").join(`${origin}/oembed?url=${encodeURIComponent(page)}`);
+  html = finalizeStoryHtmlTokens(html, origin, id, payload.title, hostedImageUrl);
 
   await kv.put(`s:${id}:html`, html, {
     expirationTtl: ttl,
@@ -2481,7 +2534,18 @@ async function handleGetStory(id: string, env: Env): Promise<Response> {
   headers.set("X-Robots-Tag", "noindex, nofollow, max-image-preview:large");
   if (meta.title) headers.set("X-Loom-Story-Title", meta.title);
   if (meta.hasData === "1") headers.set("X-Loom-Story-Data", "1");
-  return rememberStory(edge, edgeReq, new Response(hit.value as string, { status: 200, headers }));
+  let htmlBody = hit.value as string;
+  if (storyHtmlHasUnreplacedTokens(htmlBody)) {
+    const origin = publicWebOrigin(env);
+    const imgHit = await kv.getWithMetadata(`s:${baseId}:img`, "arrayBuffer");
+    const imgMeta = (imgHit.metadata || {}) as { contentType?: string };
+    const hosted =
+      imgHit.value != null
+        ? hostedStoryImageUrl(origin, baseId, meta.title, imgMeta.contentType)
+        : null;
+    htmlBody = finalizeStoryHtmlTokens(htmlBody, origin, baseId, meta.title, hosted);
+  }
+  return rememberStory(edge, edgeReq, new Response(htmlBody, { status: 200, headers }));
 }
 
 async function rememberStory(edge: Cache, edgeReq: Request, res: Response): Promise<Response> {
@@ -2693,7 +2757,15 @@ async function handleHealth(request: Request, env: Env, ctx: WaitUntil): Promise
   const key = "https://loom-source.internal/health/v1";
   const hit = await cache.match(key).catch(() => undefined);
   if (hit) return jsonFor(request, await hit.json());
-  const body = { generatedAt: Date.now(), sources: await readSourceHealth(env.LOOM_STORIES, Object.keys(SOURCE_FETCHERS)) };
+  const raw = await readSourceHealth(env.LOOM_STORIES, Object.keys(SOURCE_FETCHERS));
+  // Public health is state + timestamps only — strip upstream error strings.
+  const sources = Object.fromEntries(
+    Object.entries(raw).map(([kind, rec]) => {
+      const { error: _err, ...rest } = rec;
+      return [kind, rest];
+    }),
+  );
+  const body = { generatedAt: Date.now(), sources };
   ctx.waitUntil(
     cache
       .put(key, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${HEALTH_CACHE_SECS}` } }))

@@ -49,7 +49,7 @@ it("validates event ranges and supports visibility and removal", () => {
   fireEvent.change(screen.getByLabelText("End · optional"), { target: { value: "2026-01-12" } });
   fireEvent.click(screen.getByRole("button", { name: "Add to chart" }));
   expect(useLoomStore.getState().smartResults?.analysis?.events).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+  fireEvent.click(screen.getByRole("button", { name: /Hide Launch/ }));
   expect(useLoomStore.getState().smartResults?.analysis?.events?.[0].visible).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Remove Launch" }));
   expect(useLoomStore.getState().smartResults?.analysis?.events).toEqual([]);

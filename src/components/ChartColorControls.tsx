@@ -1,6 +1,11 @@
+// =================================================================
+// ChartColorControls — palette picker in the visual overrides panel
+// =================================================================
+// Color editing stays in visual overrides so undo, saved looks, and links share one source.
+// =================================================================
+
 "use client";
 
-// Color editing stays in visual overrides, so undo, saved looks and links share one source.
 import { useMemo, useState } from "react";
 import { ChartColorInput } from "./ChartColorInput";
 import {
@@ -244,7 +249,7 @@ export function ChartColorControls({
                     />
                     <button
                       type="button"
-                      aria-label={`Remove color ${index + 1}`}
+                      aria-label={`Remove ${applied.continuous ? "stop" : "color"} ${index + 1}`}
                       disabled={custom.length === 1}
                       onClick={() =>
                         writeColors(custom.filter((_, i) => i !== index))
@@ -314,7 +319,8 @@ export function ChartColorControls({
           !custom && (!visual.colorPalette || visual.colorPalette === "auto")
         }
         onClick={() => selectPalette("auto")}
-        className="w-full rounded border border-loom-border hover:border-loom-accent text-left p-2 space-y-1"
+        aria-label="Use automatic color palette"
+        className="w-full rounded border border-loom-border hover:border-loom-accent text-left p-2 space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/60 transition-colors"
       >
         <span className="block text-xs font-medium text-loom-text">Auto</span>
         <span className="block text-2xs text-loom-muted">
@@ -339,10 +345,10 @@ export function ChartColorControls({
         onChange={(e) => setQuery(e.target.value)}
         className="loom-input w-full text-xs min-h-9 px-2"
       />
-      <label className="block text-2xs text-loom-muted">
+      <label htmlFor="chart-color-palette-filter" className="block text-2xs text-loom-muted">
         Browse palettes
         <select
-          aria-label="Browse palettes"
+          id="chart-color-palette-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           className="loom-input w-full mt-1 min-h-9"
@@ -380,7 +386,8 @@ export function ChartColorControls({
                 type="button"
                 aria-pressed={selected}
                 onClick={() => selectPalette(p.id)}
-                className={`w-full text-left rounded border p-2 space-y-1 ${selected ? "border-loom-accent bg-loom-accent/10" : "border-loom-border hover:border-loom-accent/40"}`}
+                aria-label={`${p.name} palette`}
+                className={`w-full text-left rounded border p-2 space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/60 transition-colors ${selected ? "border-loom-accent bg-loom-accent/10" : "border-loom-border hover:border-loom-accent/40"}`}
               >
                 <span className="flex justify-between gap-2 text-2xs">
                   <span className="font-medium text-loom-text">{p.name}</span>

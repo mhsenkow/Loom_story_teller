@@ -1,5 +1,7 @@
 # Dependency advisory triage (LOOM-531)
 
+How to triage npm and Rust advisories before release, with severity → action rules.
+
 **Cadence:** Each release candidate and monthly on `main`.
 
 ## npm (root + mcp)

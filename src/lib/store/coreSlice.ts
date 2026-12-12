@@ -30,6 +30,7 @@ export function analysisPresetPatch(current: SmartResults | null, chart: ChartRe
   };
 }
 
+/** Chart + spec fields applied when a recommendation becomes active (viz swipe, pick from rail). */
 export function chartActivationPatch(rec: ChartRecommendation, current: SmartResults | null = null): Partial<LoomState> {
   return {
     ...analysisPresetPatch(current, rec),
@@ -63,6 +64,7 @@ export function pruneMapKeys<T>(map: Record<string, T>, keep: Set<string>): Reco
   return changed ? next : map;
 }
 
+/** Drop per-chart maps (titles, annotations, ref lines) for charts no longer in the session. */
 export function prunedChartMaps(s: LoomState, next?: {
   chartRecs?: ChartRecommendation[];
   activeChart?: ChartRecommendation | null;
@@ -132,7 +134,7 @@ export function coreInitialState() {
     panelOpen: false,
     dataRegionOpen: false,
     dataSourcesExpanded: false,
-    // Chart suggestions rail (left of canvas — “before” the chart)
+    // Suggestions rail (left of canvas, before the chart stage)
     suggestionsRailOpen: true,
   };
 }

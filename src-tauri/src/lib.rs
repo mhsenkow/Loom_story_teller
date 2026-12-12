@@ -5,7 +5,7 @@
 // and initializes plugins (fs, dialog, shell).
 //
 // Architecture:
-//   Desktop: Frontend (Next.js) --invoke--> Tauri Commands ---> DuckDB
+//   Desktop: Frontend (Next.js) --invoke--> commands --> sql_policy --> DuckDB
 //   Mobile:  Frontend uses web data paths; shell only opens URLs.
 // =================================================================
 
@@ -106,6 +106,7 @@ pub fn run() {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
+                // Mounted folder + DuckDB file queries
                 commands::scan_folder,
                 commands::query_file,
                 commands::get_column_stats,
@@ -120,12 +121,14 @@ pub fn run() {
                 commands::write_text_file,
                 commands::write_binary_file,
                 commands::reveal_in_finder,
+                // Live wiki_stream buffer
                 commands::stream_start,
                 commands::stream_stop,
                 commands::stream_status,
                 commands::stream_query,
                 commands::stream_snapshot,
                 commands::stream_clear,
+                // Registry poll sources (see sources.rs)
                 commands::source_start,
                 commands::source_stop,
                 commands::source_status,

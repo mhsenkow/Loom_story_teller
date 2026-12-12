@@ -72,12 +72,17 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
+      aria-live="polite"
       data-testid="offline-banner"
-      className="fixed top-[calc(var(--topbar-height)+var(--safe-top)+0.5rem)] md:top-[calc(0.5rem+var(--safe-top))] left-[max(0.5rem,var(--safe-left))] right-[max(0.5rem,var(--safe-right))] md:left-auto md:right-4 md:max-w-md z-[200] p-3 rounded-lg border border-loom-warning/40 bg-loom-surface shadow-lg text-xs text-loom-text space-y-1"
+      className="fixed top-[calc(var(--topbar-height)+var(--safe-top)+0.5rem)] md:top-[calc(0.5rem+var(--safe-top))] left-[max(0.5rem,var(--safe-left))] right-[max(0.5rem,var(--safe-right))] md:left-auto md:right-4 md:max-w-md z-[200] p-3 rounded-lg border border-loom-warning/40 bg-loom-warning/10 shadow-lg text-xs space-y-1"
     >
-      <p className="font-semibold">{impact.headline}</p>
+      <p className="font-semibold text-loom-warning-text">{impact.headline}</p>
       <p className="text-loom-muted">{impact.detail}</p>
-      <button type="button" className="loom-btn-ghost border border-loom-border text-2xs px-2 py-1" onClick={() => void check()}>
+      <button
+        type="button"
+        className="loom-btn-ghost min-h-9 border border-loom-border text-2xs px-2 py-1"
+        onClick={() => void check()}
+      >
         Retry connection
       </button>
     </div>

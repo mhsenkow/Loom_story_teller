@@ -16,11 +16,11 @@ import { isDesktop, queryFile, streamQuery, sourceQuery } from "@/lib/tauri";
 import { STREAM_SQL_SNIPPETS, SOURCE_SQL_SNIPPETS } from "@/lib/recommendations";
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
+import { QueryResultsSkeleton } from "@/components/Skeleton";
 
 const SqlEditor = lazy(() =>
   import("@/components/SqlEditor").then((m) => ({ default: m.SqlEditor })),
 );
-import { QueryResultsSkeleton } from "@/components/Skeleton";
 import { validateQuery } from "@/lib/queryValidate";
 import { sqlIdent } from "@/lib/dive";
 import { formatExplorerNumber } from "@/lib/tableExplorer";
@@ -173,6 +173,7 @@ export function QueryView() {
 
   const handleExecute = useCallback(async () => {
     if (!selectedFile) return;
+    if (!desktop) return;
     if (!validation.valid) {
       setQueryError(validation.error ?? "Invalid query");
       setToast(validation.error ?? "Invalid query");
@@ -206,10 +207,25 @@ export function QueryView() {
     } finally {
       setIsQuerying(false);
     }
-  }, [selectedFile, localSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
+  }, [selectedFile, desktop, localSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
 
-  if (selectedFile?.path.startsWith('combination://')) {
-    return <div className="flex flex-col items-center justify-center h-full p-6 gap-4 text-center"><h2 className="text-lg font-semibold">Explore your combined result</h2><p className="text-sm text-loom-muted max-w-md">Combinations currently support tables, charts, and Dive. To query this result with SQL, export it as CSV and open the file in the desktop app.</p><button type="button" className="loom-btn-primary min-h-11" onClick={() => useLoomStore.getState().setViewMode('explorer')}>Back to the table</button></div>;
+  if (selectedFile?.path.startsWith("combination://")) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full p-6 gap-4 text-center">
+        <h2 className="text-lg font-semibold">Explore your combined result</h2>
+        <p className="text-sm text-loom-muted max-w-md">
+          Combinations currently support tables, charts, and Dive. To query this result with SQL,
+          export it as CSV and open the file in the desktop app.
+        </p>
+        <button
+          type="button"
+          className="loom-btn-primary min-h-11"
+          onClick={() => useLoomStore.getState().setViewMode("explorer")}
+        >
+          Back to the table
+        </button>
+      </div>
+    );
   }
 
   if (!selectedFile) {
@@ -233,7 +249,7 @@ export function QueryView() {
         >
           <span className="min-w-0 flex-1">
             SQL runs in the Loom desktop app. Here you can read and copy these queries — the
-            table, charts and Dive already work with this data.
+            table, charts, and Dive already work with this data.
           </span>
           <button
             type="button"
@@ -344,6 +360,7 @@ export function QueryView() {
             }}
             className="loom-btn-ghost text-2xs min-h-9 sm:min-h-0 py-1 px-2"
             title="Save current SQL as named snippet"
+            aria-label="Save current SQL as named snippet"
           >
             <span className="sm:hidden">Snippet</span>
             <span className="hidden sm:inline">Save snippet</span>
@@ -364,6 +381,7 @@ export function QueryView() {
             }}
             className="loom-btn-ghost text-2xs min-h-9 sm:min-h-0 py-1 px-2"
             title="Save as view for dashboards"
+            aria-label="Save SQL as dashboard query view"
           >
             <span className="sm:hidden">View</span>
             <span className="hidden sm:inline">Save view</span>
@@ -374,6 +392,7 @@ export function QueryView() {
             disabled={isQuerying || !desktop}
             className="loom-btn-primary text-xs min-h-9 sm:min-h-0 px-3 disabled:opacity-45 disabled:cursor-not-allowed"
             title={desktop ? "Run query (⌘/Ctrl + Enter)" : "SQL execution requires Loom Desktop (DuckDB)"}
+            aria-busy={isQuerying}
           >
             {isQuerying ? "Running..." : desktop ? "Execute" : "Desktop SQL"}
             {desktop && <span className="text-2xs opacity-60 ml-1 font-mono hidden sm:inline">&#x21B5;</span>}
@@ -440,6 +459,7 @@ export function QueryView() {
               onClick={() => { addQuerySnapshot(`Snap ${querySnapshots.length + 1}`, queryResult.columns, queryResult.rows); setToast("Snapshot saved"); }}
               className="loom-btn-ghost text-2xs py-0.5 px-1.5 shrink-0"
               title="Save result as snapshot for diffing"
+              aria-label="Save result snapshot for diffing"
             >
               Snapshot
             </button>
@@ -452,7 +472,7 @@ export function QueryView() {
               value={diffSnapshotId ?? ""}
               onChange={(e) => setDiffSnapshotId(e.target.value || null)}
             >
-              <option value="">Diff...</option>
+              <option value="">Diff…</option>
               {querySnapshots.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
@@ -468,7 +488,7 @@ export function QueryView() {
                   value={localSql}
                   onChange={(e) => setLocalSql(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    if (desktop && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
                       handleExecute();
                     }
@@ -483,6 +503,7 @@ export function QueryView() {
                 value={localSql}
                 onChange={setLocalSql}
                 onRun={handleExecute}
+                runEnabled={desktop}
                 activeTable={activeTable}
                 columnStats={columnStats ?? []}
                 placeholder={`SELECT * FROM ${activeTable} WHERE ...`}
@@ -501,6 +522,7 @@ export function QueryView() {
                 type="button"
                 onClick={() => setSchemaOpen((o) => !o)}
                 aria-expanded={schemaOpen}
+                aria-label={schemaOpen ? "Collapse schema panel" : "Expand schema panel"}
                 className="w-full px-2 py-1 text-left text-2xs font-semibold text-loom-text bg-loom-elevated/80 border-b border-loom-border"
               >
                 Schema <span aria-hidden>{schemaOpen ? "▼" : "▶"}</span>
@@ -645,11 +667,20 @@ export function QueryView() {
                   {queryResult.columns.map((col, ci) => (
                     <th
                       key={`${col}-${ci}`}
+                      scope="col"
                       className="loom-data-chrome px-3 py-2 text-left text-2xs font-semibold text-loom-muted uppercase tracking-wider whitespace-nowrap bg-loom-bg border-b border-loom-border"
+                      aria-sort={
+                        resultSort?.col === ci
+                          ? resultSort.dir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
                     >
                       <button
                         type="button"
                         className="hover:text-loom-text uppercase tracking-wider"
+                        aria-label={`Sort by ${col}`}
                         onClick={() =>
                           setResultSort((prev) =>
                             prev?.col === ci
@@ -698,7 +729,11 @@ export function QueryView() {
         ) : queryResult && !queryError ? (
           <EmptyState compact variant="filter" title="No rows returned">Try widening your WHERE conditions or checking the source table.{queryResult.columns.length > 0 && <p className="mt-2 font-mono break-words">Columns: {queryResult.columns.join(", ")}</p>}</EmptyState>
         ) : !queryError ? (
-          <EmptyState compact variant="query" title="Run a query to see results">Press Execute or ⌘/Ctrl + Enter in the editor.</EmptyState>
+          <EmptyState compact variant="query" title="Run a query to see results">
+            {desktop
+              ? "Press Execute or ⌘/Ctrl + Enter in the editor."
+              : "SQL runs in Loom Desktop — use the editor above to read and copy queries."}
+          </EmptyState>
         ) : null}
       </div>
     </div>

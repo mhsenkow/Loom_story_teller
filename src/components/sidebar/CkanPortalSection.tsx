@@ -58,7 +58,7 @@ const REGION_META: Record<
     title: "data.gov.uk",
     webLede: "UK open data — same Explore flow as Data.gov.",
     desktopLede: "Same search and save controls as Data.gov.",
-    emptyText: "No CSV datasets found. Try different search terms.",
+    emptyText: "No datasets matched. Try different search terms.",
     errorFallback: "Failed to load UK datasets",
     browseHref: "https://data.gov.uk",
     browseLabel: "Browse all on data.gov.uk",
@@ -162,7 +162,7 @@ export function CkanPortalSection({
 }) {
   const meta = REGION_META[region];
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" aria-label={meta.title}>
       <SectionHeading
         title={meta.title}
         lede={isWeb ? meta.webLede : meta.desktopLede}
@@ -189,7 +189,9 @@ export function CkanPortalSection({
         loading={catalog.loading}
       />
       {catalog.loading && (
-        <p className="text-2xs text-loom-muted px-1 py-2">Loading…</p>
+        <p className="text-2xs text-loom-muted px-1 py-2" role="status" aria-live="polite">
+          Loading…
+        </p>
       )}
       {catalog.error && (
         <p className="text-2xs text-loom-warning-text px-1 py-1" role="alert">
@@ -199,7 +201,10 @@ export function CkanPortalSection({
       {!catalog.loading && !catalog.error && catalog.datasets.length === 0 && (
         <p className="text-2xs text-loom-muted px-1 py-2">{meta.emptyText}</p>
       )}
-      <div className={expanded ? "library-catalog-grid" : "space-y-3"}>
+      <div
+        className={expanded ? "library-catalog-grid" : "space-y-3"}
+        aria-label="Dataset results"
+      >
         {catalog.filtered.slice(0, catalogPage * 12).map((ds) => (
           <DiscoverDatasetCard
             key={ds.id}
@@ -229,6 +234,7 @@ export function CkanPortalSection({
         href={meta.browseHref}
         target="_blank"
         rel="noopener noreferrer"
+        aria-label={`${meta.browseLabel} (opens in new tab)`}
         className="inline-flex items-center gap-1.5 mt-2 text-2xs text-loom-muted hover:text-loom-accent shrink-0"
       >
         {meta.browseLabel}

@@ -127,6 +127,8 @@ export interface ChartRenderOpts {
   /** Optional focused series names (legend click-to-isolate); non-matching series dim to low alpha. */
   /** Optional click-to-isolate series name (or list) — dims other series on multi-series charts. */
   focusedSeries?: string | string[] | null;
+  /** Discover thumb: dim marks whose identity column value !== value. */
+  entityFocus?: { fieldIdx: number; value: string } | null;
   /** Numeric heat measure for heatmap / hexbin; absent means row count. */
   colorField?: string | null;
   legend?: { label: string; color: string; shape?: string; glyph?: string }[] | null;

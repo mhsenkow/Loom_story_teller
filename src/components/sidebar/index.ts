@@ -1,3 +1,9 @@
+// =================================================================
+// sidebar/index — barrel for sidebar leaf components
+// =================================================================
+// External importers use this entry; siblings import from ./shared or ./X directly.
+// =================================================================
+
 export { CkanDiscoverToolbar } from "./CkanDiscoverToolbar";
 export { DataRegionView } from "./DataRegionView";
 export { DatasetPreviewModal } from "./DatasetPreviewModal";

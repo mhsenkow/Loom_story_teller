@@ -49,8 +49,6 @@ export type ChartSlice = Pick<
   | "closeVizSwipe"
 >;
 
-
-
 export function chartInitialState() {
   return {
     vegaSpec: null as object | null,
@@ -201,7 +199,7 @@ export function createChartSliceFactory(
           ...restoreChartEdit(snap),
           chartEditUndoStack: rest,
           chartEditRedoStack: [chartEditSnapshot(s), ...s.chartEditRedoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
-          toastMessage: "Chart change undone",
+          toastMessage: "Undid chart change",
           toastShowUndo: false,
         };
       }),
@@ -213,7 +211,7 @@ export function createChartSliceFactory(
           ...restoreChartEdit(snap),
           chartEditRedoStack: rest,
           chartEditUndoStack: [chartEditSnapshot(s), ...s.chartEditUndoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
-          toastMessage: "Chart change redone",
+          toastMessage: "Redid chart change",
           toastShowUndo: false,
         };
       }),
@@ -223,7 +221,7 @@ export function createChartSliceFactory(
       const s = get();
       const existing = s.customChartLooks.find((look) => look.name.toLowerCase() === clean.toLowerCase());
       if (!existing && s.customChartLooks.length >= MAX_CUSTOM_CHART_LOOKS) {
-        s.setToast("Your look library is full — remove a look to save another");
+        s.setToast("Look library is full — remove one to save another");
         return null;
       }
       const id = existing?.id ?? newLoomId("look-");
@@ -299,7 +297,8 @@ export function createChartSliceFactory(
       }),
     setFocusedSeries: (series) =>
       set((s) => ({ focusedSeries: s.focusedSeries === series ? null : series })),
-    setBarStackMode: (mode) => set({ barStackMode: mode, chartEditRedoStack: [], chartEditGroup: null }),
+    setBarStackMode: (mode) =>
+      set((s) => (s.barStackMode === mode ? s : { ...chartHistoryCheckpoint(s), barStackMode: mode })),
     setConnectScatterTrail: (v) => set((s) => s.connectScatterTrail === v ? s : ({ ...chartHistoryCheckpoint(s), connectScatterTrail: v })),
     setShowMarginals: (v) => set((s) => s.showMarginals === v ? s : ({ ...chartHistoryCheckpoint(s), showMarginals: v })),
     startDeepScan: () => {
@@ -307,7 +306,7 @@ export function createChartSliceFactory(
       const columns = s.columnStats;
       const data = s.sampleRows ?? s.queryResult;
       if (!columns.length || !data) {
-        get().setToast("Load a dataset before scanning");
+        get().setToast("Open a dataset before scanning");
         return;
       }
 
@@ -351,7 +350,7 @@ export function createChartSliceFactory(
             set({
               vizScanStatus: "idle",
               vizScanMessage: null,
-              toastMessage: err instanceof Error ? err.message : "Deep scan failed",
+              toastMessage: err instanceof Error ? err.message : "Couldn't finish the deep scan",
             });
           }
           return;
@@ -402,7 +401,7 @@ export function createChartSliceFactory(
       try {
         setPersistedVizPreferences(nextPrefs);
       } catch {
-        // quota
+        // Storage quota — prefs still live in memory and session cache.
       }
 
       const patch: Partial<LoomState> = {
@@ -413,7 +412,11 @@ export function createChartSliceFactory(
       };
 
       if (direction === "right") {
-        Object.assign(patch, chartActivationPatch(rec, s.smartResults));
+        Object.assign(patch, chartActivationPatch(rec, s.smartResults), {
+          chartEditUndoStack: [],
+          chartEditRedoStack: [],
+          chartEditGroup: null,
+        });
         const rest = s.chartRecs.filter((r) => r.id !== rec.id);
         patch.chartRecs = [rec, ...rest];
       }
@@ -445,13 +448,13 @@ export function createChartSliceFactory(
         vizSwipeUndo: null,
       };
       if (undo.prevChartRecs) patch.chartRecs = undo.prevChartRecs;
+      if (undo.chartUndo) Object.assign(patch, restoreChartEdit(undo.chartUndo));
       set(patch);
-      if (undo.chartUndo) restoreChartEdit(undo.chartUndo);
       setCachedVizPreferences(undo.prevPrefs);
       try {
         setPersistedVizPreferences(undo.prevPrefs);
       } catch {
-        /* quota */
+        // Storage quota — undo still applied in memory and session cache.
       }
     },
     closeVizSwipe: () => {

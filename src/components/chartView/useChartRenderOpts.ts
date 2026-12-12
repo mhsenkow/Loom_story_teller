@@ -42,7 +42,8 @@ export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpt
     chartFootnoteText,
     chartColorInfo,
   } = args;
-    return useMemo((): ChartRenderOpts => {
+
+  return useMemo((): ChartRenderOpts => {
     const frame = chartVisualOverrides.chartFrame ?? "focus";
     const framePad = chartSpacePadding(chartVisualOverrides.spaceUse, containerWidth, chartVisualOverrides.chartPadding, frame);
     const axisStyle = chartVisualOverrides.axisStyle ?? "rule";
@@ -122,7 +123,10 @@ export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpt
       legendOffsetY: chartVisualOverrides.legendOffsetY,
       legendWidth: chartVisualOverrides.legendWidth,
       legendHeight: chartVisualOverrides.legendHeight,
-      plotX: chartVisualOverrides.plotX, plotY: chartVisualOverrides.plotY, plotWidth: chartVisualOverrides.plotWidth, plotHeight: chartVisualOverrides.plotHeight,
+      plotX: chartVisualOverrides.plotX,
+      plotY: chartVisualOverrides.plotY,
+      plotWidth: chartVisualOverrides.plotWidth,
+      plotHeight: chartVisualOverrides.plotHeight,
       legendPosition: !caps?.legend ? "none" : (chartVisualOverrides.legendPosition ?? "auto"),
       showDataLabels,
       backgroundStyle: chartVisualOverrides.backgroundStyle ?? "default",
@@ -130,7 +134,7 @@ export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpt
       glowEnabled: caps?.markPoints ? (chartVisualOverrides.glowEnabled ?? false) : false,
       glowIntensity: chartVisualOverrides.glowIntensity ?? 8,
       chartDetail: detail,
-      markMotif: motif,
+      markMotif: caps?.markMotif ? motif : undefined,
       axisStyle,
       emphasisStyle: chartVisualOverrides.emphasisStyle ?? "tint",
       ghostEnabled: chartVisualOverrides.ghostEnabled ?? false,

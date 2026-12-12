@@ -11,7 +11,14 @@
 //    linked to voxels in the cube.
 // =================================================================
 
-import { useId, useState, type DragEvent } from "react";
+import {
+  useId,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type WheelEvent,
+} from "react";
 import { sampleContinuous } from "@/lib/chartPalettes";
 import { formatCubeNumber, type DataCube, type PivotTable } from "@/lib/dataCube";
 import { chartFontStack } from "@/lib/fontCatalog";
@@ -26,6 +33,9 @@ const DRAG_TYPE_COLUMN = "application/x-loom-column";
 
 const SLOT_LABEL: Record<CubeAxisSlot, string> = { x: "Rows", y: "Columns", z: "Depth" };
 
+/** Matches `dataCube.ts` when no color ramp is passed (Blues-like continuous scale). */
+const CUBE_RAMP_FALLBACK = ["#c6dbef", "#08519c"];
+
 export interface CubeHoverCell {
   xi: number;
   yi: number;
@@ -34,10 +44,10 @@ export interface CubeHoverCell {
 
 /** Stops orbit drag / wheel zoom from hijacking clicks and scrolls inside the overlay. */
 const shield = {
-  onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
-  onPointerUp: (e: React.PointerEvent) => e.stopPropagation(),
-  onWheel: (e: React.WheelEvent) => e.stopPropagation(),
-  onMouseMove: (e: React.MouseEvent) => e.stopPropagation(),
+  onPointerDown: (e: PointerEvent) => e.stopPropagation(),
+  onPointerUp: (e: PointerEvent) => e.stopPropagation(),
+  onWheel: (e: WheelEvent) => e.stopPropagation(),
+  onMouseMove: (e: MouseEvent) => e.stopPropagation(),
 };
 
 export function DataCubePivotBar({
@@ -172,25 +182,47 @@ export function DataCubePivotBar({
 
       <div className="flex flex-wrap items-center gap-1 pointer-events-auto">
         <div className="flex items-center rounded-md border border-loom-border bg-loom-surface/85 backdrop-blur-sm text-2xs">
-          <button type="button" onClick={() => step(-1)} className="px-1.5 py-1 max-md:min-w-10 max-md:min-h-10 text-loom-muted hover:text-loom-text" aria-label="Previous slice" title="Previous slice ( [ )">
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            className="px-1.5 py-1 max-md:min-w-10 max-md:min-h-10 text-loom-muted hover:text-loom-text"
+            aria-label="Previous slice"
+            title="Previous slice ([)"
+          >
             ◀
           </button>
           <button
             type="button"
             onClick={() => onSlice(null)}
             className="px-1.5 py-1 max-md:min-h-10 min-w-[6.5rem] max-w-[12rem] [overflow-wrap:anywhere] text-center text-loom-text"
-            title={slice == null ? `All ${cube.z.field} rolled up — step to slice` : `${cube.z.field}: ${cube.z.labels[slice]} · Show all layers (Esc)`}
+            aria-label={
+              slice == null
+                ? `All ${cube.z.field} layers`
+                : `${cube.z.field}: ${cube.z.labels[slice]}`
+            }
+            title={
+              slice == null
+                ? `All ${cube.z.field} rolled up — step to slice`
+                : `${cube.z.field}: ${cube.z.labels[slice]} · Show all layers (Esc)`
+            }
           >
             <span className="text-loom-muted">{cube.z.field}: </span>
             {slice == null ? "All" : cube.z.labels[slice]}
           </button>
-          <button type="button" onClick={() => step(1)} className="px-1.5 py-1 max-md:min-w-10 max-md:min-h-10 text-loom-muted hover:text-loom-text" aria-label="Next slice" title="Next slice ( ] )">
+          <button
+            type="button"
+            onClick={() => step(1)}
+            className="px-1.5 py-1 max-md:min-w-10 max-md:min-h-10 text-loom-muted hover:text-loom-text"
+            aria-label="Next slice"
+            title="Next slice (])"
+          >
             ▶
           </button>
         </div>
         <button
           type="button"
           onClick={onToggleTable}
+          aria-label="Pivot table"
           aria-pressed={tableOpen}
           className={`hidden md:inline-flex px-2 py-1 rounded-md border text-2xs backdrop-blur-sm ${
             tableOpen
@@ -212,7 +244,12 @@ export function DataCubePivotBar({
               className="w-14 h-1.5 rounded-sm"
               style={{
                 background: `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1]
-                  .map((t) => sampleContinuous(ramp.length ? ramp : ["#c6dbef", "#08519c"], 0.15 + 0.85 * t))
+                  .map((t) =>
+                    sampleContinuous(
+                      ramp.length ? ramp : CUBE_RAMP_FALLBACK,
+                      0.15 + 0.85 * t,
+                    ),
+                  )
                   .join(", ")})`,
               }}
               aria-hidden
@@ -252,7 +289,10 @@ export function DataCubePivotTable({
   const tint = (v: number | null) => {
     if (v == null || !Number.isFinite(v)) return undefined;
     const t = span > 0 ? Math.max(0, Math.min(1, (v - table.vMin) / span)) : 1;
-    const hex = sampleContinuous(ramp.length ? ramp : ["#c6dbef", "#08519c"], 0.15 + 0.85 * t);
+    const hex = sampleContinuous(
+      ramp.length ? ramp : CUBE_RAMP_FALLBACK,
+      0.15 + 0.85 * t,
+    );
     const backgroundColor = mixColor(themeBg, hex, 0.18 + 0.52 * t);
     return { backgroundColor, color: ensureContrast(themeText, backgroundColor) };
   };
@@ -264,6 +304,8 @@ export function DataCubePivotTable({
       className="loom-cube-type absolute inset-x-0 bottom-0 z-[7] h-[44%] flex flex-col border-t border-loom-border bg-loom-surface/95 backdrop-blur-sm"
       style={{ fontFamily: chartFontStack(fontFamily), fontSize: resolveChartAxisFontSize(axisFontSize), lineHeight: 1.45, height: fillStage ? "calc(100% - 3.5rem)" : undefined }}
       {...shield}
+      role="region"
+      aria-label="Data cube pivot table"
       onMouseLeave={() => onHover(null)}
     >
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-2xs text-loom-muted border-b border-loom-border">

@@ -23,6 +23,9 @@ import { ensureLookFontLoaded } from "@/lib/fontCatalog";
 import { syncCapacitorStatusBar } from "@/lib/capacitorStatusBar";
 import { applyThemeChromeColor, themeChromeColor } from "@/lib/themeChromeColor";
 
+/** Themes that use a light `color-scheme` and light status-bar chrome. */
+const LIGHT_CHROME_THEMES = new Set(["light", "paper", "glass", "brutal", "nes"]);
+
 export function ThemeApplicator() {
   const {
     appSettings,
@@ -76,7 +79,7 @@ export function ThemeApplicator() {
     if (colorblindCharts) root.setAttribute("data-a11y", "colorblind");
     else root.removeAttribute("data-a11y");
 
-    // Legacy classes for any leftover selectors
+    // Legacy classes for selectors not yet on data-* attributes
     root.classList.remove(
       "dark",
       "light",
@@ -94,8 +97,7 @@ export function ThemeApplicator() {
     if (colorblindCharts) root.classList.add("colorblind");
 
     root.style.setProperty("--app-font-scale", String(fontScale));
-    const lightThemes = new Set(["light", "paper", "glass", "brutal", "nes"]);
-    root.style.colorScheme = lightThemes.has(t) ? "light" : "dark";
+    root.style.colorScheme = LIGHT_CHROME_THEMES.has(t) ? "light" : "dark";
 
     if (reducedMotion) root.classList.add("reduced-motion");
     else root.classList.remove("reduced-motion");
@@ -104,7 +106,7 @@ export function ThemeApplicator() {
     ensureLookFontLoaded(f, face);
     const chrome = themeChromeColor(t, prefersDark);
     applyThemeChromeColor(chrome);
-    syncCapacitorStatusBar(chrome, !lightThemes.has(t));
+    syncCapacitorStatusBar(chrome, !LIGHT_CHROME_THEMES.has(t));
   }, [theme, uiChrome, font, faces, fontScale, reducedMotion, colorblindCharts, prefersDark]);
 
   return null;

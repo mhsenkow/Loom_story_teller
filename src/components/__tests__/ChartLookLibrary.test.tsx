@@ -42,7 +42,7 @@ describe("personal look workflow", () => {
     expect(
       screen.getByRole("button", { name: "Update look" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("replaces");
+    expect(screen.getByText(/Saving replaces your existing/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove Soft look" }));
     expect(useLoomStore.getState().customChartLooks).toEqual([]);
   });

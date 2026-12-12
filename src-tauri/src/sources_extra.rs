@@ -970,7 +970,7 @@ fn trivia_decode(s: &str) -> String {
 
 pub(crate) fn trivia_rows(bodies: &[Value]) -> Result<Vec<Row>, String> {
     let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for body in bodies {
         let Some(results) = body.get("results").and_then(Value::as_array) else {
             continue;
@@ -1055,7 +1055,7 @@ fn off_tag(tags: Option<&Value>, prefix: &str) -> Cell {
 
 pub(crate) fn openfood_rows(bodies: &[Value]) -> Result<Vec<Row>, String> {
     let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for body in bodies {
         let Some(products) = body.get("products").and_then(Value::as_array) else {
             continue;

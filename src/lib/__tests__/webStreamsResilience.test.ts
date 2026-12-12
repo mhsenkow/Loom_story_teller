@@ -79,6 +79,35 @@ describe("web source polling resilience", () => {
     expect(s.last_error).toBeNull();
   });
 
+  it("stop then start during an in-flight poll still runs a fresh poll", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          polls += 1;
+          setTimeout(
+            () => resolve(new Response(JSON.stringify(hnBody), { status: 200 })),
+            polls === 1 ? 200 : 0,
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const startP = webSourceStart("hn");
+    await vi.advanceTimersByTimeAsync(50);
+    await webSourceStop("hn");
+    await webSourceStart("hn");
+    await vi.advanceTimersByTimeAsync(500);
+    await startP;
+
+    const s = await webSourceStatus("hn");
+    expect(polls).toBeGreaterThanOrEqual(2);
+    expect(s.buffer_rows).toBe(1);
+    expect(s.running).toBe(true);
+    await webSourceStop("hn");
+  });
+
   it("does not schedule polls when stopped during the first await", async () => {
     vi.useFakeTimers();
     let polls = 0;

@@ -17,7 +17,7 @@ import { loadAtlas } from "../../geoAtlas";
 import { buildDataCube, renderDataCubeCanvas } from "../../dataCube";
 
 export const auditKinds = CHART_KIND_OPTIONS;
-export const auditColumns = ["region", "series", "value", "previous", "depth", "longitude", "latitude", "date"];
+export const auditColumns = ["region", "series", "value", "previous", "depth", "longitude", "latitude", "date", "heading"];
 export const auditRows: unknown[][] = Array.from({ length: 90 }, (_, i) => [
   ["United States", "France", "Japan", "Brazil", "Australia"][i % 5],
   ["North", "South", "West"][i % 3],
@@ -27,6 +27,7 @@ export const auditRows: unknown[][] = Array.from({ length: 90 }, (_, i) => [
   [-100, 2, 138, -51, 134][i % 5] + (i % 7) * 0.2,
   [40, 46, 36, -14, -25][i % 5] + (i % 11) * 0.2,
   new Date(Date.UTC(2026, 0, Math.floor(i / 3) + 1)).toISOString().slice(0, 10),
+  (i * 37) % 360,
 ]);
 
 export const oddEnc: Partial<Record<ChartKind, [number, number, number, number]>> = {
@@ -36,6 +37,10 @@ export const oddEnc: Partial<Record<ChartKind, [number, number, number, number]>
   stripes: [7, 2, -1, -1], spiral: [7, 2, -1, -1], voronoi: [2, 3, 1, -1],
   contour: [2, 3, -1, -1], isoScatter: [2, 3, 1, 4], chord: [0, 2, 1, -1],
   mosaic: [0, 2, 1, -1], pyramid: [0, 2, -1, 3], slope: [0, 2, -1, 3],
+  gantt: [0, 7, 1, 3], rangeBar: [0, 2, 1, 3], bullet: [0, 2, -1, 3],
+  alluvial: [0, 2, 1, -1], dotPlot: [0, 2, 1, -1], combo: [7, 2, -1, 3],
+  divergingBar: [0, 2, -1, 3], candlestick: [7, 2, -1, 3], fan: [7, 2, -1, 3],
+  windRose: [2, 3, -1, -1], icicle: [0, 2, 1, -1],
 };
 
 export async function prepareChartAudit() { await loadAtlas("world"); }

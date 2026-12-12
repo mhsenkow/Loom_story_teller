@@ -53,9 +53,10 @@ describe("Data library journey", () => {
     view.rerender(<DataLibraryAssets section="saved" />);
     expect(screen.getByRole("heading", { name: "observations.csv" })).toBeInTheDocument();
     expect(screen.queryByText("lookup.csv")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove collection" }));
-    expect(screen.getByText("A collection is a reason")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Open/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove recipe|Remove collection/ }));
+    expect(useLoomStore.getState().dataLibrary.collections).toEqual([]);
+    expect(screen.getByRole("heading", { name: "A collection is a reason" })).toBeInTheDocument();
   });
   it("searches locally and enables combine only for two selected datasets", () => {
     render(<DataLibraryAssets section="mine" />);
