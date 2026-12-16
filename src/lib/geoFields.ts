@@ -20,10 +20,15 @@ export function isLatField(name: string): boolean {
 export function isLonField(name: string): boolean {
   const n = name.trim();
   if (/^(lon|lng|long|longitude)$/i.test(n)) return true;
-  return columnNameTokens(n).some((t) =>
-    t === "LON" || t === "LNG" || t === "LONG" || t === "LONGITUDE",
+  const tokens = columnNameTokens(n);
+  // "long" is also an adjective: long_name / long_description are text, not degrees.
+  const texty = tokens.some((t) => LONG_TEXT_TOKENS.has(t));
+  return tokens.some((t) =>
+    t === "LON" || t === "LNG" || t === "LONGITUDE" || (t === "LONG" && !texty),
   );
 }
+
+const LONG_TEXT_TOKENS = new Set(["NAME", "DESC", "DESCRIPTION", "TEXT", "TITLE", "LABEL", "FORM", "TERM", "SUMMARY"]);
 
 function columnNameTokens(name: string): string[] {
   const spaced = name.replace(/([a-z])([A-Z])/g, "$1 $2");

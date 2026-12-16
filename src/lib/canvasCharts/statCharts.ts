@@ -653,12 +653,14 @@ export function renderFullFunnel(
   const entries = keys
     .map((label) => ({
       label,
-      value: aggregateValues(groups.get(label)!.filter((v) => !isNaN(v)), agg),
+      // A stage whose measures are all null/NaN has no group bucket.
+      value: aggregateValues((groups.get(label) ?? []).filter((v) => !isNaN(v)), agg),
     }))
     .filter((e) => e.value > 0);
   if (entries.length === 0) return;
 
   const maxVal = Math.max(...entries.map((e) => e.value));
+  const firstVal = entries[0]!.value;
   const plotW = w - 2 * pad;
   const minW = plotW * 0.16;
   const maxW = plotW * 0.92;
@@ -688,7 +690,8 @@ export function renderFullFunnel(
     ctx.globalAlpha = alpha * (1 - (i / Math.max(1, entries.length)) * 0.45);
     ctx.fill();
 
-    const pctOfFirst = (e.value / maxVal) * 100;
+    // "Of first stage" — relative to the first drawn stage, not the widest one.
+    const pctOfFirst = (e.value / firstVal) * 100;
     const fs = Math.max(chartTypeRamp(opts?.axisFontSize).mark, Math.min(14, bandH * 0.32));
     const text = `${e.label}  ·  ${formatDataValue(e.value)}${i > 0 ? `  (${pctOfFirst < 10 ? pctOfFirst.toFixed(1) : Math.round(pctOfFirst)}%)` : ""}`;
     ctx.font = chartFont(fs, fontFamily, 600);

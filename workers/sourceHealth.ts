@@ -85,6 +85,13 @@ interface Kv {
 
 // Per-isolate copy so steady traffic needs no KV read per fetch.
 let memo: HealthIndex | null = null;
+/** When `memo` last matched KV (load or flush). */
+let memoAt = 0;
+/**
+ * /api/health re-reads KV once the memo is older than this. Without it a long-lived
+ * isolate kept reporting what it saw at startup (a recovered feed stayed "resting").
+ */
+export const HEALTH_MEMO_FRESH_MS = 10 * 60_000;
 let loading: Promise<void> | null = null;
 let dirty = false;
 let flushing: Promise<void> | null = null;
@@ -92,6 +99,7 @@ let flushing: Promise<void> | null = null;
 /** Clear the in-isolate memo (Vitest and cold starts). */
 export function resetSourceHealthCache(): void {
   memo = null;
+  memoAt = 0;
   loading = null;
   dirty = false;
   flushing = null;
@@ -101,12 +109,14 @@ function isIndex(value: unknown): value is HealthIndex {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-async function ensureLoaded(kv: Kv): Promise<HealthIndex> {
-  if (memo) return memo;
+async function ensureLoaded(kv: Kv, refresh = false): Promise<HealthIndex> {
+  if (memo && !refresh) return memo;
   if (!loading) {
     loading = (async () => {
       const raw = await kv.get(SOURCE_HEALTH_KEY, "json");
-      if (!memo) memo = isIndex(raw) ? raw : {};
+      // A refresh keeps local records newer than KV's (same rule as a flush).
+      memo = memo ? mergeIndex(raw, memo) : isIndex(raw) ? raw : {};
+      memoAt = Date.now();
     })().finally(() => {
       loading = null;
     });
@@ -132,6 +142,7 @@ async function flush(kv: Kv): Promise<void> {
     dirty = false;
     const merged = mergeIndex(await kv.get(SOURCE_HEALTH_KEY, "json"), memo);
     memo = merged;
+    memoAt = Date.now();
     await kv.put(SOURCE_HEALTH_KEY, JSON.stringify(merged), { expirationTtl: INDEX_TTL_SECS });
   }
 }
@@ -168,11 +179,11 @@ export async function readSourceHealth(
   now = Date.now(),
 ): Promise<Record<string, { state: SourceHealthState } & Partial<SourceHealthRecord>>> {
   let index: HealthIndex = memo ?? {};
-  if (!memo && kv) {
+  if (kv && (!memo || Date.now() - memoAt >= HEALTH_MEMO_FRESH_MS)) {
     try {
-      index = await ensureLoaded(kv);
+      index = await ensureLoaded(kv, true);
     } catch {
-      index = {};
+      index = memo ?? {};
     }
   }
   const out: Record<string, { state: SourceHealthState } & Partial<SourceHealthRecord>> = {};

@@ -5,6 +5,8 @@
 import type { ColumnInfo } from "./queryTypes";
 import type { ChartKind, ChartRecommendation, YAggregateOption } from "./recommendations";
 import { VIZ_CATEGORICAL } from "./chartPalettes";
+import { recRandom } from "./seededRandom";
+import { isMeasureColumn } from "./recs/columns";
 import {
   isGeoRegionField,
   isLatField,
@@ -119,20 +121,22 @@ export function getGeoMapRandomEncoding(
   kind: GeoMapKind | "choropleth",
 ): { xField: string; yField: string | null; colorField: string | null; sizeField?: string | null } | null {
   const num = columns.filter(isNumCol);
+  // Fill / marker size must be a real quantity — never an id, code, rank, or year column.
+  const measures = num.filter((c) => isMeasureColumn(c));
   const nom = columns.filter(isNomCol);
   const lat = columns.find((c) => isLatField(c.name));
   const lon = columns.find((c) => isLonField(c.name));
   const region = columns.find((c) => isGeoRegionField(c.name));
-  const pick = <T,>(arr: T[]): T | undefined => arr[Math.floor(Math.random() * arr.length)];
+  const pick = <T,>(arr: T[]): T | undefined => arr[Math.floor(recRandom() * arr.length)];
 
   if (kind === "choropleth") {
     if (!region) return null;
-    const y = pick(num.filter((c) => c.name !== region.name)) ?? null;
+    const y = pick(measures.filter((c) => c.name !== region.name)) ?? null;
     return { xField: region.name, yField: y?.name ?? null, colorField: null };
   }
   if (!lat || !lon) {
     if (num.length < 2) return null;
-    const shuffled = [...num].sort(() => Math.random() - 0.5);
+    const shuffled = [...num].sort(() => recRandom() - 0.5);
     return {
       xField: shuffled[0]!.name,
       yField: shuffled[1]!.name,
@@ -144,7 +148,7 @@ export function getGeoMapRandomEncoding(
     xField: lon.name,
     yField: lat.name,
     colorField: pick(nom.filter((c) => !isLatField(c.name) && !isLonField(c.name)))?.name ?? null,
-    sizeField: pick(num.filter((c) => c.name !== lat.name && c.name !== lon.name))?.name ?? null,
+    sizeField: pick(measures.filter((c) => c.name !== lat.name && c.name !== lon.name))?.name ?? null,
   };
 }
 

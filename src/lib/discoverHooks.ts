@@ -69,6 +69,8 @@ function detectEventCount(sample: QueryResult, col: string, threshold: number): 
 
 /** Keep discover scores in a comparable 0–99 band after boosts. */
 function clampScore(score: number): number {
+  // NaN survives Math.max/min and would poison story.score (and the ranking) downstream.
+  if (Number.isNaN(score)) return 0;
   return Math.max(0, Math.min(99, Math.round(score)));
 }
 

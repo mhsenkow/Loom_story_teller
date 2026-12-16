@@ -371,7 +371,8 @@ export function sanitizeDiveQuery(q: DiveQuery, profiles: DiveColumnProfile[]): 
     filters,
     groupBy: (q.groupBy ?? []).filter((g) => has.has(g)),
     metrics: metrics.length ? metrics : [{ agg: "count", column: null }],
-    orderBy: Math.min(q.orderBy, Math.max(0, metrics.length - 1)),
+    orderBy: Math.min(Math.max(0, Math.floor(Number(q.orderBy) || 0)), Math.max(0, metrics.length - 1)),
+    limit: clampDiveLimit(q.limit),
     orderDir: q.orderDir === "asc" ? "asc" : "desc",
     hits: q.hits ?? true,
     derived: Array.isArray(q.derived) ? q.derived : [],
@@ -742,7 +743,7 @@ export function runDive(data: DiveData, q: DiveQuery, profiles: DiveColumnProfil
       if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0) || a.key.localeCompare(b.key);
       return dir * (x - y) || a.key.localeCompare(b.key);
     });
-  const limit = Math.max(1, q.limit);
+  const limit = clampDiveLimit(q.limit);
   const groups: DiveGroupRow[] = ranked.slice(0, limit).map((g) => ({
     ...g,
     compare: prev ? (prev.groups.get(g.key)?.accs.map((a) => a.value()) ?? q.metrics.map(() => null)) : null,
@@ -764,6 +765,22 @@ export function runDive(data: DiveData, q: DiveQuery, profiles: DiveColumnProfil
     const off = compareWindow ? window[0] - compareWindow[0] : 0;
     const top = q.groupBy.length ? groups.map((g) => g.key) : [""];
     const topSet = new Set(top);
+    // Day / week / month buckets follow the local calendar (DST days are 23 or 25 h),
+    // so find the bucket by its real start rather than assuming equal widths.
+    const calendar = bucketMs >= MS_DAY;
+    const bucketIndex = (t: number): number => {
+      if (!calendar) return Math.floor((t - first) / bucketMs);
+      if (!(t >= first)) return -1;
+      let lo = 0;
+      let hi = nB - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (buckets[mid]! <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      // Past the last bucket's end → out of range.
+      return lo === nB - 1 && t >= diveBucketAt(first, nB, bucketMs) ? nB : lo;
+    };
     const grid = (idx: number[], shift: number) => {
       const accs = new Map<string, MetricAcc[][]>();
       for (const k of top) accs.set(k, Array.from({ length: nB }, newAccs));
@@ -771,7 +788,7 @@ export function runDive(data: DiveData, q: DiveQuery, profiles: DiveColumnProfil
         const r = rows[i]!;
         const k = q.groupBy.length ? keyOf(r) : "";
         if (!topSet.has(k)) continue;
-        const b = Math.floor((times[i]! + shift - first) / bucketMs);
+        const b = bucketIndex(times[i]! + shift);
         if (b < 0 || b >= nB) continue;
         accs.get(k)![b]!.forEach((a, mi) => a.add(r, metricCols[mi]!));
       }
@@ -843,8 +860,30 @@ function sqlInterval(ms: number): string {
   return `INTERVAL '${secs} seconds'`;
 }
 
+/** DuckDB reserved words (+ type/func-name keywords) that can't appear bare as a column name. */
+const SQL_RESERVED = new Set(
+  (
+    "all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create default " +
+    "deferrable desc describe distinct do else end except false fetch for foreign from grant group having in initially " +
+    "intersect into lateral leading limit not null offset on only or order pivot pivot_longer pivot_wider placing primary " +
+    "qualify references returning select show some summarize symmetric table then to trailing true union unique unpivot " +
+    "using variadic when where window with anti asof authorization binary collation columns concurrently cross freeze full " +
+    "generated glob ilike inner is isnull join lambda left like map natural notnull outer overlaps positional right semi " +
+    "similar struct tablesample try_cast verbose"
+  ).split(" "),
+);
+
 export function sqlIdent(name: string): string {
-  return /^[a-z_][a-z0-9_]*$/i.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+  return /^[a-z_][a-z0-9_]*$/i.test(name) && !SQL_RESERVED.has(name.toLowerCase())
+    ? name
+    : `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Clamp a group / series limit to a sane positive integer (links can carry anything). */
+export function clampDiveLimit(limit: unknown): number {
+  const n = typeof limit === "number" ? limit : Number(limit);
+  if (!Number.isFinite(n)) return 10;
+  return Math.min(10_000, Math.max(1, Math.floor(n)));
 }
 
 function ident(name: string): string {
@@ -991,7 +1030,8 @@ export function diveToSql(q: DiveQuery, table: string, profiles: DiveColumnProfi
   const sel = [...groups, ...metrics, ...hits].join(",\n  ");
   const groupSql = groups.length ? "\nGROUP BY ALL" : "";
   const dir = q.orderDir === "asc" ? "ASC" : "DESC";
-  const orderSql = groups.length ? `\nORDER BY ${q.orderBy + groups.length + 1} ${dir} NULLS LAST\nLIMIT ${q.limit}` : "";
+  const ob = Math.min(Math.max(0, Math.floor(Number(q.orderBy) || 0)), Math.max(0, q.metrics.length - 1));
+  const orderSql = groups.length ? `\nORDER BY ${ob + groups.length + 1} ${dir} NULLS LAST\nLIMIT ${clampDiveLimit(q.limit)}` : "";
   return `${cte}SELECT\n  ${sel}\nFROM ${from}${whereSql}${groupSql}${orderSql}`;
 }
 
@@ -1028,23 +1068,40 @@ function coerceDiveQuery(raw: unknown): DiveQuery | null {
   if (!raw || typeof raw !== "object") return null;
   const q = raw as Partial<DiveQuery>;
   if (!Array.isArray(q.metrics)) return null;
+  // Links are untrusted JSON: drop malformed entries so later `.trim()` / `.column` reads can't throw.
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
+  const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
   return {
     timeColumn: typeof q.timeColumn === "string" ? q.timeColumn : null,
     range: (q.range as DiveRange) ?? "all",
-    start: q.start ?? "",
-    end: q.end ?? "",
+    start: str(q.start, ""),
+    end: str(q.end, ""),
     bucket: (q.bucket as DiveBucket) ?? "auto",
     fill: q.fill ?? "auto",
     compare: (q.compare as DiveCompare) ?? "none",
-    filters: Array.isArray(q.filters) ? q.filters : [],
-    groupBy: Array.isArray(q.groupBy) ? q.groupBy : [],
-    metrics: q.metrics,
-    limit: typeof q.limit === "number" ? q.limit : 10,
-    orderBy: typeof q.orderBy === "number" ? q.orderBy : 0,
+    filters: Array.isArray(q.filters)
+      ? q.filters
+          .filter((f): f is DiveFilter => isObj(f) && typeof f.column === "string" && typeof f.op === "string")
+          .map((f) => ({
+            ...f,
+            values: Array.isArray(f.values) ? f.values.filter((v) => v != null).map(String) : [],
+            ...(f.value != null ? { value: String(f.value) } : {}),
+          }))
+      : [],
+    groupBy: Array.isArray(q.groupBy) ? q.groupBy.filter((g): g is string => typeof g === "string") : [],
+    metrics: q.metrics.filter(
+      (m): m is DiveMetric => isObj(m) && typeof m.agg === "string" && (m.column == null || typeof m.column === "string"),
+    ),
+    limit: clampDiveLimit(q.limit),
+    orderBy: typeof q.orderBy === "number" && Number.isFinite(q.orderBy) ? q.orderBy : 0,
     orderDir: q.orderDir === "asc" ? "asc" : "desc",
     hits: q.hits ?? true,
-    derived: Array.isArray(q.derived) ? q.derived : [],
-    columns: Array.isArray(q.columns) ? q.columns : null,
+    derived: Array.isArray(q.derived)
+      ? q.derived
+          .filter((d): d is DiveDerived => isObj(d) && typeof d.name === "string" && typeof d.expr === "string")
+          .map((d) => ({ name: d.name, expr: d.expr, enabled: d.enabled !== false }))
+      : [],
+    columns: Array.isArray(q.columns) ? q.columns.filter((c): c is string => typeof c === "string") : null,
     view: q.view === "timeseries" || q.view === "samples" ? q.view : "table",
   };
 }

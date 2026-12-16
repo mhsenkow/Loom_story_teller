@@ -1524,6 +1524,7 @@ async fn live_fetch_every_source() {
         client: build_client().unwrap(),
         bikeshare_info: HashMap::new(),
         citibike_info: None,
+        gbfs_info_at: HashMap::new(),
         iss_seeded: false,
         opensky_retry_at: 0,
         coingecko_retry_at: 0,
@@ -3192,4 +3193,73 @@ fn extra_worker_columnar_feeds() {
     assert_eq!(rows[0][0], s("x"));
     assert_eq!(rows[0][4], Cell::I64(7));
     assert_eq!(rows[0][5], Cell::Null);
+}
+
+// ---------------------------------------------------------------
+// QA (rust lane): upsert batches that repeat a key
+// ---------------------------------------------------------------
+
+#[test]
+fn qa_upsert_batch_with_repeated_key_keeps_one_row_latest_wins() {
+    let rows = usgs_rows(&fixture("usgs.json")).unwrap();
+    let mut batch = rows.clone();
+    // Upstream repeats a quake within one response (e.g. overlapping pages); the
+    // later copy carries the revision.
+    let mut revised = rows[0].clone();
+    revised[1] = Cell::F64(3.5);
+    batch.push(revised);
+
+    let db = test_db();
+    // Two distinct quakes are new, not three.
+    assert_eq!(write_rows(&db, spec("usgs"), &batch).unwrap(), 2);
+    assert_eq!(
+        one(&db, "SELECT COUNT(*) FROM usgs_quakes").as_deref(),
+        Some("2")
+    );
+    assert_eq!(
+        one(
+            &db,
+            "SELECT magnitude FROM usgs_quakes WHERE id = 'hv75048562'"
+        )
+        .as_deref(),
+        Some("3.5")
+    );
+    // Re-polling the same batch stays at two rows.
+    assert_eq!(write_rows(&db, spec("usgs"), &batch).unwrap(), 0);
+    assert_eq!(
+        one(&db, "SELECT COUNT(*) FROM usgs_quakes").as_deref(),
+        Some("2")
+    );
+}
+
+#[test]
+fn qa_gbfs_station_info_refreshes_daily() {
+    let now = 1_800_000_000;
+    assert!(gbfs_info_due(None, now), "never fetched");
+    assert!(!gbfs_info_due(Some(now - 60), now), "fresh");
+    assert!(!gbfs_info_due(Some(now - 86_399), now));
+    assert!(gbfs_info_due(Some(now - 86_400), now), "a day old");
+    assert!(
+        gbfs_info_due(Some(now + 3_600), now),
+        "clock went backwards"
+    );
+}
+
+#[test]
+fn qa_gbfs_numeric_station_ids_join_like_worker() {
+    // joinCitibike keys by String(station_id); some GBFS systems send numbers.
+    let info = citibike_info(&serde_json::json!({"data": {"stations": [
+        {"station_id": 72, "name": "W 52 St", "lat": 40.76, "lon": -73.98, "capacity": 10}
+    ]}}))
+    .unwrap();
+    let rows = citibike_rows(
+        &serde_json::json!({"last_updated": 1_790_000_000, "data": {"stations": [
+            {"station_id": 72, "num_bikes_available": 4, "num_docks_available": 6, "is_installed": 1, "is_renting": 1}
+        ]}}),
+        &info,
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][0], s("72"));
+    assert_eq!(rows[0][8], Cell::F64(40.0));
 }

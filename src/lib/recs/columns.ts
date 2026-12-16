@@ -4,7 +4,7 @@
 // =================================================================
 
 import { VIZ_CATEGORICAL } from "../chartPalettes";
-import { inferColumnType } from "../columnClassify";
+import { columnNameTokens, inferColumnType } from "../columnClassify";
 import { isLatField, isLatLonFieldPair, isLonField } from "../geoFields";
 import { type ColumnInfo, type QueryResult } from "../queryTypes";
 import { type ChartKind, type ChartRecommendation, type YAggregateOption } from "./types";
@@ -37,6 +37,9 @@ export function isCircularColumn(name: string): boolean {
     || /(^|_)(bearing|heading|azimuth|wind_dir|true_track|raan|mean_anomaly|arg_perigee)($|_)/.test(n);
 }
 
+const ID_NAME_TOKENS = new Set(["ID", "UUID", "GUID", "CODE", "KEY", "REF", "RANK", "FIPS", "ZIP", "ZIPCODE"]);
+const ID_SUFFIX_TOKENS = new Set(["NUMBER", "NUM", "NO", "NBR"]);
+
 /** Numeric columns suitable as measures (excludes ids, ranks, zip codes, angles, etc.). */
 export function isMeasureColumn(c: ColumnInfo, rowCount?: number): boolean {
   if (inferType(c.data_type, c.name, c.min_value, c.max_value) !== "quantitative") return false;
@@ -46,6 +49,10 @@ export function isMeasureColumn(c: ColumnInfo, rowCount?: number): boolean {
   if (/(^|_)(id|code|key|ref|rank|fips|zipcode)($|_)/.test(n)) return false;
   // "disaster_number", "case_no": identifiers, not quantities ("number_of_x" stays a measure).
   if (/_(number|num|no|nbr)$/.test(n)) return false;
+  // Same rules for CamelCase / spaced CSV headers ("CustomerID", "Zip Code", "DisasterNumber").
+  const toks = columnNameTokens(c.name);
+  if (toks.some((t) => ID_NAME_TOKENS.has(t))) return false;
+  if (toks.length > 1 && ID_SUFFIX_TOKENS.has(toks[toks.length - 1]!)) return false;
   if (rowCount != null && rowCount > 0 && c.distinct_count >= Math.max(20, Math.floor(rowCount * 0.92))) {
     if (/id|code|key|num|no|index|rank|fips|zip/i.test(n)) return false;
   }

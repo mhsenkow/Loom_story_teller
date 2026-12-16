@@ -137,14 +137,28 @@ export function extractScatterDataFromRows(
     }
   }
   const xPad = (xMax - xMin) * 0.05 || 1;
-  const yPad = (yMax - yMin) * 0.05 || 1;
+  let yLo: number;
+  let yHi: number;
+  if (activeChart.yScale === "log") {
+    // All kept y > 0 here. Pad in log space: a linear pad can push yMin ≤ 0,
+    // and scaleDomain then swaps in |yMin| as the floor, clipping the low points.
+    const a = Math.log(yMin);
+    const b = Math.log(yMax);
+    const span = (b - a) * 0.05 || Math.LN2;
+    yLo = Math.exp(a - span);
+    yHi = Math.exp(b + span);
+  } else {
+    const yPad = (yMax - yMin) * 0.05 || 1;
+    yLo = yMin - yPad;
+    yHi = yMax + yPad;
+  }
   return {
     points,
     rowIndices,
     xMin: xMin - xPad,
     xMax: xMax + xPad,
-    yMin: yMin - yPad,
-    yMax: yMax + yPad,
+    yMin: yLo,
+    yMax: yHi,
     droppedLogCount: droppedLogCount > 0 ? droppedLogCount : undefined,
   };
 }

@@ -258,12 +258,16 @@ export function tooltipFormatUnit(
 /** Number for tooltips: grouped thousands, ≤2 decimals, optional unit/year awareness. */
 export function formatTooltipNumber(v: number, unit?: string | null, displayFormat?: TooltipDisplayFormat | null): string {
   if (!Number.isFinite(v)) return "";
-  if (displayFormat === "integer") return Math.round(v).toLocaleString();
+  // `|| 0` folds -0 (Math.round(-0.4)) into 0 so tooltips never read "-0".
+  if (displayFormat === "integer") return (Math.round(v) || 0).toLocaleString();
   const u = (tooltipFormatUnit(displayFormat, unit) ?? "").trim().toLowerCase();
   if (u === "year" && Number.isInteger(v) && v >= 1000 && v <= 2999) return String(v);
   const abs = Math.abs(v);
   const digits = abs >= 100 ? 0 : abs >= 1 ? 2 : 4;
-  const raw = v.toLocaleString(undefined, { maximumFractionDigits: digits });
+  // Below 0.0001 four fraction digits round to "0" / "-0": keep significant digits instead.
+  const raw = abs > 0 && abs < 0.0001
+    ? v.toLocaleString(undefined, { maximumSignificantDigits: 3 })
+    : (v || 0).toLocaleString(undefined, { maximumFractionDigits: digits });
   if (!u) return raw;
   const neg = raw.startsWith("-");
   const unsigned = neg ? raw.slice(1) : raw;
@@ -828,7 +832,7 @@ export function pickCanvasTooltipRowIndex(
       for (let ri = 0; ri < rows.length; ri++) {
         if (!inAllowed(ri, allowed)) continue;
         if (String(rows[ri]![xIdx]) !== label) continue;
-        const y = Number(rows[ri]![yIdx]);
+        const y = chartNumber(rows[ri]![yIdx]);
         if (!isNaN(y)) vals.push(y);
       }
       const gMin = vals.length ? Math.min(...vals) : 0;
@@ -841,7 +845,7 @@ export function pickCanvasTooltipRowIndex(
       for (let ri = 0; ri < rows.length; ri++) {
         if (!inAllowed(ri, allowed)) continue;
         if (String(rows[ri]![xIdx]) !== label) continue;
-        const y = Number(rows[ri]![yIdx]);
+        const y = chartNumber(rows[ri]![yIdx]);
         if (isNaN(y)) continue;
         const dy = Math.abs(y - yData);
         if (dy < bestDy) {
@@ -909,7 +913,7 @@ export function pickCanvasTooltipRowIndex(
       for (let ri = 0; ri < rows.length; ri++) {
         if (!inAllowed(ri, allowed)) continue;
         if (String(rows[ri]![xIdx]) !== label) continue;
-        const y = Number(rows[ri]![yIdx]);
+        const y = chartNumber(rows[ri]![yIdx]);
         if (isNaN(y)) continue;
         const dy = Math.abs(y - yData);
         if (dy < bestDy) {

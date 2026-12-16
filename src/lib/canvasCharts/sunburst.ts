@@ -171,7 +171,9 @@ export function renderFullSunburst(
           ],
           summary: {
             columns: [xName, cName, vTitle, "Share"],
-            row: [entry.label, child.label, formatTooltipNumber(child.value), share(child.value)],
+            // Share of the drawn ring (child split by its siblings' sum), so the readout
+            // matches the arc even when negative / non-additive children were dropped.
+            row: [entry.label, child.label, formatTooltipNumber(child.value), `${((childSweep / (Math.PI * 2)) * 100).toFixed(1)}%`],
           },
         });
         childAngle += childSweep;

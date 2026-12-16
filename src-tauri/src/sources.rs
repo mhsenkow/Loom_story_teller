@@ -1767,6 +1767,31 @@ pub fn write_rows(db: &LoomDb, spec: &SourceSpec, rows: &[Row]) -> Result<u64, S
                             .execute(params_from_iter(r.iter()))
                             .map_err(|e| e.to_string())?;
                     }
+                    // A key repeated within one response keeps only its last copy;
+                    // otherwise both land, and every later poll re-inserts the pair.
+                    let key_cols = keys
+                        .iter()
+                        .map(|k| sql_ident(k))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let key_not_null = keys
+                        .iter()
+                        .map(|k| format!("{} IS NOT NULL", sql_ident(k)))
+                        .collect::<Vec<_>>()
+                        .join(" AND ");
+                    conn.execute_batch(&format!(
+                        "DELETE FROM \"{staging}\" WHERE rowid IN (\
+                           SELECT rid FROM (\
+                             SELECT rowid AS rid, row_number() OVER \
+                               (PARTITION BY {key_cols} ORDER BY rowid DESC) AS rn \
+                             FROM \"{staging}\" WHERE {key_not_null}\
+                           ) WHERE rn > 1\
+                         )",
+                        staging = staging,
+                        key_cols = key_cols,
+                        key_not_null = key_not_null
+                    ))
+                    .map_err(|e| e.to_string())?;
                     let join = upsert_key_join(keys, "t", "s");
                     let new_keys: i64 = conn
                         .query_row(
@@ -2666,6 +2691,15 @@ pub(crate) struct CitiStation {
     capacity: Option<i64>,
 }
 
+/// `String(station_id)` like joinCitibike: string ids verbatim, numeric ids as text.
+fn gbfs_station_id(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
 pub(crate) fn citibike_info(body: &Value) -> Result<HashMap<String, CitiStation>, String> {
     let stations = body
         .pointer("/data/stations")
@@ -2674,9 +2708,9 @@ pub(crate) fn citibike_info(body: &Value) -> Result<HashMap<String, CitiStation>
     Ok(stations
         .iter()
         .filter_map(|s| {
-            let id = s.get("station_id").and_then(Value::as_str)?;
+            let id = gbfs_station_id(s.get("station_id"))?;
             Some((
-                id.to_string(),
+                id,
                 CitiStation {
                     name: js(s.get("name")),
                     lat: jf(s.get("lat")),
@@ -2705,7 +2739,8 @@ pub(crate) fn citibike_rows(
     Ok(stations
         .iter()
         .filter_map(|s| {
-            let id = s.get("station_id").and_then(Value::as_str)?;
+            let id = gbfs_station_id(s.get("station_id"))?;
+            let id = id.as_str();
             let st = info.get(id)?;
             // Decommissioned / not-yet-installed docks are noise on a map.
             if gbfs_flag(s.get("is_installed")) == Some(false) {
@@ -4256,18 +4291,23 @@ async fn fetch_bikeshare(ctx: &mut PollCtx) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
     let mut errors = Vec::new();
     for (system, base) in BIKESHARE_SYSTEMS {
-        if !ctx.bikeshare_info.contains_key(system) {
+        let due = !ctx.bikeshare_info.contains_key(system)
+            || gbfs_info_due(ctx.gbfs_info_at.get(system).copied(), now_secs());
+        if due {
             match get_json(&ctx.client, &format!("{}station_information.json", base))
                 .await
                 .and_then(|b| citibike_info(&b))
             {
                 Ok(info) => {
                     ctx.bikeshare_info.insert(system.to_string(), info);
+                    ctx.gbfs_info_at.insert(system.to_string(), now_secs());
                 }
-                Err(e) => {
+                // A stale copy still maps today's stations; only skip with none at all.
+                Err(e) if !ctx.bikeshare_info.contains_key(system) => {
                     errors.push(e);
                     continue;
                 }
+                Err(e) => log::warn!(target: "loom", "bikeshare {system} info refresh: {e}"),
             }
         }
         let status = match get_json(&ctx.client, &format!("{}station_status.json", base)).await {
@@ -4278,7 +4318,11 @@ async fn fetch_bikeshare(ctx: &mut PollCtx) -> Result<Vec<Row>, String> {
             }
         };
         if let Some(info) = ctx.bikeshare_info.get(system) {
-            rows.extend(bikeshare_rows(system, &status, info)?);
+            // One system's malformed status must not discard the others (Worker: allSettled).
+            match bikeshare_rows(system, &status, info) {
+                Ok(r) => rows.extend(r),
+                Err(e) => errors.push(e),
+            }
         }
     }
     if rows.is_empty() && !errors.is_empty() {
@@ -4362,11 +4406,21 @@ async fn fetch_openfood(client: &reqwest::Client) -> Result<Vec<Row>, String> {
     openfood_rows(&bodies)
 }
 
+/// GBFS station_information is refreshed daily (the Worker caches it 86 400 s), so a
+/// station installed mid-session shows up instead of being dropped until restart.
+const GBFS_INFO_TTL_SECS: i64 = 86_400;
+
+pub(crate) fn gbfs_info_due(fetched_at: Option<i64>, now: i64) -> bool {
+    fetched_at.is_none_or(|t| now - t >= GBFS_INFO_TTL_SECS || now < t)
+}
+
 /// Per-run state carried between polls.
 struct PollCtx {
     client: reqwest::Client,
     bikeshare_info: HashMap<String, HashMap<String, CitiStation>>,
     citibike_info: Option<HashMap<String, CitiStation>>,
+    /// When each GBFS station_information was last fetched ("citibike" or a system name).
+    gbfs_info_at: HashMap<String, i64>,
     iss_seeded: bool,
     opensky_retry_at: i64,
     coingecko_retry_at: i64,
@@ -6587,8 +6641,20 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
         "buoys" => buoys_rows(&get_text(&c, BUOYS_URL).await?),
         "opensky" => fetch_aircraft(ctx).await,
         "citibike" => {
-            if ctx.citibike_info.is_none() {
-                ctx.citibike_info = Some(citibike_info(&get_json(&c, GBFS_INFO_URL).await?)?);
+            if ctx.citibike_info.is_none()
+                || gbfs_info_due(ctx.gbfs_info_at.get("citibike").copied(), now_secs())
+            {
+                match get_json(&c, GBFS_INFO_URL)
+                    .await
+                    .and_then(|b| citibike_info(&b))
+                {
+                    Ok(info) => {
+                        ctx.citibike_info = Some(info);
+                        ctx.gbfs_info_at.insert("citibike".into(), now_secs());
+                    }
+                    Err(e) if ctx.citibike_info.is_none() => return Err(e),
+                    Err(e) => log::warn!(target: "loom", "citibike info refresh: {e}"),
+                }
             }
             let status = get_json(&c, GBFS_STATUS_URL).await?;
             citibike_rows(
@@ -6798,6 +6864,7 @@ pub async fn source_start(
             client,
             bikeshare_info: HashMap::new(),
             citibike_info: None,
+            gbfs_info_at: HashMap::new(),
             iss_seeded: false,
             opensky_retry_at: 0,
             coingecko_retry_at: 0,

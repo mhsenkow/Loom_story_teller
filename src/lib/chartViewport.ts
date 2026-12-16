@@ -108,7 +108,8 @@ export function fitChartFrame(args: {
   const hostAlreadyDeviceWide = maxW >= hostW * 0.9;
   if (hostAlreadyDeviceWide && height < hostH * 0.6) {
     return {
-      width: Math.round(hostW),
+      // maxW, not hostW: a host up to 10% wider than the device cap must not overflow it.
+      width: Math.round(maxW),
       height: Math.round(hostH),
       aspectLocked: false,
     };

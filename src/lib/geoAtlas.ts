@@ -145,6 +145,9 @@ const NAME_ALIASES: Record<string, string> = {
   "virgin islands": "u.s. virgin is.",
 };
 
+/** Natural Earth features that ship without an ISO numeric id. */
+const ISO3_BY_UNNUMBERED_NAME: Record<string, string> = { kosovo: "XKX" };
+
 const US_ABBR_TO_FIPS: Record<string, string> = {
   AL: "01", AK: "02", AZ: "04", AR: "05", CA: "06", CO: "08", CT: "09", DE: "10",
   DC: "11", FL: "12", GA: "13", HI: "15", ID: "16", IL: "17", IN: "18", IA: "19",
@@ -203,7 +206,17 @@ async function buildWorldAtlas(kind: "world" | "worldDetail"): Promise<AtlasBund
       addKey(byKey, name, i);
       const n = norm(name);
       for (const [alias, target] of Object.entries(NAME_ALIASES)) {
-        if (norm(target) === n) addKey(byKey, alias, i);
+        // Either side may be the Natural Earth name ("Russia" ↔ "Russian Federation").
+        if (norm(target) === n || norm(alias) === n) {
+          addKey(byKey, alias, i);
+          addKey(byKey, target, i);
+        }
+      }
+      // Features without a numeric id can't reach ISO codes through ISO3_TO_NUM.
+      const iso3 = id ? undefined : ISO3_BY_UNNUMBERED_NAME[n];
+      if (iso3) {
+        addKey(byKey, iso3, i);
+        for (const [iso2, code] of Object.entries(ISO2_TO_ISO3)) if (code === iso3) addKey(byKey, iso2, i);
       }
     }
   });

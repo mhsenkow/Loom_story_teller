@@ -56,36 +56,56 @@ export function stackSignedSeries(values: number[][]) {
   });
   return { bases, tops, min: Math.min(0, ...negative), max: Math.max(0, ...positive) };
 }
-/** Rolling mean over the last `window` points (inclusive). */
+/** Rolling mean over the last `window` points (inclusive). Non-finite points are skipped, not spread. */
 export function rollingMean(values: number[], window: number): number[] {
-  const w = Math.max(1, Math.floor(window));
+  const w = Number.isFinite(window) ? Math.max(1, Math.floor(window)) : 1;
   const out: number[] = [];
   let sum = 0;
+  let n = 0;
   for (let i = 0; i < values.length; i++) {
-    sum += values[i]!;
-    if (i >= w) sum -= values[i - w]!;
-    const n = Math.min(i + 1, w);
-    out.push(sum / n);
+    const v = values[i]!;
+    if (Number.isFinite(v)) {
+      sum += v;
+      n++;
+    }
+    if (i >= w) {
+      const o = values[i - w]!;
+      if (Number.isFinite(o)) {
+        sum -= o;
+        n--;
+      }
+    }
+    out.push(n > 0 ? sum / n : NaN);
   }
   return out;
 }
 
 /** Trailing-window standard deviation (population), aligned with rollingMean. */
 export function rollingStd(values: number[], window: number): number[] {
-  const w = Math.max(1, Math.floor(window));
+  const w = Number.isFinite(window) ? Math.max(1, Math.floor(window)) : 1;
   const out: number[] = [];
   let sum = 0;
   let sq = 0;
+  let n = 0;
   for (let i = 0; i < values.length; i++) {
     const v = values[i]!;
-    sum += v;
-    sq += v * v;
+    if (Number.isFinite(v)) {
+      sum += v;
+      sq += v * v;
+      n++;
+    }
     if (i >= w) {
       const o = values[i - w]!;
-      sum -= o;
-      sq -= o * o;
+      if (Number.isFinite(o)) {
+        sum -= o;
+        sq -= o * o;
+        n--;
+      }
     }
-    const n = Math.min(i + 1, w);
+    if (n === 0) {
+      out.push(NaN);
+      continue;
+    }
     const mean = sum / n;
     out.push(Math.sqrt(Math.max(0, sq / n - mean * mean)));
   }

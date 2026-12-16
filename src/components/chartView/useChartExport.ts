@@ -153,7 +153,10 @@ export function useChartExport(ctx: UseChartExportArgs): void {
                 isCompact: false,
                 legendPosition: overrides.legendPosition,
                 axisFontSize: overrides.axisFontSize,
-                sourceFootnote: (overrides.sourceFootnote ?? "off") !== "off",
+                // Match the live stage (useChartRenderOpts): the band is reserved when a footnote
+                // actually renders — sourceFootnote defaults to "credit", not "off".
+                sourceFootnote: Boolean(exp.chartFootnoteText),
+                chromeInfoBand: overrides.chromeInfoBand ?? "footer",
               });
               const ui = themeUi;
               const sceneOpts = {

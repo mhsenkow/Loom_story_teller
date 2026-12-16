@@ -5,6 +5,9 @@
 import type { ColumnInfo } from "./queryTypes";
 import type { ChartKind, ChartRecommendation, YAggregateOption } from "./recommendations";
 import { VIZ_CATEGORICAL } from "./chartPalettes";
+import { recRandom } from "./seededRandom";
+import { inferColumnType } from "./columnClassify";
+import { isMeasureColumn } from "./recs/columns";
 
 export const ODD_CHART_KINDS = [
   "bucketField",
@@ -188,14 +191,18 @@ export interface OddRenderOpts {
 
 type ColType = "quantitative" | "nominal" | "temporal";
 
-export function inferType(dt: string, colName?: string): ColType {
-  const t = dt.toUpperCase();
-  if (["INTEGER", "BIGINT", "FLOAT", "DOUBLE", "DECIMAL", "REAL", "HUGEINT", "TINYINT", "SMALLINT", "UBIGINT", "UINTEGER", "USMALLINT", "UTINYINT"].some((n) => t.includes(n))) {
-    return "quantitative";
-  }
-  if (["DATE", "TIMESTAMP", "TIME", "INTERVAL"].some((n) => t.includes(n))) return "temporal";
-  if (colName && /(_at$|_date$|^date|time|ts$|year|month|day)/i.test(colName)) return "temporal";
-  return "nominal";
+/**
+ * Same classifier as the main recommender (columnClassify) so odd charts agree on
+ * what is a date: whole-number `year` columns are time, and plural names such as
+ * `districts` / `reports` are categories (the old /ts$/ name test called them dates).
+ */
+export function inferType(
+  dt: string,
+  colName?: string,
+  minVal?: string | null,
+  maxVal?: string | null,
+): ColType {
+  return inferColumnType(dt, colName, minVal, maxVal);
 }
 
 function hash(s: string): number {
@@ -227,17 +234,17 @@ export function agg(vals: number[], how: YAggregateOption = "sum"): number {
 }
 
 export function numColsOf(columns: ColumnInfo[]) {
-  return columns.filter((c) => inferType(c.data_type, c.name) === "quantitative");
+  return columns.filter((c) => inferType(c.data_type, c.name, c.min_value, c.max_value) === "quantitative");
 }
 export function nomColsOf(columns: ColumnInfo[]) {
-  return columns.filter((c) => inferType(c.data_type, c.name) === "nominal");
+  return columns.filter((c) => inferType(c.data_type, c.name, c.min_value, c.max_value) === "nominal");
 }
 export function timeColsOf(columns: ColumnInfo[]) {
-  return columns.filter((c) => inferType(c.data_type, c.name) === "temporal");
+  return columns.filter((c) => inferType(c.data_type, c.name, c.min_value, c.max_value) === "temporal");
 }
 
 function pick<T>(arr: T[]): T | undefined {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(recRandom() * arr.length)];
 }
 
 export function groupSum(
@@ -512,7 +519,16 @@ export function getOddRandomEncoding(
   columns: ColumnInfo[],
   kind: OddChartKind,
 ): { xField: string; yField: string | null; colorField: string | null; sizeField?: string | null } | null {
-  const num = numColsOf(columns);
+  const numAll = numColsOf(columns);
+  // Ids / codes / ranks are numeric but not measures; use them only when there aren't enough real ones.
+  const measures = numAll.filter((c) => isMeasureColumn(c));
+  const need =
+    kind === "chernoff" || kind === "glyphStar" || kind === "flower" ? 3
+    : kind === "pyramid" || kind === "slope" || kind === "voronoi" || kind === "contour" ||
+      kind === "connectedScatter" || kind === "isoScatter" || kind === "rangeBar" ||
+      kind === "divergingBar" || kind === "combo" || kind === "candlestick" ? 2
+    : 1;
+  const num = measures.length >= need ? measures : numAll;
   const nom = nomColsOf(columns);
   const time = timeColsOf(columns);
   const nomN = (lo: number, hi: number) => nom.filter((c) => c.distinct_count >= lo && c.distinct_count <= hi);
@@ -524,7 +540,7 @@ export function getOddRandomEncoding(
       const y = pick(num);
       if (!x || !y) return null;
       const color = pick(nom.filter((c) => c.name !== x.name && c.distinct_count <= 10)) ?? null;
-      const size = num.length >= 2 && Math.random() > 0.4
+      const size = num.length >= 2 && recRandom() > 0.4
         ? pick(num.filter((c) => c.name !== y.name)) ?? null
         : null;
       return { xField: x.name, yField: y.name, colorField: color?.name ?? null, sizeField: size?.name ?? null };
@@ -534,7 +550,7 @@ export function getOddRandomEncoding(
     case "flower": {
       const x = pick(nomN(2, 16));
       if (!x || num.length < 3) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       return {
         xField: x.name,
         yField: shuffled[0]!.name,
@@ -556,7 +572,7 @@ export function getOddRandomEncoding(
     case "slope": {
       const x = pick(nomN(2, 20));
       if (!x || num.length < 2) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       return {
         xField: x.name,
         yField: shuffled[0]!.name,
@@ -599,20 +615,20 @@ export function getOddRandomEncoding(
     case "calendar": {
       const x = pick(time);
       if (!x) return null;
-      const y = num.length && Math.random() > 0.25 ? pick(num)! : null;
+      const y = num.length && recRandom() > 0.25 ? pick(num)! : null;
       return { xField: x.name, yField: y?.name ?? null, colorField: null };
     }
     case "rose": {
       const x = pick(nomN(2, 24)) ?? pick(nomN(2, 40));
       if (!x) return null;
       const y = num.length ? pick(num)! : null;
-      const color = Math.random() > 0.5 ? pick(nomN(2, 6).filter((c) => c.name !== x.name)) ?? null : null;
+      const color = recRandom() > 0.5 ? pick(nomN(2, 6).filter((c) => c.name !== x.name)) ?? null : null;
       return { xField: x.name, yField: y?.name ?? null, colorField: color?.name ?? null };
     }
     case "ecdf": {
       const x = pick(num);
       if (!x) return null;
-      const color = Math.random() > 0.35 ? pick(nomN(2, 6)) ?? null : null;
+      const color = recRandom() > 0.35 ? pick(nomN(2, 6)) ?? null : null;
       return { xField: x.name, yField: null, colorField: color?.name ?? null };
     }
     case "sparkGrid": {
@@ -625,7 +641,7 @@ export function getOddRandomEncoding(
     case "density": {
       const x = pick(num);
       if (!x) return null;
-      const color = Math.random() > 0.4 ? pick(nomN(2, 5)) ?? null : null;
+      const color = recRandom() > 0.4 ? pick(nomN(2, 5)) ?? null : null;
       return { xField: x.name, yField: null, colorField: color?.name ?? null };
     }
     case "qq": {
@@ -648,8 +664,8 @@ export function getOddRandomEncoding(
     case "wordCloud": {
       const x = pick(nom.filter((c) => c.distinct_count >= 5));
       if (!x) return null;
-      const y = num.length && Math.random() > 0.5 ? pick(num)! : null;
-      const color = Math.random() > 0.45
+      const y = num.length && recRandom() > 0.5 ? pick(num)! : null;
+      const color = recRandom() > 0.45
         ? pick(nom.filter((c) => c.name !== x.name && c.distinct_count >= 2 && c.distinct_count <= 8)) ?? null
         : null;
       return { xField: x.name, yField: y?.name ?? null, colorField: color?.name ?? null };
@@ -662,7 +678,7 @@ export function getOddRandomEncoding(
     }
     case "isoScatter": {
       if (num.length < 2) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       const color = pick(nomN(2, 10)) ?? null;
       return {
         xField: shuffled[0]!.name,
@@ -684,7 +700,7 @@ export function getOddRandomEncoding(
     case "divergingBar": {
       const x = pick(nomN(2, 40));
       if (!x || num.length < (kind === "bullet" ? 1 : 2)) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       return {
         xField: x.name,
         yField: shuffled[0]!.name,
@@ -711,7 +727,7 @@ export function getOddRandomEncoding(
     case "combo": {
       const x = pick(time.length ? time : nom);
       if (!x || num.length < 2) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       return {
         xField: x.name,
         yField: shuffled[0]!.name,
@@ -722,7 +738,7 @@ export function getOddRandomEncoding(
     case "candlestick": {
       const x = pick(time);
       if (!x || num.length < 2) return null;
-      const shuffled = [...num].sort(() => Math.random() - 0.5);
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
       return {
         xField: x.name,
         yField: shuffled[0]!.name,
@@ -739,7 +755,7 @@ export function getOddRandomEncoding(
     }
     case "windRose": {
       const dirCol =
-        num.find((c) => /dir|bearing|track|heading/i.test(c.name)) ??
+        numAll.find((c) => /dir|bearing|track|heading/i.test(c.name)) ??
         nom.find((c) => /dir|bearing|track|heading/i.test(c.name)) ??
         pick(num);
       if (!dirCol) return null;

@@ -141,6 +141,8 @@ export function createDiscoverAssessor(
       chart.colorField,
       chart.rowField,
       chart.zField,
+      chart.timeField,
+      chart.trailId,
       chart.yAggregate,
       chart.timeWindowField,
       chart.timeWindow,

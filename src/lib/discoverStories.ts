@@ -1258,8 +1258,14 @@ export async function refreshDiscoverStories(
   const newer = updates.filter((story) => (story.capturedAt ?? 0) > (captured.get(story.kind) ?? 0));
   if (!newer.length) return stories;
   const changed = new Set(newer.map((story) => story.kind));
-  const merged = [...stories.filter((story) => !changed.has(story.kind)), ...newer];
-  const stamped = stampDiscoverDataChanges(stories, merged).map((story, i) => changed.has(story.kind) ? story : merged[i]!);
+  // Cross-feed charts need every member feed; a partial scan rarely has them all, so keep the
+  // saved one unless this refresh rebuilt it.
+  const rebuilt = new Set(newer.map((story) => story.id));
+  const keep = (story: DiscoverStory) =>
+    !changed.has(story.kind) || (!!story.metricSourceKinds?.length && !rebuilt.has(story.id));
+  const merged = [...stories.filter(keep), ...newer];
+  const fresh = new Set(newer);
+  const stamped = stampDiscoverDataChanges(stories, merged).map((story, i) => fresh.has(merged[i]!) ? story : merged[i]!);
   const packKinds = [...new Set(stories.map((story) => story.kind).filter(isDiscoverPackKind))];
   return applyDiversityFilters(stamped, discoverStoryLimit(), discoverAffinityMap([...SCAN_KINDS, "wiki", ...packKinds]));
 }

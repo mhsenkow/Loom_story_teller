@@ -265,8 +265,8 @@ export function getRandomEncoding(
     }
     case "line":
     case "area": {
-      if (timeCols.length === 0) return null;
-      const xTime = pick(timeCols);
+      // chartKindDataSupport allows a text X (ordered categories) when there is no time column.
+      const xTime = pick(timeCols) ?? pick(nomCols.filter((c) => c.distinct_count >= 2)) ?? pick(nomCols);
       if (!xTime) return null;
       // Prefer a numeric Y; count-only series still render when yField is null.
       const yVal = numCols.length > 0 ? pick(numCols)! : null;
@@ -281,7 +281,11 @@ export function getRandomEncoding(
       }
       const a = pick(nomCols.filter(c => c.distinct_count >= 2 && c.distinct_count <= 20));
       const b = pick(nomCols.filter(c => c.distinct_count >= 2 && c.distinct_count <= 20 && c.name !== a?.name));
-      if (!a || !b) return null;
+      if (!a || !b) {
+        // No category pair: the numeric density path chartKindDataSupport promised still works.
+        if (numCols.length < 2) return null;
+        return finish({ xField: numCols[0]!.name, yField: numCols[1]!.name, colorField: null });
+      }
       return finish({ xField: a.name, yField: b.name, colorField: null });
     }
     case "strip": {

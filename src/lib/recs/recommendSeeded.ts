@@ -421,12 +421,15 @@ export function recommendSeeded(
   for (const time of timeCols.slice(0, 2)) {
     for (const num of numCols.slice(0, 3)) {
       const groupCol = nomCols.length > 0 && nomCols[0].distinct_count <= 12 ? nomCols[0] : null;
+      // Carry the aggregate on the rec too: the painter falls back to the kind default (sum),
+      // which would stack summed rates while the spec says mean.
+      const areaAgg = defaultLineAreaAggregate(num.name, columns);
       const encoding: Record<string, unknown> = {
         x: { field: time.name, type: "temporal" },
         y: {
           field: num.name,
           type: "quantitative",
-          aggregate: defaultLineAreaAggregate(num.name, columns),
+          aggregate: areaAgg,
         },
       };
       if (groupCol) {
@@ -448,6 +451,7 @@ export function recommendSeeded(
         xField: time.name,
         yField: num.name,
         colorField: groupCol?.name ?? null,
+        yAggregate: areaAgg,
       });
     }
   }
@@ -455,7 +459,8 @@ export function recommendSeeded(
   // --- PIE / DONUT: one nominal, count or sum of numeric ---
   for (const nom of nomCols.slice(0, 4)) {
     if (nom.distinct_count < 2 || nom.distinct_count > 15) continue;
-    const num = numCols[0];
+    // Shares of a summed rate / median / price are meaningless — fall back to row count.
+    const num = numCols.find((c) => !isNonAdditive(c.name));
     recs.push({
       id: `pie-${nom.name}-${num?.name ?? "count"}`,
       kind: "pie",
@@ -477,6 +482,7 @@ export function recommendSeeded(
       xField: nom.name,
       yField: num?.name ?? null,
       colorField: nom.name,
+      ...(num ? { yAggregate: "sum" as const } : {}),
     });
   }
 
@@ -792,10 +798,17 @@ export function recommendSeeded(
   // Sort by score (with local viz preference boost), then diversify so Suggest / rail aren't 20 near-identical bars
   // Sprinkle creative odd charts when the schema can support them
   const oddKindsShuffle = [...ODD_CHART_KIND_OPTIONS.map((o) => o.value)].sort(() => recRandom() - 0.5);
+  // Numeric ids / codes / ranks: fine when a person picks them, never in an unprompted suggestion.
+  const numericNonMeasures = new Set(
+    columns
+      .filter((c) => classifyColumns(columns).typeOf(c) === "quantitative" && !numCols.includes(c))
+      .map((c) => c.name),
+  );
   for (const ok of oddKindsShuffle.slice(0, 8)) {
     if (!oddChartDataSupport(columns, ok).ok) continue;
     const enc = getOddRandomEncoding(columns, ok);
     if (!enc) continue;
+    if ([enc.yField, enc.colorField, enc.sizeField].some((f) => f != null && numericNonMeasures.has(f))) continue;
     const rec = buildOddChartRec(ok, columns, enc.xField, enc.yField, enc.colorField, name, {
       sizeField: enc.sizeField,
     });

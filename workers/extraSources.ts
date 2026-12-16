@@ -176,14 +176,16 @@ export function iodaRows(body: unknown): Columnar {
 export const FAA_COLUMNS = ["airport", "status_type", "reason", "min_delay_min", "max_delay_min", "avg_delay_min", "trend", "updated"];
 
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** `#65` / `#x41` → the character; out-of-range or malformed → `fallback` (fromCodePoint throws past U+10FFFF). */
+function codePointOr(e: string, fallback: string): string {
+  const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : fallback;
+}
 export function xmlDecode(s: string): string {
   return s
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-      if (e[0] === "#") {
-        const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-      }
+      if (e[0] === "#") return codePointOr(e, m);
       return XML_ENTITIES[e.toLowerCase()] ?? m;
     });
 }
@@ -770,19 +772,25 @@ export function nobelRows(body: unknown): Columnar {
 
 export const TRIVIA_COLUMNS = ["category", "difficulty", "question_type", "question", "correct_answer", "incorrect_count"];
 
-/** Decode common HTML entities from OpenTDB (questions arrive entity-encoded). */
+/** Named HTML entities OpenTDB's default ("HTML codes") encoding emits. */
+const TRIVIA_ENTITIES: Record<string, string> = {
+  quot: '"', amp: "&", lt: "<", gt: ">", apos: "'", nbsp: "\u00a0",
+  lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", hellip: "\u2026",
+  ndash: "\u2013", mdash: "\u2014", shy: "\u00ad", deg: "\u00b0", eacute: "\u00e9", Eacute: "\u00c9",
+  egrave: "\u00e8", aacute: "\u00e1", agrave: "\u00e0", acirc: "\u00e2", iacute: "\u00ed", oacute: "\u00f3",
+  uacute: "\u00fa", ntilde: "\u00f1", Ntilde: "\u00d1", ccedil: "\u00e7", ouml: "\u00f6", Ouml: "\u00d6",
+  uuml: "\u00fc", Uuml: "\u00dc", auml: "\u00e4", Auml: "\u00c4", szlig: "\u00df", aring: "\u00e5",
+  Aring: "\u00c5", oslash: "\u00f8", euml: "\u00eb", iuml: "\u00ef", ocirc: "\u00f4", ecirc: "\u00ea",
+  pi: "\u03c0", micro: "\u00b5", times: "\u00d7", divide: "\u00f7", trade: "\u2122", reg: "\u00ae",
+  copy: "\u00a9", euro: "\u20ac", pound: "\u00a3", yen: "\u00a5", frac12: "\u00bd", sup2: "\u00b2",
+};
+
+/** Decode OpenTDB's entity-encoded text in one pass (`&amp;lt;` → `&lt;`, never `<`); unknown entities stay as-is. */
 export function triviaDecode(s: string | null): string | null {
   if (!s) return null;
-  return s
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&eacute;/g, "é")
-    .replace(/&ouml;/g, "ö")
-    .replace(/&uuml;/g, "ü")
-    .replace(/&auml;/g, "ä");
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e: string) =>
+    e[0] === "#" ? codePointOr(e, m) : (TRIVIA_ENTITIES[e] ?? m),
+  );
 }
 
 export function triviaRows(bodies: unknown[]): Columnar {
@@ -791,7 +799,8 @@ export function triviaRows(bodies: unknown[]): Columnar {
   for (const body of bodies) {
     for (const raw of arr(obj(body).results)) {
       const q = obj(raw);
-      const question = triviaDecode(clip(q.question, 400));
+      // Decode before clipping (as desktop does) so an entity is never cut in half.
+      const question = clip(triviaDecode(str(q.question)), 400);
       if (!question || seen.has(question)) continue;
       seen.add(question);
       out.push({
@@ -799,7 +808,7 @@ export function triviaRows(bodies: unknown[]): Columnar {
         difficulty: str(q.difficulty),
         question_type: str(q.type),
         question,
-        correct_answer: triviaDecode(clip(q.correct_answer, 200)),
+        correct_answer: clip(triviaDecode(str(q.correct_answer)), 200),
         incorrect_count: arr(q.incorrect_answers).length,
       });
       if (out.length >= 500) return columnar(TRIVIA_COLUMNS, out);

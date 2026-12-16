@@ -474,8 +474,9 @@ function strftime(ms: number, fmt: string): string {
       case "S":
         return pad(d.getSeconds());
       case "j": {
-        const start = new Date(d.getFullYear(), 0, 1).getTime();
-        return pad(Math.floor((ms - start) / 86_400_000) + 1, 3);
+        // Calendar-day difference in UTC so a DST shift can't knock it off by one.
+        const dayNo = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 1)) / 86_400_000);
+        return pad(dayNo + 1, 3);
       }
       case "a":
         return DAYS[d.getDay()]!.slice(0, 3);
@@ -526,10 +527,21 @@ const FUNCS: Record<string, Fn> = {
   concat: (a) => a.map((x) => str(x) ?? "").join(""),
   replace: strict((a) => str(a[0]!)!.split(str(a[1]!)!).join(str(a[2]!)!)),
   substr: strict((a) => {
+    // DuckDB: 1-based; 0 sits just before the first char; negative counts from the end.
     const s = [...str(a[0]!)!];
-    const start = (num(a[1]!) ?? 1) - 1;
-    const len = a.length > 2 ? (num(a[2]!) ?? s.length) : s.length;
-    return s.slice(Math.max(0, start), Math.max(0, start) + len).join("");
+    const start = Math.trunc(num(a[1]!) ?? 1);
+    let len = a.length > 2 ? Math.trunc(num(a[2]!) ?? s.length) : s.length;
+    let off: number;
+    if (start > 0) off = start - 1;
+    else if (start === 0) {
+      off = 0;
+      len -= 1;
+    } else off = s.length + start;
+    if (off < 0) {
+      len += off;
+      off = 0;
+    }
+    return len <= 0 ? "" : s.slice(off, off + len).join("");
   }),
   left: strict((a) => [...str(a[0]!)!].slice(0, num(a[1]!) ?? 0).join("")),
   right: strict((a) => {
@@ -569,7 +581,9 @@ const FUNCS: Record<string, Fn> = {
     const p = a.length > 1 ? (num(a[1]!) ?? 0) : 0;
     if (x == null) return null;
     const f = Math.pow(10, p);
-    return Math.round(x * f) / f;
+    // DuckDB rounds half away from zero (round(-2.5) = -3); Math.round goes toward +∞.
+    const r = (Math.sign(x) * Math.round(Math.abs(x) * f)) / f;
+    return Number.isFinite(r) ? r + 0 : null;
   }),
   pow: strict((a) => {
     const r = Math.pow(num(a[0]!) ?? NaN, num(a[1]!) ?? NaN);
@@ -786,8 +800,14 @@ export function compileDiveExpr(src: string, columns: readonly string[]): Compil
         return (r) => {
           const x = a(r);
           if (isNull(x)) return null;
-          const hit = list.some((g) => compare(x, g(r)) === 0);
-          return not ? !hit : hit;
+          // SQL three-valued logic: no match against a list holding NULL is NULL, not false.
+          let sawNull = false;
+          for (const g of list) {
+            const c = compare(x, g(r));
+            if (c === 0) return !not;
+            if (c == null) sawNull = true;
+          }
+          return sawNull ? null : not;
         };
       }
       case "like": {

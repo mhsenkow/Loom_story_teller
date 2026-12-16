@@ -13,7 +13,9 @@ import type { QueryResult } from "./store";
  */
 export function escapeCsvCell(value: string | number | boolean | null): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "number" && Number.isFinite(value)) {
+  // Numbers (finite or not) are never user-authored formulas — don't prefix
+  // `-Infinity` with `'` the way a `-…` string would be.
+  if (typeof value === "number") {
     return String(value);
   }
   if (typeof value === "boolean") {

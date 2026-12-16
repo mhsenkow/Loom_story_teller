@@ -129,12 +129,19 @@ export function recentAnomaly(points: SeriesPoint[], window = 12, threshold = 3.
   return { ...p, baseline: hit.baseline, score: hit.score };
 }
 
-/** First month where series `a` rose above series `b` (both on the same dates), or null. */
+/**
+ * Month series `a` last rose above series `b` (both on the same dates) and has stayed above
+ * through their newest shared date — the "since" in "has outrun b since …". Null when `a` is
+ * not above `b` at the newest shared date (or they share no dates).
+ */
 export function firstCrossAbove(a: SeriesPoint[], b: SeriesPoint[]): string | null {
   const bAt = new Map(b.map((p) => [p.t, p.y]));
+  let since: string | null = null;
   for (const p of a) {
     const other = bAt.get(p.t);
-    if (other != null && p.y > other) return p.t;
+    if (other == null) continue;
+    if (p.y > other) since ??= p.t;
+    else since = null;
   }
-  return null;
+  return since;
 }

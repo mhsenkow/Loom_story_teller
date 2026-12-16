@@ -6,7 +6,15 @@
 // Parquet / Excel load via hyparquet and SheetJS.
 // =================================================================
 
-import { inspectFromTabular, type TabularInspectDiagnostics } from "./mock-data";
+import {
+  inspectFromTabular,
+  looksLikeSpreadsheetBinary,
+  parseCsvRecords,
+  sniffCsvDelimiter,
+  WEB_CSV_CELL_BUDGET,
+  WEB_CSV_MAX_ROWS,
+  type TabularInspectDiagnostics,
+} from "./mock-data";
 import { parseCsvToInspectResultAsync } from "./parseCsvAsync";
 import type { ColumnInfo, QueryResult } from "./store";
 import {
@@ -76,7 +84,7 @@ function cellScalar(v: unknown): string | number | boolean | null {
     }
     return v.toString();
   }
-  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
   if (typeof v === "object") {
     try {
       return JSON.stringify(v);
@@ -113,7 +121,12 @@ function parseJsonValue(parsed: unknown, depth = 0): WebInspect {
     }
     if (Array.isArray(parsed[0])) {
       const header = (parsed[0] as unknown[]).map((c) => (c == null ? "" : String(c)));
-      const body = parsed.slice(1) as unknown[][];
+      // Stray `null` rows (common in hand-edited dumps) are skipped; a scalar row
+      // fills the first column instead of crashing on `r[i]`.
+      const body = parsed
+        .slice(1)
+        .filter((r) => r != null)
+        .map((r) => (Array.isArray(r) ? r : [r]));
       return wrapInspect(
         inspectFromTabular(
           header,
@@ -121,8 +134,12 @@ function parseJsonValue(parsed: unknown, depth = 0): WebInspect {
         ),
       );
     }
-    if (parsed.every((r) => r && typeof r === "object" && !Array.isArray(r))) {
-      const { columns, rows } = objectsToTabular(parsed as Record<string, unknown>[]);
+    const nonNull = parsed.filter((r) => r != null);
+    if (
+      nonNull.length > 0 &&
+      nonNull.every((r) => typeof r === "object" && !Array.isArray(r))
+    ) {
+      const { columns, rows } = objectsToTabular(nonNull as Record<string, unknown>[]);
       return wrapInspect(inspectFromTabular(columns, rows));
     }
     return wrapInspect(
@@ -259,7 +276,9 @@ export function parseNdjsonText(
         });
       }
       if (mode === "strict") {
-        throw new Error(`NDJSON line ${lineNo}: ${e instanceof Error ? e.message : "invalid JSON"}`);
+        const msg = e instanceof Error ? e.message : "invalid JSON";
+        // The non-object branch above already threw a fully prefixed error.
+        throw new Error(msg.startsWith(`NDJSON line ${lineNo}:`) ? msg : `NDJSON line ${lineNo}: ${msg}`);
       }
     }
   }
@@ -364,6 +383,26 @@ export async function listXlsxSheetNames(buf: ArrayBuffer): Promise<string[]> {
   return wb.SheetNames ?? [];
 }
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Fallback for any Date SheetJS still hands back: it builds Dates at *local*
+ * wall-clock time, so `toISOString()` would shift calendar dates by the UTC
+ * offset. Format from local components; midnight stays a plain date.
+ */
+function xlsxCellScalar(v: unknown): string | number | boolean | null {
+  if (!(v instanceof Date)) return cellScalar(v);
+  if (Number.isNaN(v.getTime())) return null;
+  const date = `${String(v.getFullYear()).padStart(4, "0")}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
+  const h = v.getHours();
+  const m = v.getMinutes();
+  const sec = v.getSeconds();
+  const ms = v.getMilliseconds();
+  if (h === 0 && m === 0 && sec === 0 && ms === 0) return date;
+  const frac = ms ? `.${String(ms).padStart(3, "0")}` : "";
+  return `${date}T${pad2(h)}:${pad2(m)}:${pad2(sec)}${frac}`;
+}
+
 async function parseXlsxBuffer(
   buf: ArrayBuffer,
   signal?: AbortSignal,
@@ -372,7 +411,11 @@ async function parseXlsxBuffer(
   throwIfAborted(signal);
   const XLSX = await import("xlsx");
   throwIfAborted(signal);
-  const wb = XLSX.read(buf, { type: "array", cellDates: true });
+  // No `cellDates`: SheetJS would build local-time Dates whose `toISOString()`
+  // lands on the previous day east of UTC (and drifts by LMT seconds). Date
+  // serials are converted below with the timezone-free SSF date parser.
+  // `cellNF` keeps each cell's number format (`.z`) for the currency/% units.
+  const wb = XLSX.read(buf, { type: "array", cellNF: true });
   const use1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const picked = sheetName && wb.SheetNames.includes(sheetName) ? sheetName : wb.SheetNames[0];
   const sheetNameResolved = picked;
@@ -380,6 +423,29 @@ async function parseXlsxBuffer(
     return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
   }
   const sheet = wb.Sheets[sheetNameResolved]!;
+  if (sheet["!ref"]) {
+    const range = XLSX.utils.decode_range(sheet["!ref"]);
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const cell = sheet[XLSX.utils.encode_cell({ r, c })] as
+          | { t?: string; v?: unknown; z?: unknown }
+          | undefined;
+        if (!cell || cell.t !== "n" || typeof cell.v !== "number" || typeof cell.z !== "string") continue;
+        if (!Number.isFinite(cell.v) || !XLSX.SSF.is_date(cell.z)) continue;
+        const p = XLSX.SSF.parse_date_code(cell.v, { date1904: use1904 });
+        if (!p) continue;
+        const time = `${pad2(p.H)}:${pad2(p.M)}:${pad2(p.S)}`;
+        let text: string;
+        if (cell.v >= 0 && cell.v < 1) text = time; // time-of-day only
+        else {
+          const date = `${String(p.y).padStart(4, "0")}-${pad2(p.m)}-${pad2(p.d)}`;
+          text = p.H === 0 && p.M === 0 && p.S === 0 ? date : `${date}T${time}`;
+        }
+        cell.t = "s";
+        cell.v = text;
+      }
+    }
+  }
   const matrix = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(sheet, {
     header: 1,
     defval: null,
@@ -390,7 +456,9 @@ async function parseXlsxBuffer(
     return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
   }
   const headerRow = matrix[0] ?? [];
-  const width = Math.max(headerRow.length, ...matrix.map((r) => r.length));
+  // Loop, not `Math.max(...rows)`: spreading >~125k rows overflows the call stack.
+  let width = headerRow.length;
+  for (const r of matrix) if (r.length > width) width = r.length;
   const header = Array.from({ length: width }, (_, i) => {
     const h = headerRow[i];
     return h == null ? "" : String(h);
@@ -408,13 +476,17 @@ async function parseXlsxBuffer(
     for (let r = refRange.s.r + 1; r <= maxR; r++) {
       const addr = XLSX.utils.encode_cell({ r, c: refRange.s.c + c });
       const cell = sheet[addr];
-      const fmt = typeof cell?.z === "string" ? cell.z : "";
-      if (!fmt) continue;
+      const rawFmt = typeof cell?.z === "string" ? cell.z : "";
+      if (!rawFmt) continue;
       checked++;
+      // Date formats carry locale tags like `[$-409]` — not dollars.
+      if (XLSX.SSF.is_date(rawFmt)) continue;
+      // Drop locale-only tags; `[$€-407]` keeps its symbol (checked before `$`).
+      const fmt = rawFmt.replace(/\[\$-[0-9A-Fa-f]+\]/g, "");
       if (fmt.includes("%")) pct++;
-      else if (fmt.includes("$")) usd++;
       else if (fmt.includes("€")) eur++;
       else if (fmt.includes("£")) gbp++;
+      else if (fmt.includes("$")) usd++;
     }
     if (checked === 0) return null;
     const half = Math.max(1, Math.ceil(checked * 0.5));
@@ -424,7 +496,7 @@ async function parseXlsxBuffer(
     if (gbp >= half) return "GBP";
     return null;
   });
-  const body = matrix.slice(1).map((r) => header.map((_, i) => cellScalar(r[i])));
+  const body = matrix.slice(1).map((r) => header.map((_, i) => xlsxCellScalar(r[i])));
   const inspect = wrapInspect(inspectFromTabular(header, body, undefined, { columnUnits }));
   return {
     ...inspect,
@@ -432,7 +504,45 @@ async function parseXlsxBuffer(
   };
 }
 
+/**
+ * Tab-split a declared TSV. The shared CSV parser sniffs its delimiter from the
+ * header line, so a `.tsv` whose header has more commas than tabs (e.g.
+ * `Name\tAddress, City, State`) would be split on commas. Mirrors
+ * `parseCsvToInspectResult` budgets with the delimiter pinned to tab.
+ */
+function parseTsvPinned(text: string): WebInspect {
+  if (looksLikeSpreadsheetBinary(text)) {
+    throw new Error("This file is an Excel workbook (xlsx), not TSV. Open it as .xlsx instead.");
+  }
+  const preview = parseCsvRecords(text, "\t", 2);
+  const colCount = Math.max(1, preview[0]?.length ?? 1);
+  const rowCap = Math.min(WEB_CSV_MAX_ROWS, Math.max(1, Math.floor(WEB_CSV_CELL_BUDGET / colCount)) + 1);
+  const records = parseCsvRecords(text, "\t", rowCap + 1);
+  if (records.length === 0) {
+    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
+  }
+  const columns = records[0]!.map((c) => c.trim());
+  const dataRowCap = Math.max(1, rowCap - 1);
+  const body = records.slice(1);
+  const truncated = body.length > dataRowCap;
+  const kept = truncated ? body.slice(0, dataRowCap) : body;
+  let totalRows = kept.length;
+  if (truncated) {
+    let lines = 0;
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === "\n" && !inQuotes) lines++;
+    }
+    if (text.length > 0 && text[text.length - 1] !== "\n") lines++;
+    totalRows = Math.max(body.length, kept.length, lines - 1);
+  }
+  return wrapInspect(inspectFromTabular(columns, kept, dataRowCap, { totalRows, truncated }));
+}
+
 async function parseDelimitedText(text: string, formatId: WebFormatId): Promise<WebInspect> {
+  if (formatId === "tsv" && sniffCsvDelimiter(text) !== "\t") return parseTsvPinned(text);
   const filename = formatId === "tsv" ? "data.tsv" : "data.csv";
   const { stats, sample, diagnostics } = await parseCsvToInspectResultAsync(filename, text);
   return { stats, sample, tabularDiagnostics: diagnostics };

@@ -57,6 +57,16 @@ export function discoverFreshness(
   };
 }
 
+/** The most recently checked story per feed (cross-feed charts can keep an older snapshot). */
+function newestByKind(stories: DiscoverStory[]): Map<DiscoverKind, DiscoverStory> {
+  const out = new Map<DiscoverKind, DiscoverStory>();
+  for (const story of stories) {
+    const prev = out.get(story.kind);
+    if (!prev || (story.capturedAt ?? -Infinity) > (prev.capturedAt ?? -Infinity)) out.set(story.kind, story);
+  }
+  return out;
+}
+
 /** Prioritize displayed feeds; failed feeds wait five minutes before retrying. */
 export function dueDiscoverKinds(
   stories: DiscoverStory[],
@@ -65,7 +75,7 @@ export function dueDiscoverKinds(
   now = Date.now(),
   limit = 6,
 ): DiscoverKind[] {
-  const first = new Map(stories.map((story) => [story.kind, story]));
+  const first = newestByKind(stories);
   return [...new Set(candidates)]
     .filter((kind) => {
       const story = first.get(kind);
@@ -90,7 +100,7 @@ export function planDiscoverRefresh(
   limit = 6,
 ): DiscoverKind[] {
   if (limit <= 0) return [];
-  const feeds = new Map(stories.map((s) => [s.kind, s]));
+  const feeds = newestByKind(stories);
   const due = [...new Set(catalog)].filter((kind) => {
     const story = feeds.get(kind),
       attempt = attempts.get(kind);

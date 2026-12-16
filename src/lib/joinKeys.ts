@@ -113,7 +113,8 @@ const COUNTRY_NAME_ALIASES: Record<string, string> = {
   "united states of america (the)": "USA", "u.s.a.": "USA",
 };
 
-const KNOWN_ISO3 = new Set(Object.values(ISO2_TO_ISO3));
+// Every code an alias can produce must also be accepted raw, or "Hong Kong" and "HKG" never meet.
+const KNOWN_ISO3 = new Set([...Object.values(ISO2_TO_ISO3), ...Object.values(COUNTRY_NAME_ALIASES)]);
 
 // ---- Canonical converters ----
 
@@ -157,8 +158,11 @@ export function canonicalYear(raw: unknown): number | null {
     return Math.floor(raw);
   }
   const s = String(raw).trim();
-  // ISO date / timestamp → year (avoid Number("2024-01-15") → NaN).
-  const iso = /^(\d{4})(?:-\d{2}(?:-\d{2})?)?/.exec(s);
+  // Compact YYYYMM / YYYYMMDD → year.
+  const compact = /^(\d{4})(?:0[1-9]|1[0-2])(?:\d{2})?$/.exec(s);
+  // ISO date / timestamp → year (avoid Number("2024-01-15") → NaN). The lookahead keeps
+  // "12345" from reading as 1234.
+  const iso = compact ?? /^(\d{4})(?:-\d{2}(?:-\d{2})?)?(?![\dA-Za-z])/.exec(s);
   if (iso) {
     const y = Number(iso[1]);
     return y >= 1000 && y <= 2200 ? y : null;
@@ -194,9 +198,16 @@ export function canonicalDate(raw: unknown): string | null {
   const s = String(raw).trim();
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
   if (m) return m[1]!;
+  // Bare numbers are not dates (V8 reads "5" as 2001-05-01).
+  if (!s || /^[-+]?\d+(\.\d+)?$/.test(s)) return null;
   const d = new Date(s);
-  if (Number.isFinite(d.getTime())) return d.toISOString().slice(0, 10);
-  return null;
+  if (!Number.isFinite(d.getTime())) return null;
+  // Zone-less strings parse as local time: keep the written calendar day, not its UTC shift.
+  // ISO year-month ("2024-01") parses as UTC, like any explicit zone after a clock time.
+  const zoned = /^\d{4}-\d{2}$/.test(s) || /(?:\dZ\b|\b(?:GMT|UTC)\b|\d:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2}:?\d{2}\s*$)/i.test(s);
+  if (zoned) return d.toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 /** Map a JoinRole to its canonical converter. */

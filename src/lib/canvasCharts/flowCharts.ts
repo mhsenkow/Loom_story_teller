@@ -138,7 +138,13 @@ export function renderFullTreemap(ctx: CanvasRenderingContext2D, rows: unknown[]
   }
   ctx.textBaseline = "alphabetic";
   ctx.globalAlpha = 1;
-  setLegend(opts, [...catMap.entries()].map(([label, i]) => ({ label, color: palette[i % palette.length]! })));
+  // Legend swatches must use the same color rule as the tiles (ramp when the nest is numeric).
+  setLegend(opts, [...catMap.entries()].map(([label, i]) => ({
+    label,
+    color: rampByNest
+      ? sampleContinuous(ramp!, vMax > vMin ? (Number(label) - vMin) / (vMax - vMin) : 0.5)
+      : palette[i % palette.length]!,
+  })));
 }
 
 // --- Force Bubble (packed circles) ---

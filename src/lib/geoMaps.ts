@@ -78,10 +78,11 @@ function agg(vals: number[], how: YAggregateOption): number {
       const mid = sorted.length >> 1;
       return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
     }
+    // reduce, not spread: one region can hold more rows than the engine's argument limit.
     case "min":
-      return Math.min(...vals);
+      return vals.reduce((a, b) => (b < a ? b : a), Infinity);
     case "max":
-      return Math.max(...vals);
+      return vals.reduce((a, b) => (b > a ? b : a), -Infinity);
     case "count":
       return vals.length;
     default:

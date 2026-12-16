@@ -30,6 +30,8 @@ export function resolveGpuScatterPads(args: {
   legendPosition?: string | null;
   axisFontSize?: number;
   sourceFootnote?: boolean;
+  /** Must match the axes overlay / Canvas pad (header band shifts the symmetric pad). */
+  chromeInfoBand?: "footer" | "header";
 }): GpuScatterPads {
   const layoutArgs = {
     ...args,

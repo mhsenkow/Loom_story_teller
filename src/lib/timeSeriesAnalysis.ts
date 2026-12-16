@@ -1,6 +1,7 @@
 // Chart analysis operates on the displayed, aggregated series, after filtering.
 // Each numerical method is self-contained so its executed code can be inspected.
 import type { ChartRecommendation } from "./recommendations";
+import { parseNaiveUtc } from "./chartTime";
 
 export interface AnalysisPoint { x: number; y: number }
 export interface AnalysisEvent { id: string; label: string; start: string; end: string; visible: boolean }
@@ -216,7 +217,9 @@ export function detectSeriesAnomalies(points: AnalysisPoint[], window: number, t
 
 export function eventPosition(value: string, kind: "number" | "time" | "band"): number | null {
   if (!value.trim() || kind === "band") return null;
-  const n = kind === "time" ? Date.parse(value) : Number(value);
+  // Time axes read zoneless cells as UTC (chartAxes → parseNaiveUtc); events must too,
+  // or "2026-10-18 10:00" / "10/18/2026" land hours off the matching data point.
+  const n = kind === "time" ? parseNaiveUtc(value) : Number(value);
   return Number.isFinite(n) ? n : null;
 }
 

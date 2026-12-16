@@ -121,8 +121,11 @@ export function formatAxisValue(v: number, step?: number): string {
   if (!Number.isFinite(v)) return "";
   const abs = Math.abs(v);
   const s = step && step > 0 ? step : abs || 1;
+  const isWhole = (x: number) => Math.abs(x - Math.round(x)) <= 1e-9 * Math.max(1, Math.abs(x));
   const fmt = (n: number, unitStep: number, suffix: string) => {
-    const decimals = unitStep >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(unitStep) - 1e-9));
+    let decimals = unitStep >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(unitStep) - 1e-9));
+    // 2.5×10^k steps need one more digit, or 1250 / 0.75 ticks print as "1.3k" / "0.8"
+    if (!isWhole(unitStep * 10 ** decimals) && isWhole(unitStep * 10 ** (decimals + 1))) decimals += 1;
     return `${Number(n.toFixed(decimals))}${suffix}`;
   };
   if (abs >= 1e15) {
@@ -139,6 +142,8 @@ export function formatAxisValue(v: number, step?: number): string {
 /** Compact value for data labels / tooltips without a known step (3 significant digits). */
 export function formatDataValue(v: number): string {
   if (!Number.isFinite(v)) return "";
+  // Round to 3 significant digits before choosing the suffix so 999,999 reads "1M", not "1000k"
+  if (Math.abs(v) >= 1e4) v = Number(v.toPrecision(3));
   const abs = Math.abs(v);
   if (abs >= 1e15) return v.toExponential(2).replace(/\.?0+e/, "e").replace("e+", "e");
   if (abs >= 1e12) return `${Number((v / 1e12).toPrecision(3))}T`;

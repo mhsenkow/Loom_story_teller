@@ -418,19 +418,20 @@ async function pollSourceOnce(kind: SourceKind, pollGen: number, signal?: AbortS
       /* fall through to live tip */
     }
   }
+  // Set when a failed fetch is answered from the last-good snapshot: the rows are
+  // shown (labeled stale) but the poll still counts as a failure, and the snapshot
+  // must not be re-written (that would re-stamp days-old data as just captured).
+  let cacheFallback: { error: unknown; capturedAt: number } | null = null;
   if (body === undefined) {
     try {
       body = await fetchSourceJson(kind, signal);
       if (pollGen !== buf.pollGen) return false;
-      sourceBufs[kind].snapshotFromCache = false;
-      sourceBufs[kind].snapshotCapturedAt = null;
     } catch (e) {
       if (pollGen !== buf.pollGen || (signal?.aborted && !buf.running)) return false;
       const cached = readSourceSnapshotCache(kind);
       if (cached && sourceBufs[kind].rows.length === 0) {
         body = cached.body;
-        sourceBufs[kind].snapshotFromCache = true;
-        sourceBufs[kind].snapshotCapturedAt = cached.capturedAt;
+        cacheFallback = { error: e, capturedAt: cached.capturedAt };
       } else {
         throw e;
       }
@@ -439,7 +440,26 @@ async function pollSourceOnce(kind: SourceKind, pollGen: number, signal?: AbortS
   if (pollGen !== buf.pollGen) return false;
   const rows = parseSourceRows(kind, body);
   if (pollGen !== buf.pollGen) return false;
+  if (cacheFallback) {
+    if (rows.length > 0 && SOURCE_MERGE[kind].mode === "replace") {
+      buf.rows = [];
+      buf.seenIds.clear();
+    }
+    if (rows.length > 0) {
+      pushRows(buf, rows, kind === "opensky" ? undefined : SOURCE_MERGE[kind].key);
+      buf.snapshotFromCache = true;
+      buf.snapshotCapturedAt = cacheFallback.capturedAt;
+      buf.lastSuccessAt = cacheFallback.capturedAt;
+    }
+    throw cacheFallback.error;
+  }
   cacheSnapshotIfGood(kind, body, rows);
+  // Only a fresh response that actually lands rows makes the buffer live; an empty
+  // replace poll keeps the (possibly cached) rows and their stale label.
+  if (rows.length > 0) {
+    buf.snapshotFromCache = false;
+    buf.snapshotCapturedAt = null;
+  }
 
   if (kind === "opensky") {
     // Append snapshots so trailRibbon can stitch paths per icao24 over time.
@@ -619,11 +639,14 @@ async function runSourcePoll(kind: SourceKind): Promise<void> {
   try {
     const applied = await pollSourceOnce(kind, pollGen, buf.pollAbort.signal);
     if (pollGen !== buf.pollGen || !buf.running) return;
-    if (!applied) return;
-    buf.lastError = null;
-    buf.lastSuccessAt = Date.now();
-    buf.failStreak = 0;
-    buf.nextRetryAt = null;
+    // An empty replace poll keeps the last good rows but must still reschedule —
+    // returning here would stop the feed polling until the next tab resume.
+    if (applied) {
+      buf.lastError = null;
+      buf.lastSuccessAt = Date.now();
+      buf.failStreak = 0;
+      buf.nextRetryAt = null;
+    }
   } catch (e) {
     if (pollGen !== buf.pollGen) return;
     buf.failStreak += 1;

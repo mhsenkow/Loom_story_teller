@@ -319,14 +319,23 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
   }
   // Steps run in natural order for numbers / dates, otherwise first appearance
   const cls = classifyKeys([...groups.keys()]);
-  const keys = (cls.kind !== "band" ? cls.sorted : [...groups.keys()]).slice(0, 20);
+  const allKeys = cls.kind !== "band" ? cls.sorted : [...groups.keys()];
+  const keys = allKeys.slice(0, 20);
   if (keys.length === 0) return;
 
   let running = 0;
-  const bars: { label: string; start: number; end: number; value: number; total?: boolean }[] = [];
+  const bars: { label: string; start: number; end: number; value: number; total?: boolean; rest?: boolean }[] = [];
   for (const label of keys) {
     const val = aggregateValues(groups.get(label)!.filter(v => !isNaN(v)), agg);
     bars.push({ label, start: running, end: running + val, value: val });
+    running += val;
+  }
+  // Steps past the cap still count toward the Total — fold them into one step
+  // instead of silently dropping them from the running sum.
+  const restKeys = allKeys.slice(20);
+  if (restKeys.length) {
+    const val = restKeys.reduce((sum, k) => sum + aggregateValues(groups.get(k) ?? [], agg), 0);
+    bars.push({ label: `Other (${restKeys.length})`, start: running, end: running + val, value: val, rest: true });
     running += val;
   }
   bars.push({ label: "Total", start: 0, end: running, value: running, total: true });
@@ -387,7 +396,7 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
     }
     pushHit(opts, {
       shape: "rect", x: rect.left + i * band, y: rect.top, w: band, h: rect.bottom - rect.top,
-      match: bar.total ? [] : [[xi, bar.label]],
+      match: bar.total || bar.rest ? [] : [[xi, bar.label]],
       rowIndex: bar.total ? 0 : undefined,
       summary: bar.total
         ? { columns: [xName, vTitle], row: ["Total", formatTooltipNumber(bar.value)] }

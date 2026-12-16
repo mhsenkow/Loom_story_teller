@@ -12,6 +12,18 @@ import { nycWallToUtcIso } from "./zonedTime";
 
 export type Cell = string | number | boolean | null;
 
+/** Upstream list elements that can be read as records — drops null / primitive junk so one bad element can't throw. */
+function recs<T = Record<string, unknown>>(list: unknown[]): T[] {
+  return list.filter((x) => x != null && typeof x === "object") as T[];
+}
+
+/** ISO string for epoch milliseconds, or null when not a finite, representable time (toISOString would throw). */
+function isoFromMs(ms: number): string | null {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 /** GeoJSON FeatureCollection guard — malformed bodies must not become empty charts (LOOM-095). */
 export function assertUsgsBody(body: unknown): asserts body is { type?: string; features: unknown[] } {
   if (!body || typeof body !== "object") {
@@ -28,7 +40,7 @@ function parseUsgs(body: unknown): Cell[][] {
   const features = (body as { features?: unknown }).features;
   if (!Array.isArray(features)) return [];
   const out: Cell[][] = [];
-  for (const feat of features) {
+  for (const feat of recs(features)) {
     const f = feat as {
       id?: string;
       properties?: Record<string, unknown>;
@@ -42,7 +54,7 @@ function parseUsgs(body: unknown): Cell[][] {
       id,
       numOrNullVal(props.mag),
       strCell(props.place),
-      props.time != null ? new Date(Number(props.time)).toISOString() : null,
+      props.time != null && props.time !== "" ? isoFromMs(Number(props.time)) : null,
       hasCoords ? numOrNullVal(coords[1]) : null,
       hasCoords ? numOrNullVal(coords[0]) : null,
       coords.length >= 3 ? numOrNullVal(coords[2]) : null,
@@ -64,7 +76,7 @@ function parseNws(body: unknown): Cell[][] {
   const features = (body as { features?: unknown[] })?.features;
   if (!Array.isArray(features)) return [];
   const out: Cell[][] = [];
-  for (const feat of features) {
+  for (const feat of recs(features)) {
     const f = feat as { id?: string; properties?: Record<string, unknown> };
     const p = f.properties ?? {};
     out.push([
@@ -122,7 +134,7 @@ function parseMeteo(body: unknown): Cell[][] {
   const cities = (body as { cities?: unknown[] })?.cities;
   if (!Array.isArray(cities)) return [];
   const out: Cell[][] = [];
-  for (const c of cities) {
+  for (const c of recs(cities)) {
     const city = c as {
       name: string;
       lat: number;
@@ -130,7 +142,7 @@ function parseMeteo(body: unknown): Cell[][] {
       hourly?: Record<string, unknown[]>;
     };
     const h = city.hourly ?? {};
-    const times = (h.time ?? []) as string[];
+    const times = (Array.isArray(h.time) ? h.time : []) as string[];
     for (let i = 0; i < times.length; i++) {
       out.push([
         openMeteoUtc(times[i]),
@@ -161,7 +173,7 @@ function parseWorldBank(body: unknown): Cell[][] {
   const rows = (body as { rows?: unknown[] })?.rows;
   if (!Array.isArray(rows)) return [];
   // Wide: one row per country-year (Worker pivots the indicators)
-  return rows.map((r) => {
+  return recs(rows).map((r) => {
     const row = r as Record<string, unknown>;
     return [
       String(row.country_code ?? ""),
@@ -185,7 +197,7 @@ export function numOrNullVal(v: unknown): number | null {
 function parseCrypto(body: unknown): Cell[][] {
   const list = Array.isArray(body) ? body : (body as { coins?: unknown[] })?.coins;
   if (!Array.isArray(list)) return [];
-  return list.map((c) => {
+  return recs(list).map((c) => {
     const coin = c as Record<string, unknown>;
     return [
       String(coin.id ?? ""),
@@ -203,7 +215,7 @@ function parseCrypto(body: unknown): Cell[][] {
 function parseHn(body: unknown): Cell[][] {
   const hits = (body as { hits?: unknown[] })?.hits;
   if (!Array.isArray(hits)) return [];
-  return hits.map((h) => {
+  return recs(hits).map((h) => {
     const hit = h as Record<string, unknown>;
     return [
       String(hit.objectID ?? ""),
@@ -219,7 +231,7 @@ function parseHn(body: unknown): Cell[][] {
 
 function parseLobsters(body: unknown): Cell[][] {
   if (!Array.isArray(body)) return [];
-  return body.map((h) => {
+  return recs(body).map((h) => {
     const s = h as Record<string, unknown>;
     const user = s.submitter_user;
     const author =
@@ -244,15 +256,14 @@ function parseLobsters(body: unknown): Cell[][] {
 function parseIss(body: unknown): Cell[][] {
   const list = Array.isArray(body) ? body : [body];
   const out: Cell[][] = [];
-  for (const item of list) {
-    const j = item as Record<string, unknown>;
-    if (j.latitude == null || j.longitude == null) continue;
+  for (const j of recs(list)) {
+    const lat = numOrNullVal(j.latitude);
+    const lon = numOrNullVal(j.longitude);
+    if (lat == null || lon == null) continue;
     out.push([
-      j.timestamp != null
-        ? new Date(Number(j.timestamp) * 1000).toISOString()
-        : new Date().toISOString(),
-      Number(j.latitude),
-      Number(j.longitude),
+      (j.timestamp != null ? isoFromMs(Number(j.timestamp) * 1000) : null) ?? new Date().toISOString(),
+      lat,
+      lon,
       numOrNullVal(j.altitude),
       numOrNullVal(j.velocity),
       String(j.visibility ?? ""),
@@ -265,14 +276,14 @@ function parseAq(body: unknown): Cell[][] {
   const cities = (body as { cities?: unknown[] })?.cities;
   if (!Array.isArray(cities)) return [];
   const out: Cell[][] = [];
-  for (const c of cities) {
+  for (const c of recs(cities)) {
     const city = c as {
       name?: string;
       lat?: number;
       lon?: number;
       current?: Record<string, unknown>;
     };
-    const cur = city.current ?? {};
+    const cur = (city.current && typeof city.current === "object" ? city.current : {}) as Record<string, unknown>;
     out.push([
       openMeteoUtc(cur.time) ?? new Date().toISOString(),
       String(city.name ?? ""),
@@ -327,7 +338,7 @@ function parseFema(body: unknown): Cell[][] {
   const list = (body as { DisasterDeclarationsSummaries?: unknown[] })
     ?.DisasterDeclarationsSummaries;
   if (!Array.isArray(list)) return [];
-  return list.slice(0, 200).map((r) => {
+  return recs(list).slice(0, 200).map((r) => {
     const row = r as Record<string, unknown>;
     return [
       String(row.id ?? row.disasterNumber ?? ""),
@@ -365,9 +376,7 @@ function parseOpensky(body: unknown): Cell[][] {
       numOrNullVal(st[9]),
       numOrNullVal(st[10]),
       Boolean(st[8]),
-      contact
-        ? new Date(contact * 1000).toISOString()
-        : new Date().toISOString(),
+      (contact ? isoFromMs(contact * 1000) : null) ?? new Date().toISOString(),
     ]);
   }
   return out;
@@ -375,7 +384,7 @@ function parseOpensky(body: unknown): Cell[][] {
 
 function parseCountries(body: unknown): Cell[][] {
   if (!Array.isArray(body)) return [];
-  return body.map((r) => {
+  return recs(body).map((r) => {
     const row = r as {
       name?: { common?: string };
       cca3?: string;
@@ -405,8 +414,9 @@ function parseCountries(body: unknown): Cell[][] {
 function parseSpacex(body: unknown): Cell[][] {
   if (!Array.isArray(body)) return [];
   const cap = SOURCE_DEFS.find((d) => d.kind === "spacex")?.parserRowCap ?? 120;
-  const start = Math.max(0, body.length - cap);
-  return body.slice(start).map((r) => {
+  const list = recs(body);
+  const start = Math.max(0, list.length - cap);
+  return list.slice(start).map((r) => {
     const row = r as Record<string, unknown>;
     const successRaw = row.success;
     const success =
@@ -430,7 +440,7 @@ function parseSpacex(body: unknown): Cell[][] {
 
 function parseNyc311(body: unknown): Cell[][] {
   if (!Array.isArray(body)) return [];
-  return body.map((r) => {
+  return recs(body).map((r) => {
     const row = r as Record<string, unknown>;
     return [
       String(row.unique_key ?? ""),
@@ -449,7 +459,7 @@ function parseNyc311(body: unknown): Cell[][] {
 
 function parseCovid(body: unknown): Cell[][] {
   if (!Array.isArray(body)) return [];
-  return body.map((r) => {
+  return recs(body).map((r) => {
     const row = r as Record<string, unknown>;
     return [
       String(row.country ?? ""),
@@ -473,7 +483,7 @@ function parseLaunches(body: unknown): Cell[][] {
   // Launch Library 2 normal mode has objects; list mode has plain strings
   // (pad, location, lsp_name, mission, rocket only in the "Rocket | Mission" name).
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  return list.map((r) => {
+  return recs(list).map((r) => {
     const row = r as Record<string, unknown>;
     const status = row.status as { name?: string; abbrev?: string } | undefined;
     const pad = row.pad as { name?: string; location?: { name?: string } } | string | undefined;
@@ -509,7 +519,7 @@ function parseEonet(body: unknown): Cell[][] {
   const events = (body as { events?: unknown[] })?.events;
   if (!Array.isArray(events)) return [];
   const out: Cell[][] = [];
-  for (const e of events) {
+  for (const e of recs(events)) {
     const ev = e as {
       id?: string;
       title?: string;
@@ -531,7 +541,7 @@ function parseEonet(body: unknown): Cell[][] {
       String(ev.categories?.[0]?.title ?? ""),
       String(ev.sources?.[0]?.id ?? ""),
     ];
-    for (const g of ev.geometry ?? []) {
+    for (const g of recs<NonNullable<typeof ev.geometry>[number]>(Array.isArray(ev.geometry) ? ev.geometry : [])) {
       const ll = eonetLonLat(g.type, g.coordinates);
       if (!ll) continue;
       out.push([
@@ -582,7 +592,7 @@ function eonetLonLat(type: string | undefined, coords: unknown): [number, number
 function parseCitibike(body: unknown): Cell[][] {
   const stations = (body as { stations?: unknown[] })?.stations;
   if (!Array.isArray(stations)) return [];
-  return stations.map((s) => {
+  return recs(stations).map((s) => {
     const st = s as Record<string, unknown>;
     return [
       String(st.station_id ?? ""),
@@ -615,9 +625,12 @@ function parseSpaceWeather(body: unknown): Cell[][] {
   // Legacy shape: [["time_tag","Kp","a_running","station_count"], [...], …]
   if (Array.isArray(body[0])) {
     const header = (body[0] as unknown[]).map(String);
-    rows = body.slice(1).map((r) => Object.fromEntries(header.map((h, i) => [h, (r as unknown[])[i]])));
+    rows = body
+      .slice(1)
+      .filter(Array.isArray)
+      .map((r) => Object.fromEntries(header.map((h, i) => [h, (r as unknown[])[i]])));
   } else {
-    rows = body as Record<string, unknown>[];
+    rows = recs(body);
   }
   const out: Cell[][] = [];
   for (const r of rows) {
@@ -634,7 +647,7 @@ function parseSpaceWeather(body: unknown): Cell[][] {
 function parseUkCarbon(body: unknown): Cell[][] {
   const data = (body as { data?: unknown[] })?.data;
   if (!Array.isArray(data)) return [];
-  return data.map((d) => {
+  return recs(data).map((d) => {
     const row = d as { from?: string; intensity?: { forecast?: number; actual?: number | null; index?: string } };
     return [
       isoOrNull(row.from),
@@ -656,7 +669,7 @@ function parsePageviews(body: unknown): Cell[][] {
   if (!item || !Array.isArray(item.articles)) return [];
   const day = item.year && item.month && item.day ? `${item.year}-${item.month}-${item.day}` : null;
   const out: Cell[][] = [];
-  for (const a of item.articles) {
+  for (const a of recs<{ article?: string; views?: number }>(item.articles)) {
     const name = String(a.article ?? "");
     if (!name || WIKI_SKIP_ARTICLE.has(name) || WIKI_SKIP_NS.test(name)) continue;
     out.push([out.length + 1, name.replace(/_/g, " "), numOrNullVal(a.views), day]);

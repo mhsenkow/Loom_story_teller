@@ -86,7 +86,7 @@ export function qualifyDiscoverChart(
   if (!dual && chart.seriesNormalize) return chart;
   if (!left || !right) return reject("missing_units");
   if (left === right) return chart;
-  if (chart.kind !== "pyramid") return null;
+  if (chart.kind !== "pyramid") return reject("unit_mismatch");
   return {
     ...chart,
     pyramidScaleMode: "independent",

@@ -61,6 +61,10 @@ export function formatDateCell(
     }
   }
 
+  // "2024" / "2024-03" parse as UTC midnight; local getters would show the previous
+  // day (2023-12-31, 2024-02-29) west of Greenwich. Keep the period as written.
+  if (/^\d{4}(-\d{2})?$/.test(s)) return s;
+
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return s;
   const y = d.getFullYear();
@@ -88,5 +92,9 @@ export function formatDateAxis(value: string | number | boolean | null): string 
   }
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return String(value ?? "");
+  // Year / year-month strings parse as UTC midnight — format in UTC so "2024-03" is not "Feb 29".
+  if (/^\d{4}(-\d{2})?$/.test(s)) {
+    return d.toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
+  }
   return d.toLocaleDateString(undefined, { month: "short", year: "numeric", day: "numeric" });
 }

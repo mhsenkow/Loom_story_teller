@@ -104,13 +104,43 @@ function isBlank(v: unknown): boolean {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatTime(ms: number, spanMs: number): string {
+type TimeGrain = "year" | "month" | "day" | "dayYear" | "clock" | "dayClock";
+
+function formatTimeAt(ms: number, grain: TimeGrain): string {
   const d = new Date(ms);
+  const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  switch (grain) {
+    case "year": return String(d.getFullYear());
+    case "month": return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    case "day": return day;
+    case "dayYear": return `${day}, ${d.getFullYear()}`;
+    case "clock": return clock;
+    default: return `${day} ${clock}`;
+  }
+}
+
+/**
+ * Label time slots at the coarsest grain the span suggests, refined until no two slots
+ * share a label. Midnight-only data (plain dates) never falls back to a clock reading.
+ */
+function formatTimeLabels(slots: number[], spanMs: number): string[] {
   const day = 86_400_000;
-  if (spanMs > 3 * 365 * day) return String(d.getFullYear());
-  if (spanMs > 60 * day) return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-  if (spanMs > 2 * day) return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const allMidnight = slots.every((ms) => {
+    const d = new Date(ms);
+    return d.getHours() === 0 && d.getMinutes() === 0;
+  });
+  const order: TimeGrain[] =
+    spanMs > 3 * 365 * day ? ["year", "month", "dayYear", "dayClock"]
+    : spanMs > 60 * day ? ["month", "dayYear", "dayClock"]
+    : spanMs > 2 * day || allMidnight ? ["day", "dayYear", "dayClock"]
+    : ["clock", "dayClock"];
+  let labels: string[] = [];
+  for (const grain of order) {
+    labels = slots.map((ms) => formatTimeAt(ms, grain));
+    if (new Set(labels).size === labels.length) break;
+  }
+  return labels;
 }
 
 interface BuiltAxis {
@@ -164,21 +194,27 @@ export function buildCubeAxis(values: unknown[], field: string, maxBins = CUBE_M
   const timeOk = times.filter(Number.isFinite).length;
   if (timeOk / present.length >= 0.9) {
     const finite = times.filter(Number.isFinite);
-    const min = Math.min(...finite);
-    const max = Math.max(...finite);
+    // Loop, not Math.min(...): large samples exceed the engine's argument limit.
+    let min = Infinity;
+    let max = -Infinity;
+    for (const t of finite) {
+      if (t < min) min = t;
+      if (t > max) max = t;
+    }
     const span = max - min;
     const distinct = [...new Set(finite)].sort((a, b) => a - b);
     if (distinct.length <= maxBins) {
       const pos = new Map(distinct.map((d, i) => [d, i]));
       return {
-        axis: { field, kind: "time", labels: distinct.map((d) => formatTime(d, span)) },
+        axis: { field, kind: "time", labels: formatTimeLabels(distinct, span) },
         indexOf: (v) => pos.get(asTime(v)) ?? -1,
       };
     }
     const n = Math.min(maxBins, 8);
-    const bins = equalWidthBins(min, max, n, (lo) => formatTime(lo, span));
+    const bins = equalWidthBins(min, max, n, () => "");
+    const starts = Array.from({ length: n }, (_, i) => min + ((max - min || 1) * i) / n);
     return {
-      axis: { field, kind: "time", labels: bins.labels },
+      axis: { field, kind: "time", labels: formatTimeLabels(starts, span) },
       indexOf: (v) => {
         const x = asTime(v);
         return Number.isFinite(x) ? bins.index(x) : -1;

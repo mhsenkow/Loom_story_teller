@@ -5,6 +5,8 @@
 import type { ColumnInfo } from "./queryTypes";
 import type { ChartKind, ChartRecommendation, YAggregateOption } from "./recommendations";
 import { VIZ_CATEGORICAL } from "./chartPalettes";
+import { recRandom } from "./seededRandom";
+import { isMeasureColumn } from "./recs/columns";
 import { pickDataCubeEncoding, rankCubeDimensions } from "./dataCubeSchema";
 
 export const GPU_SCENE_KINDS = [
@@ -116,12 +118,13 @@ export function getGpuRandomEncoding(
     const t = c.data_type.toUpperCase();
     return t.includes("VARCHAR") || t.includes("TEXT") || t.includes("BOOL");
   });
-  const pick = <T,>(arr: T[]): T | undefined => arr[Math.floor(Math.random() * arr.length)];
+  const pick = <T,>(arr: T[]): T | undefined => arr[Math.floor(recRandom() * arr.length)];
   if (kind === "dataCube") {
-    const dims = rankCubeDimensions(columns).slice(0, 5).sort(() => Math.random() - 0.5);
+    const dims = rankCubeDimensions(columns).slice(0, 5).sort(() => recRandom() - 0.5);
     if (dims.length < 3) return null;
     const used = new Set(dims.slice(0, 3).map((c) => c.name));
-    const measure = pick(num.filter((c) => !used.has(c.name) && c.distinct_count > 12)) ?? null;
+    // The cube's value is summed / averaged per cell — never an id, code, or year column.
+    const measure = pick(num.filter((c) => !used.has(c.name) && c.distinct_count > 12 && isMeasureColumn(c))) ?? null;
     return {
       xField: dims[0]!.name,
       yField: dims[1]!.name,
@@ -137,7 +140,7 @@ export function getGpuRandomEncoding(
     return { xField: x.name, yField: y.name, colorField: null, sizeField: null };
   }
   if (num.length < 2) return null;
-  const shuffled = [...num].sort(() => Math.random() - 0.5);
+  const shuffled = [...num].sort(() => recRandom() - 0.5);
   const color = pick(nom.filter((c) => c.distinct_count >= 2 && c.distinct_count <= 16)) ?? null;
   if (kind === "quakeTerrain") {
     // Height is Z — not Size (Size remains unused for terrain).

@@ -1962,10 +1962,10 @@ async function refreshSourceCache(
   const lockKey = `${key}:refresh`;
   const inflight = await cache.match(lockKey).catch(() => undefined);
   if (inflight) return;
-  await cache.put(
-    lockKey,
-    new Response("1", { headers: { "Cache-Control": "max-age=60" } }),
-  );
+  // The lock is advisory: a failed write must not reject this waitUntil job.
+  await cache
+    .put(lockKey, new Response("1", { headers: { "Cache-Control": "max-age=60" } }))
+    .catch(() => {});
   const started = Date.now();
   try {
     const text = await fetcher(ctx);
@@ -1975,16 +1975,19 @@ async function refreshSourceCache(
       return;
     }
     const now = Date.now();
-    await cache.put(
-      key,
-      new Response(text, {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": `public, max-age=${sourceCacheMaxAge(ttl, stale)}`,
-          "X-Loom-Fetched-Ms": String(now),
-        },
-      }),
-    );
+    // An edge cache write failure is ours, not the upstream's — don't count it as a feed failure.
+    await cache
+      .put(
+        key,
+        new Response(text, {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": `public, max-age=${sourceCacheMaxAge(ttl, stale)}`,
+            "X-Loom-Fetched-Ms": String(now),
+          },
+        }),
+      )
+      .catch(() => {});
     logSourceRequest({ kind, cache: "REFRESH", ms: Date.now() - started, status: 200 });
     await Promise.all([
       noteSourceOutcome(kv, kind, { ok: true, rows: payloadRows(text) }),

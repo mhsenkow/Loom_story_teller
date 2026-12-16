@@ -5,11 +5,17 @@
 // =================================================================
 
 export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes)) return "—";
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  const val = bytes / Math.pow(1024, i);
-  return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+  const sign = bytes < 0 ? "-" : "";
+  const abs = Math.abs(bytes);
+  // Clamp: sub-byte values stay in B, anything past TB stays in TB (no "undefined" unit).
+  let i = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(abs) / Math.log(1024))));
+  // 1023.97 KB rounds to "1024.0 KB" — promote to the next unit instead.
+  if (i < units.length - 1 && Number((abs / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)) >= 1024) i += 1;
+  const val = abs / Math.pow(1024, i);
+  return `${sign}${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
 const compactNumber = new Intl.NumberFormat("en", {

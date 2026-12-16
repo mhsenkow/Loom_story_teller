@@ -167,6 +167,15 @@ pub fn ensure_stream_table(db: &LoomDb) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// `String(v ?? fallback)` for an SSE field: strings verbatim, numbers / bools as text.
+fn str_or(v: Option<&serde_json::Value>, fallback: &str) -> String {
+    match v {
+        None | Some(serde_json::Value::Null) => fallback.to_string(),
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
 /// Mirrors webStreams.ts parseWikiEvent so desktop and web rows agree.
 pub(crate) fn parse_sse_event(data: &str) -> Option<WikiEditEvent> {
     let v: serde_json::Value = serde_json::from_str(data).ok()?;
@@ -186,23 +195,34 @@ pub(crate) fn parse_sse_event(data: &str) -> Option<WikiEditEvent> {
 
     Some(WikiEditEvent {
         id,
-        wiki: obj.get("wiki")?.as_str()?.to_string(),
-        title: obj.get("title")?.as_str().unwrap_or("").to_string(),
-        user: obj.get("user")?.as_str().unwrap_or("anonymous").to_string(),
+        // Missing / non-string fields default exactly like webStreams.ts (`String(j.x ?? d)`)
+        // instead of dropping the event.
+        wiki: str_or(obj.get("wiki"), ""),
+        title: str_or(obj.get("title"), ""),
+        user: str_or(obj.get("user"), "anonymous"),
         bot: obj.get("bot").and_then(|v| v.as_bool()).unwrap_or(false),
         minor: obj.get("minor").and_then(|v| v.as_bool()).unwrap_or(false),
         namespace: obj
             .get("namespace")
             .and_then(|v| v.as_i64())
             .map(|n| n as i32),
-        edit_type: obj.get("type")?.as_str().unwrap_or("edit").to_string(),
+        edit_type: str_or(obj.get("type"), "edit"),
         old_len,
         new_len,
         // A new page has no old length — its delta is its whole size.
-        delta: new_len.unwrap_or(0) - old_len.unwrap_or(0),
+        delta: new_len.unwrap_or(0).saturating_sub(old_len.unwrap_or(0)),
+        // Unix seconds; web treats 0 / null / non-numeric as "now" (`ts ? … : now`).
         timestamp: obj
             .get("timestamp")
-            .and_then(|v| v.as_i64())
+            .and_then(|v| {
+                v.as_i64().or_else(|| {
+                    v.as_f64()
+                        .or_else(|| v.as_str().and_then(|t| t.trim().parse::<f64>().ok()))
+                        .filter(|f| f.is_finite())
+                        .map(|f| f.trunc() as i64)
+                })
+            })
+            .filter(|t| *t != 0)
             .unwrap_or(now.as_secs() as i64),
         server_name: obj
             .get("server_name")
@@ -440,6 +460,9 @@ async fn run_stream_worker(
 
         reconnect_attempt = 0;
         *state.last_error.lock().await = None;
+        // A partial line from the dropped connection must not prefix the new stream's
+        // first line (it would corrupt that event or the saved Last-Event-ID).
+        line_buf.clear();
         let mut bytes_stream = response.bytes_stream();
 
         loop {
@@ -479,16 +502,22 @@ async fn run_stream_worker(
                         }
                         Some(Err(e)) => {
                             log::warn!("wiki stream chunk error: {}", e);
-                            continue 'reconnect;
+                            break;
                         }
                         None => {
                             log::warn!("wiki stream EOF — reconnecting");
-                            continue 'reconnect;
+                            break;
                         }
                         }
                     }
                 }
             }
+        }
+        // EOF / chunk error: pause before reconnecting so a server that accepts and
+        // immediately closes cannot spin this loop (connect → EOF → connect …).
+        tokio::select! {
+            _ = &mut cancel_rx => break 'reconnect,
+            _ = tokio::time::sleep(Duration::from_secs(reconnect_backoff_secs(0))) => {}
         }
     }
 
@@ -585,6 +614,37 @@ mod stream_tests {
     fn parse_sse_event_rejects_garbage() {
         assert!(parse_sse_event("not json").is_none());
         assert!(parse_sse_event("{}").is_none());
+    }
+
+    #[test]
+    fn qa_parse_sse_event_missing_user_title_type_defaults_like_web() {
+        // webStreams.ts parseWikiEvent keeps these rows with "anonymous" / "" / "edit";
+        // dropping them made desktop counts lower than web for the same stream.
+        let data = r#"{"meta":{"id":"u"},"id":5,"wiki":"enwiki","timestamp":1700000000}"#;
+        let ev = parse_sse_event(data).expect("kept with defaults");
+        assert_eq!(ev.user, "anonymous");
+        assert_eq!(ev.title, "");
+        assert_eq!(ev.edit_type, "edit");
+        assert_eq!(ev.timestamp, 1_700_000_000);
+        let no_wiki = r#"{"meta":{"id":"u"},"id":6,"title":"T","user":"u","type":"edit"}"#;
+        assert_eq!(parse_sse_event(no_wiki).expect("kept").wiki, "");
+    }
+
+    #[test]
+    fn qa_parse_sse_event_timestamp_float_zero_and_huge_lengths() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let float_ts = r#"{"meta":{},"wiki":"w","title":"t","user":"u","type":"edit","timestamp":1700000000.75}"#;
+        assert_eq!(parse_sse_event(float_ts).unwrap().timestamp, 1_700_000_000);
+        // web: `ts ? … : now` — a zero timestamp is "unknown", not 1970.
+        let zero_ts =
+            r#"{"meta":{},"wiki":"w","title":"t","user":"u","type":"edit","timestamp":0}"#;
+        assert!(parse_sse_event(zero_ts).unwrap().timestamp >= now);
+        // Extreme lengths must not overflow the delta subtraction.
+        let huge = r#"{"meta":{},"wiki":"w","title":"t","user":"u","type":"edit","length":{"old":-9223372036854775808,"new":9223372036854775807}}"#;
+        assert_eq!(parse_sse_event(huge).unwrap().delta, i64::MAX);
     }
 
     #[test]

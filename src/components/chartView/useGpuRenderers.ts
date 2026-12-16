@@ -90,6 +90,52 @@ export type UseGpuRenderersResult = {
   gpuScatterPack: GpuScatterPack | null;
 };
 
+/**
+ * Pad args for the GPU scatter viewport. Must mirror the axes overlay's
+ * `resolveChartPad` call (incl. `chromeInfoBand`) or points drift off the ticks.
+ */
+export function gpuScatterPadArgs(
+  w: number,
+  h: number,
+  dpr: number,
+  chartRenderOpts: ChartRenderOpts,
+  isCompact: boolean,
+): Parameters<typeof resolveGpuScatterPads>[0] {
+  return {
+    kind: "scatter",
+    cssWidth: w,
+    cssHeight: h,
+    basePad: chartRenderOpts.chartPadding ?? DEFAULT_PAD,
+    dpr,
+    titleLayout: chartRenderOpts.titleLayout,
+    tickRotation: chartRenderOpts.tickRotation,
+    chartFrame: chartRenderOpts.chartFrame,
+    isCompact,
+    legendPosition: chartRenderOpts.legendPosition,
+    axisFontSize: chartRenderOpts.axisFontSize,
+    sourceFootnote: chartRenderOpts.sourceFootnote,
+    chromeInfoBand: chartRenderOpts.chromeInfoBand,
+  };
+}
+
+/**
+ * Y range passed to the GPU renderer. Linear: the zoomed data range. Log / symlog:
+ * points were pre-normalized against the full (unzoomed) domain, so map the zoomed
+ * domain into that same normalized space — otherwise Y zoom/pan moves the axes but
+ * not the points.
+ */
+export function gpuScatterRenderYRange(
+  pack: Pick<GpuScatterPack, "yMin" | "yMax" | "yScaleKind">,
+  eff: { yMin: number; yMax: number },
+): { min: number; max: number } {
+  if (pack.yScaleKind === "linear") return { min: eff.yMin, max: eff.yMax };
+  const d = scaleDomain(eff.yMin, eff.yMax, pack.yScaleKind);
+  return {
+    min: scaleY(d.min, pack.yMin, pack.yMax, pack.yScaleKind),
+    max: scaleY(d.max, pack.yMin, pack.yMax, pack.yScaleKind),
+  };
+}
+
 /** Init/destroy shared GPU renderers; load geo atlases; upload scatter buffers on data/zoom. */
 export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResult {
   const {
@@ -264,20 +310,7 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     const dpr = stageDpr();
     const w = canvas ? canvas.width / dpr : 800;
     const h = canvas ? canvas.height / dpr : 600;
-    const plotInsets = resolveGpuScatterPads({
-      kind: "scatter",
-      cssWidth: w,
-      cssHeight: h,
-      basePad: chartRenderOpts.chartPadding ?? DEFAULT_PAD,
-      dpr,
-      titleLayout: chartRenderOpts.titleLayout,
-      tickRotation: chartRenderOpts.tickRotation,
-      chartFrame: chartRenderOpts.chartFrame,
-      isCompact,
-      legendPosition: chartRenderOpts.legendPosition,
-      axisFontSize: chartRenderOpts.axisFontSize,
-      sourceFootnote: chartRenderOpts.sourceFootnote,
-    });
+    const plotInsets = resolveGpuScatterPads(gpuScatterPadArgs(w, h, dpr, chartRenderOpts, isCompact));
     const pad = plotInsets.padCss;
     const marks = densityAwarePointMarks({
       n: gpuScatterPack.subPts.rows.length,
@@ -321,36 +354,17 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     const dpr = stageDpr();
     const w = canvas ? canvas.width / dpr : 800;
     const h = canvas ? canvas.height / dpr : 600;
-    const plotInsets = resolveGpuScatterPads({
-      kind: "scatter",
-      cssWidth: w,
-      cssHeight: h,
-      basePad: chartRenderOpts.chartPadding ?? DEFAULT_PAD,
-      dpr,
-      titleLayout: chartRenderOpts.titleLayout,
-      tickRotation: chartRenderOpts.tickRotation,
-      chartFrame: chartRenderOpts.chartFrame,
-      isCompact,
-      legendPosition: chartRenderOpts.legendPosition,
-      axisFontSize: chartRenderOpts.axisFontSize,
-      sourceFootnote: chartRenderOpts.sourceFootnote,
-    });
+    const plotInsets = resolveGpuScatterPads(gpuScatterPadArgs(w, h, dpr, chartRenderOpts, isCompact));
     const pad = plotInsets.padCss;
     const eff = getEffectiveScatterBounds(gpuScatterPack.sd, scatterView);
     const { yScaleKind } = gpuScatterPack;
-    let renderYMin = eff.yMin;
-    let renderYMax = eff.yMax;
-    if (yScaleKind !== "linear") {
-      const d = scaleDomain(renderYMin, renderYMax, yScaleKind);
-      renderYMin = d.min;
-      renderYMax = d.max;
-    }
+    const renderY = gpuScatterRenderYRange(gpuScatterPack, eff);
     void rendererRef.current
       .render(
         eff.xMin,
         eff.xMax,
-        yScaleKind === "linear" ? renderYMin : 0,
-        yScaleKind === "linear" ? renderYMax : 1,
+        renderY.min,
+        renderY.max,
         plotInsets.padXDevice,
         plotInsets.padYDevice,
       )

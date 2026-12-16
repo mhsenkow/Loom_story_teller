@@ -2,6 +2,12 @@
 import type { DiscoverStory } from "./discoverStories";
 import { discoverFamily, discoverQuestionKey } from "./discoverChartCatalog";
 
+/** NaN / ±Infinity would break the sort comparator and never beat `-Infinity` in the pick loop. */
+function finiteScore(score: number): number {
+  if (Number.isFinite(score)) return score;
+  return score === Infinity ? 1e9 : -1e9;
+}
+
 export function orderDiscoverStories(
   stories: DiscoverStory[],
   scoreOf: (story: DiscoverStory) => number,
@@ -11,7 +17,7 @@ export function orderDiscoverStories(
   const pool = stories
     .map((story) => ({
       story,
-      score: scoreOf(story),
+      score: finiteScore(scoreOf(story)),
       family: discoverFamily(story.chartKind),
       question: discoverQuestionKey(story.kind, story.chart),
       settings: [
@@ -81,7 +87,7 @@ export function orderDiscoverStories(
         14 * count(item.keys[4]!) -
         (item.settings ? 3 * count(item.keys[5]!) : 0) -
         2 * Math.sqrt(lifetime.get(item.story.kind) ?? 0);
-      if (score > bestScore) {
+      if (best < 0 || score > bestScore) {
         best = i;
         bestScore = score;
       }
