@@ -1087,7 +1087,7 @@ export default function ChartPanelTab() {
         aria-labelledby="chart-section-encoding"
         hidden={chartPanelSection !== "encoding"}
         inert={chartPanelSection !== "encoding" ? true : undefined}
-        className="flex flex-col gap-3 p-3"
+        className={`${chartPanelSection === "encoding" ? "flex" : "hidden"} flex-col gap-3 p-3`}
       >
         <ChartPanelEncoding
           activeChart={activeChart}
@@ -1229,7 +1229,7 @@ export default function ChartPanelTab() {
         aria-labelledby="chart-section-visual"
         hidden={chartPanelSection !== "visual"}
         inert={chartPanelSection !== "visual" ? true : undefined}
-        className="flex flex-col gap-3 p-3"
+        className={`${chartPanelSection === "visual" ? "flex" : "hidden"} flex-col gap-3 p-3`}
       >
         <ChartPanelVisual
           activeChart={activeChart}

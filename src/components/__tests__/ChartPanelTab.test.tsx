@@ -72,6 +72,18 @@ it("mounts every section tabpanel in the DOM for aria-controls", () => {
   expect(document.getElementById("chart-section-panel-analyze")).toHaveAttribute("hidden");
 });
 
+it("hides flex tabpanels when another section is active (a flex class must not override hidden)", () => {
+  useLoomStore.setState({ chartPanelSection: "encoding" });
+  render(<ChartPanelTab />);
+  fireEvent.click(screen.getByRole("tab", { name: "Visual" }));
+  const fields = document.getElementById("chart-section-panel-encoding")!;
+  const visual = document.getElementById("chart-section-panel-visual")!;
+  expect(fields).toHaveAttribute("hidden");
+  expect(fields.classList.contains("flex")).toBe(false);
+  expect(visual).not.toHaveAttribute("hidden");
+  expect(visual.classList.contains("flex")).toBe(true);
+});
+
 it("restores cohort time window when undoing a chart time-window edit", () => {
   useLoomStore.setState((s) => ({
     chartPanelSection: "encoding",
