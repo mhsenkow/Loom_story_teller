@@ -8,7 +8,8 @@
 import type { CheckRecord, Monitor, MonitorAlert } from "./types";
 import type { Moment } from "./moments";
 
-const KEY = "loom-monitors";
+export const MONITORS_STORAGE_KEY = "loom-monitors";
+const KEY = MONITORS_STORAGE_KEY;
 const VERSION = 1;
 
 export interface MonitorBundle {

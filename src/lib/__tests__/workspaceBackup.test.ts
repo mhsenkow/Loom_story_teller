@@ -162,4 +162,33 @@ describe("workspace backup", () => {
     expect(r.added.tableViews).toBe(1);
     expect(r.added.snippets).toBe(1);
   });
+
+  it("round-trips v2 monitors and validated appSettings", () => {
+    const bundle = buildWorkspaceBundle({
+      appSettings: { theme: "dark", fontScale: 1.1 },
+      monitors: [
+        {
+          id: "mon-1",
+          name: "Quake watch",
+          decision: "Check USGS",
+          metric: { source: "usgs", agg: "max", column: "magnitude" },
+          rule: { kind: "threshold", above: 6 },
+          confirmChecks: 1,
+          severity: "warning",
+          schedule: { kind: "interval", minutes: 15 },
+          notify: { inApp: true, system: true, cooldownMinutes: 60 },
+          expected: [],
+          enabled: true,
+          createdAt: 1,
+        },
+      ],
+    });
+    expect(bundle.manifest.version).toBe(2);
+    const parsed = parseWorkspaceBundle(JSON.stringify(bundle));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bundle.content.appSettings).toEqual({ theme: "dark", fontScale: 1.1 });
+    expect(parsed.bundle.content.monitors).toHaveLength(1);
+    expect(parsed.bundle.content.monitors?.[0]?.id).toBe("mon-1");
+  });
 });

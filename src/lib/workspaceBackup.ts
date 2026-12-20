@@ -12,16 +12,19 @@ import { parseDataLibrary, emptyDataLibrary, type DataLibrary } from "./dataLibr
 // =================================================================
 
 import {
+  parsePersistedAppSettings,
   parsePersistedChartViews,
   parsePersistedDashboards,
   parsePersistedQueryViews,
 } from "./persistValidation";
 import type {
+  AppSettings,
   ChartViewItem,
   DashboardItem,
   QueryViewItem,
   TableViewItem,
 } from "./store";
+import type { Monitor } from "./monitoring/types";
 import { parseCustomChartLooks, MAX_CUSTOM_CHART_LOOKS, type CustomChartLook } from "./customChartLooks";
 import {
   countExplicitSourcePreferences,
@@ -33,7 +36,7 @@ import {
 } from "./sourcePreferences";
 
 export const WORKSPACE_BUNDLE_FORMAT = "loom-workspace";
-export const WORKSPACE_BUNDLE_VERSION = 1;
+export const WORKSPACE_BUNDLE_VERSION = 2;
 /** Hard cap so a pasted/selected file can't freeze the tab. */
 export const WORKSPACE_BUNDLE_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -58,6 +61,10 @@ export interface WorkspaceBundleContent {
   tablePrefsByPath: Record<string, WorkspaceTablePrefs>;
   /** Source ♥ / 👎 / Hide / 🔖 (explicit only). */
   sourcePrefs?: SourcePreferences;
+  /** Local + always-on monitor definitions (never secrets/webhooks). */
+  monitors?: Monitor[];
+  /** App appearance & accessibility settings. */
+  appSettings?: Partial<AppSettings>;
 }
 
 export interface WorkspaceManifest {
@@ -90,6 +97,8 @@ export interface WorkspaceExportScope {
   snippets: boolean;
   tablePrefs: boolean;
   sourcePrefs?: boolean;
+  monitors?: boolean;
+  appSettings?: boolean;
   /** Chart view PNG thumbnails — large, and may show data. */
   thumbnails: boolean;
 }
@@ -104,6 +113,8 @@ export const DEFAULT_EXPORT_SCOPE: WorkspaceExportScope = {
   snippets: true,
   tablePrefs: true,
   sourcePrefs: true,
+  monitors: true,
+  appSettings: true,
   thumbnails: false,
 };
 
@@ -162,6 +173,27 @@ function parsePrefsByPath(raw: unknown): Record<string, WorkspaceTablePrefs> {
   return out;
 }
 
+function parseMonitorsList(raw: unknown): Monitor[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Monitor[] = [];
+  for (const it of raw) {
+    if (
+      isRecord(it) &&
+      isStr(it.id) &&
+      isStr(it.name) &&
+      isRecord(it.metric) &&
+      isStr(it.metric.source) &&
+      isRecord(it.rule) &&
+      isStr(it.rule.kind) &&
+      isRecord(it.schedule) &&
+      Array.isArray(it.expected)
+    ) {
+      out.push(it as unknown as Monitor);
+    }
+  }
+  return out.slice(0, 100);
+}
+
 function collectDatasetRefs(c: WorkspaceBundleContent): { path: string; name: string }[] {
   const map = new Map<string, string>();
   const assets = [...(c.dataLibrary?.assets ?? []), ...(c.dataLibrary?.combinations.flatMap(r => [r.left, r.right]) ?? [])];
@@ -201,6 +233,11 @@ export function buildWorkspaceBundle(
     snippets: scope.snippets ? [...(input.snippets ?? [])] : [],
     tablePrefsByPath: scope.tablePrefs ? { ...(input.tablePrefsByPath ?? {}) } : {},
     sourcePrefs: scope.sourcePrefs === false ? emptySourcePreferences() : explicitOnly(input.sourcePrefs ?? emptySourcePreferences()),
+    monitors: scope.monitors === false ? [] : parseMonitorsList(input.monitors),
+    appSettings:
+      scope.appSettings === false
+        ? undefined
+        : (parsePersistedAppSettings(input.appSettings) as Partial<AppSettings> | null) ?? undefined,
   };
   const manifest: WorkspaceManifest = {
     format: WORKSPACE_BUNDLE_FORMAT,
@@ -216,6 +253,8 @@ export function buildWorkspaceBundle(
       snippets: content.snippets.length,
       tablePrefsByPath: Object.keys(content.tablePrefsByPath).length,
       sourcePrefs: countExplicitSourcePreferences(content.sourcePrefs),
+      monitors: content.monitors?.length ?? 0,
+      appSettings: content.appSettings ? 1 : 0,
     },
     includesThumbnails: scope.thumbnails && content.chartViews.some((v) => !!v.snapshotImageDataUrl),
     datasetRefs: collectDatasetRefs(content),
@@ -274,6 +313,8 @@ export function parseWorkspaceBundle(text: string): WorkspaceParseResult {
     snippets: parseSnippets(c.snippets),
     tablePrefsByPath: parsePrefsByPath(c.tablePrefsByPath),
     sourcePrefs: explicitOnly(parseSourcePreferences(c.sourcePrefs)),
+    monitors: parseMonitorsList(c.monitors),
+    appSettings: (parsePersistedAppSettings(c.appSettings) as Partial<AppSettings> | null) ?? undefined,
   };
   const total =
     (content.dataLibrary?.assets.length ?? 0) + (content.dataLibrary?.combinations.length ?? 0) +
@@ -284,7 +325,9 @@ export function parseWorkspaceBundle(text: string): WorkspaceParseResult {
     content.dashboards.length +
     content.snippets.length +
     Object.keys(content.tablePrefsByPath).length +
-    countExplicitSourcePreferences(content.sourcePrefs);
+    countExplicitSourcePreferences(content.sourcePrefs) +
+    (content.monitors?.length ?? 0) +
+    (content.appSettings ? 1 : 0);
   if (total === 0) {
     return { ok: false, code: "invalid", message: "The backup contains no valid saved work (every record failed validation). Nothing was imported." };
   }
@@ -341,6 +384,9 @@ export function mergeWorkspaceBundle(
   const existingRefs = new Set(currentLibrary.assets.map(a => a.ref));
   const assets = [...currentLibrary.assets, ...incomingLibrary.assets.filter(a => !existingRefs.has(a.ref))].slice(0, 500);
   const libraryAdded = combinations.added + collections.added + assets.length - currentLibrary.assets.length;
+  const monitors = mergeById(parseMonitorsList(current.monitors), parseMonitorsList(incoming.monitors), 100);
+  const appSettings = incoming.appSettings ? { ...current.appSettings, ...incoming.appSettings } : current.appSettings;
+  const appSettingsAdded = incoming.appSettings ? 1 : 0;
   return {
     merged: {
       dataLibrary: {
@@ -357,6 +403,8 @@ export function mergeWorkspaceBundle(
       snippets,
       tablePrefsByPath: prefs,
       sourcePrefs: sources.merged,
+      monitors: monitors.list,
+      appSettings,
     },
     added: {
       dataLibrary: libraryAdded,
@@ -368,6 +416,8 @@ export function mergeWorkspaceBundle(
       snippets: snippets.length - current.snippets.length,
       tablePrefsByPath: prefsAdded,
       sourcePrefs: sources.added,
+      monitors: monitors.added,
+      appSettings: appSettingsAdded,
     },
     skipped: {
       dataLibrary: incomingLibrary.assets.length + incomingLibrary.combinations.length - libraryAdded,
@@ -379,6 +429,8 @@ export function mergeWorkspaceBundle(
       snippets: incoming.snippets.length - (snippets.length - current.snippets.length),
       tablePrefsByPath: Object.keys(incoming.tablePrefsByPath).length - prefsAdded,
       sourcePrefs: sources.skipped,
+      monitors: monitors.skipped,
+      appSettings: 0,
     },
   };
 }

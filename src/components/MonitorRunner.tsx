@@ -5,7 +5,7 @@
 
 import { useEffect } from "react";
 import { useLoomStore } from "@/lib/store";
-import { loadMonitors, saveMonitors } from "@/lib/monitoring/storage";
+import { loadMonitors, MONITORS_STORAGE_KEY, saveMonitors } from "@/lib/monitoring/storage";
 import { startMonitorScheduler, tickMonitors } from "@/lib/monitoring/runner";
 import { markCloudPushed, pullCloudResults, syncCloudNow } from "@/lib/monitoring/cloudSync";
 import { friendlyError } from "./sidebar/shared";
@@ -21,8 +21,17 @@ export function MonitorRunner() {
     let syncFailing = false;
     const hadCloud = useLoomStore.getState().monitors.some((m) => m.cloud);
     if (hadCloud) markCloudPushed();
+    let adopting = false;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== MONITORS_STORAGE_KEY && e.key !== null) return;
+      adopting = true;
+      useLoomStore.getState().hydrateMonitors(loadMonitors());
+      adopting = false;
+    };
+    window.addEventListener("storage", onStorage);
 
     const unsub = useLoomStore.subscribe((s, prev) => {
+      if (adopting) return;
       if (s.monitors === prev.monitors && s.monitorChecks === prev.monitorChecks && s.monitorAlerts === prev.monitorAlerts && s.monitorMoments === prev.monitorMoments && s.monitorDismissedMoments === prev.monitorDismissedMoments) return;
       if (pending) clearTimeout(pending);
       pending = setTimeout(() => {
@@ -88,6 +97,7 @@ export function MonitorRunner() {
 
     const stop = startMonitorScheduler();
     return () => {
+      window.removeEventListener("storage", onStorage);
       unsub();
       unsubTitle();
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);

@@ -27,8 +27,6 @@ import { QuickWatchHost } from "@/components/monitor/QuickWatch";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toast } from "@/components/Toast";
 import { requestWhatsNew } from "@/lib/appEvents";
-import { sourceKindFromPath } from "@/lib/sourceRegistry";
-import { sourceStart } from "@/lib/tauri";
 import { SuiteMenu } from "@/components/SuiteMenu";
 import { Dialog } from "@/components/ui/Dialog";
 import { useMobileLiveEdit, useShellMode, MOBILE_LIVE_EDIT_SHEET } from "@/lib/useMediaQuery";
@@ -203,32 +201,10 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
 
   const runLiveDashboardRefresh = useCallback(async () => {
     if (!active) return;
-    const { refreshDashboardQuerySlots } = await import("@/lib/dashboardRefresh");
-    const queryRan = await refreshDashboardQuerySlots(active, queryViews);
-    const kinds = new Set<ReturnType<typeof sourceKindFromPath>>();
-    const activePath = useLoomStore.getState().selectedFile?.path;
-    const activeKind = sourceKindFromPath(activePath);
-    if (activeKind) kinds.add(activeKind);
-    for (const slot of active.slots) {
-      if (slot.viewType !== "chart") continue;
-      const cv = chartViews.find((x) => x.id === slot.viewId);
-      const k = sourceKindFromPath(cv?.filePath);
-      if (k) kinds.add(k);
-    }
-    const liveKinds = [...kinds].filter((k): k is NonNullable<typeof k> => k != null);
-    if (liveKinds.length > 0) {
-      await Promise.allSettled(liveKinds.map((k) => sourceStart(k)));
-    }
-    const now = Date.now();
-    setDashboardRefresh(active.id, null, now);
-    if (liveKinds.length > 0 && !useLoomStore.getState().previewCapture) {
-      await captureStoryDashboardPreviews(active.id);
-      for (const slot of active.slots) {
-        if (slot.viewType === "chart") useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { refreshedAt: now });
-      }
-    }
+    const { refreshDashboardById } = await import("@/lib/dashboardRefresh");
+    const { queryRan } = await refreshDashboardById(active.id);
     if (queryRan > 0) useLoomStore.getState().setToast(`Re-ran ${queryRan} query slot${queryRan === 1 ? "" : "s"}`);
-  }, [active, chartViews, queryViews, setDashboardRefresh]);
+  }, [active]);
 
   useEffect(() => {
     if (!active?.refreshInterval || active.refreshInterval === "manual") return;

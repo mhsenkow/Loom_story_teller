@@ -64,7 +64,7 @@ describe("webFileStore resilience", () => {
 
   it("returns empty reads when IndexedDB is unavailable (private mode)", async () => {
     vi.stubGlobal("indexedDB", undefined);
-    await expect(putWebFileInspect(SAMPLE_ROW)).resolves.toBeUndefined();
+    await expect(putWebFileInspect(SAMPLE_ROW)).resolves.toBe(false);
     await expect(getWebFileInspect(SAMPLE_ROW.path)).resolves.toBeNull();
     await expect(loadAllWebFileInspects()).resolves.toEqual([]);
   });

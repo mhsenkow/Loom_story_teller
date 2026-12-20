@@ -7,6 +7,7 @@ import { defaultAppLookSettings } from "@/lib/lookSettingsDefaults";
 import { clearPersistedPreferences } from "@/lib/persist";
 import { Button } from "@/components/ui/Button";
 import { WorkspaceBackupControls } from "@/components/WorkspaceBackupControls";
+import { deleteWebFileInspect, loadWebFileIndex, type WebFileIndexEntry } from "@/lib/webFileStore";
 import { YourSourcesSettings } from "@/components/YourSourcesSettings";
 import { CommunitySettings } from "./CommunitySettings";
 
@@ -230,6 +231,7 @@ export default function SettingsTab() {
             Reset preferences
           </Button>
           <WorkspaceBackupControls />
+          <StorageUsageManager />
           <Button variant="danger" size="sm" className="w-full justify-center min-h-11" onClick={() => {
             if (typeof window !== "undefined" && !window.confirm("Reset all local data on this device? This clears saved uploads, linked folder access, preferences, dashboards, saved views, and local monitors.")) return;
             void clearRetainedLocalData().then(() => setToast("Reset all local data on this device"));
@@ -245,6 +247,100 @@ export default function SettingsTab() {
         </p>
       </div>
     </div>
+  );
+}
+
+function StorageUsageManager() {
+  const setToast = useLoomStore((s) => s.setToast);
+  const [open, setOpen] = useState(false);
+  const [lsBytes, setLsBytes] = useState<number>(0);
+  const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
+  const [entries, setEntries] = useState<WebFileIndexEntry[]>([]);
+
+  const refresh = async () => {
+    try {
+      let bytes = 0;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k) bytes += (k.length + (localStorage.getItem(k)?.length ?? 0)) * 2;
+      }
+      setLsBytes(bytes);
+    } catch {
+      setLsBytes(0);
+    }
+    try {
+      if (navigator.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est.usage != null && est.quota != null) setQuota({ usage: est.usage, quota: est.quota });
+      }
+    } catch {
+      /* ignore */
+    }
+    setEntries(await loadWebFileIndex());
+  };
+
+  useEffect(() => {
+    if (open) void refresh();
+  }, [open]);
+
+  const fmtKb = (b: number) =>
+    b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+
+  return (
+    <details
+      className="rounded-md border border-loom-border/60 px-2.5 py-2 text-2xs"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="cursor-pointer select-none font-medium text-loom-text">
+        Storage on this device
+      </summary>
+      <div className="mt-2 space-y-2 text-loom-muted">
+        <p>
+          Preferences: <span className="text-loom-text tabular-nums">{fmtKb(lsBytes)}</span>
+          {quota ? (
+            <>
+              {" "}
+              · Browser quota:{" "}
+              <span className="text-loom-text tabular-nums">
+                {fmtKb(quota.usage)} / {fmtKb(quota.quota)}
+              </span>
+            </>
+          ) : null}
+        </p>
+        {entries.length === 0 ? (
+          <p>No cached browser uploads.</p>
+        ) : (
+          <ul className="space-y-1 max-h-40 overflow-y-auto">
+            {entries.map((item) => (
+              <li key={item.path} className="flex items-center justify-between gap-2">
+                <span className="truncate text-loom-text" title={item.name}>
+                  {item.name}
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="tabular-nums">{fmtKb(item.size_bytes)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Delete cached upload ${item.name}`}
+                    className="text-loom-error hover:underline"
+                    onClick={() => {
+                      void deleteWebFileInspect(item.path).then(() => {
+                        const st = useLoomStore.getState();
+                        st.setFiles(st.files.filter((f) => f.path !== item.path));
+                        setEntries((cur) => cur.filter((x) => x.path !== item.path));
+                        setToast(`Removed ${item.name} from browser cache`);
+                      });
+                    }}
+                  >
+                    Delete
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }
 

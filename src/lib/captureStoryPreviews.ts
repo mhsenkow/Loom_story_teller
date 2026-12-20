@@ -49,10 +49,17 @@ async function captureOne(viewId: string, attempts = 2): Promise<boolean> {
 
 export async function captureChartViewPreview(viewId: string): Promise<boolean> {
   const getState = useLoomStore.getState;
+  const prev = getState();
+  const prevViewMode = prev.viewMode;
+  const prevDashboardsExpanded = prev.dashboardsExpanded;
+  const prevSelectedFile = prev.selectedFile;
+  const prevColumnStats = prev.columnStats;
+  const prevSampleRows = prev.sampleRows;
+  const prevActiveChart = prev.activeChart;
   getState().setDashboardsExpanded(false);
   getState().setViewMode("chart");
   getState().setPreviewCapture({
-    dashboardId: getState().activeDashboardId ?? "",
+    dashboardId: prev.activeDashboardId ?? "",
     current: 0,
     total: 1,
     label: "Capturing preview…",
@@ -62,6 +69,15 @@ export async function captureChartViewPreview(viewId: string): Promise<boolean> 
     return await captureOne(viewId, 3);
   } finally {
     getState().setPreviewCapture(null);
+    useLoomStore.setState({
+      viewMode: prevViewMode,
+      dashboardsExpanded: prevDashboardsExpanded,
+      selectedFile: prevSelectedFile,
+      columnStats: prevColumnStats,
+      sampleRows: prevSampleRows,
+      activeChart: prevActiveChart,
+      vegaSpec: prevActiveChart?.spec ?? null,
+    });
   }
 }
 
@@ -70,6 +86,14 @@ export async function captureStoryDashboardPreviews(dashboardId: string): Promis
   const dashboard = getState().dashboards.find((d) => d.id === dashboardId);
   const chartIds = dashboard?.slots.filter((s) => s.viewType === "chart").map((s) => s.viewId) ?? [];
   if (chartIds.length === 0) return;
+
+  const prev = getState();
+  const prevViewMode = prev.viewMode;
+  const prevDashboardsExpanded = prev.dashboardsExpanded;
+  const prevSelectedFile = prev.selectedFile;
+  const prevColumnStats = prev.columnStats;
+  const prevSampleRows = prev.sampleRows;
+  const prevActiveChart = prev.activeChart;
 
   getState().setDashboardsExpanded(false);
   getState().setViewMode("chart");
@@ -98,7 +122,6 @@ export async function captureStoryDashboardPreviews(dashboardId: string): Promis
       if (await captureOne(cid, 2)) ok++;
     }
 
-    getState().setDashboardsExpanded(true);
     if (ok < chartIds.length) {
       getState().setToast(
         `Story ready — ${ok}/${chartIds.length} previews captured. Retry any blank tiles.`,
@@ -108,5 +131,14 @@ export async function captureStoryDashboardPreviews(dashboardId: string): Promis
     }
   } finally {
     getState().setPreviewCapture(null);
+    useLoomStore.setState({
+      viewMode: prevViewMode,
+      dashboardsExpanded: prevDashboardsExpanded,
+      selectedFile: prevSelectedFile,
+      columnStats: prevColumnStats,
+      sampleRows: prevSampleRows,
+      activeChart: prevActiveChart,
+      vegaSpec: prevActiveChart?.spec ?? null,
+    });
   }
 }

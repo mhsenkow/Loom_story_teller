@@ -89,6 +89,17 @@ export interface ChartViewItem {
     total_rows: number;
   };
   snapshotImageDataUrl?: string | null;
+  /** Optional recipe metadata preserved across saves/reopens (Wave 2B 2.10). */
+  titleOverride?: string | null;
+  annotations?: import("../chartLink").ChartLinkAnnotation[];
+  refLines?: { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[];
+  pins?: PinnedMark[];
+  focusedSeries?: string | null;
+  barStackMode?: "grouped" | "stacked" | "percent";
+  connectScatterTrail?: boolean;
+  showMarginals?: boolean;
+  analysis?: import("../timeSeriesAnalysis").TimeSeriesAnalysis | null;
+  chartAnomaly?: import("../chartAnalysis").ChartAnomalyConfig | null;
 }
 
 export interface TableViewItem {

@@ -102,7 +102,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Show an immediate lightweight `"Reconnecting to {name}…"` status bar with a `"Start fresh"` cancel button while `WebSessionResume` probes and loads the prior stream.
   - **Done when:** Returning web users see reconnection progress rather than an interactive empty state that abruptly swaps 1–5s later.
 
-- [ ] **1.14** `[P1 | M | Bookmarks]` **Unify split-brain bookmarks (`Discover ⋯ Save` vs `SaveButton` → Collections) & add collection picker**
+- [x] **1.14** `[P1 | M | Bookmarks]` **Unify split-brain bookmarks (`Discover ⋯ Save` vs `SaveButton` → Collections) & add collection picker**
   - **Files:** [SourcePrefControls.tsx](../src/components/SourcePrefControls.tsx#L52-L92), [DiscoverStoryCard.tsx](../src/components/DiscoverStoryCard.tsx#L287), [dataLibrarySlice.ts](../src/lib/store/dataLibrarySlice.ts#L183-L209), [uiSlice.ts](../src/lib/store/uiSlice.ts#L181-L188)
   - **Fix:** Route `DiscoverStoryCard`'s Save action and `SaveButton` through one canonical collection/saved state so `FeedBrowser`, `YourSourcesSettings`, and `Collections` stay in sync; open a compact collection checklist popover (+ `+ New collection`) when tapping `SaveButton` with existing collections instead of silently appending/removing from all.
   - **Done when:** Saving from Discover immediately appears in Collections and `FeedBrowser` Saved filter, and users can choose which collection(s) a source belongs to.
@@ -187,7 +187,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add `pinnedTooltips`, `focusedSeries`, and `smartResults` (`analysis`/`chartAnomaly`) to `ChartEditSnapshot`; push undo snapshots in `setActiveChart` (same dataset), `setVegaSpec`, and `swipeViz` instead of wiping history; raise limit to 50 with a short `label` displayed in Undo/Redo tooltips.
   - **Done when:** Picking a suggestion, pinning marks, or tweaking analysis is cleanly undoable/redoable with descriptive labels.
 
-- [ ] **2.10** `[P0 | M | Saved Views]` **Fix `ChartViewItem` state loss, fake `columnStats`, and silent 30-item eviction orphaning dashboards**
+- [x] **2.10** `[P0 | M | Saved Views]` **Fix `ChartViewItem` state loss, fake `columnStats`, and silent 30-item eviction orphaning dashboards**
   - **Files:** [store/types.ts](../src/lib/store/types.ts#L77-L93), [saveChartView.ts](../src/lib/saveChartView.ts#L23-L59), [pointerViewsSlice.ts](../src/lib/store/pointerViewsSlice.ts#L70-L231)
   - **Fix:** Persist title overrides, annotations, ref lines, pins, display toggles, and analysis config on `ChartViewItem`; compute real `columnStats` from `v.snapshotData` on `applyChartView`; protect dashboard-referenced `ChartViewItem`s from the 30-item truncation in `addChartView` and `createStoryDashboard`.
   - **Done when:** Reopening any saved chart view restores annotations/titles/pins with accurate column stats, and creating new story dashboards never orphans slots on older boards.
@@ -212,7 +212,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Build a single `buildMicrositeSlotsForDashboard(state, dash)` helper that generates each slot's `chartOpenUrl` from its own `ChartViewItem` (not `st.activeChart`), pulls `tableHtml` from the slot's saved snapshot (not `st.sampleRows`), preserves `takeaway`/`colSpan`/`noteBody`/`kpiValue` across both HTML export and Worker publish, and renders KPI/Note cards as styled PNG slides in carousel ZIPs.
   - **Done when:** Every chart card in an exported or published dashboard links to its own chart, and KPI/Note slots appear as slides in carousel ZIPs (unit test).
 
-- [ ] **2.15** `[P1 | M | Dashboards]` **Unify Dashboard Refresh semantics & render chart thumbnails offscreen**
+- [x] **2.15** `[P1 | M | Dashboards]` **Unify Dashboard Refresh semantics & render chart thumbnails offscreen**
   - **Files:** [DashboardsTab.tsx](../src/components/detail/DashboardsTab.tsx#L518), [page.tsx](../src/app/page.tsx#L203-L231), [dashboardRefresh.ts](../src/lib/dashboardRefresh.ts#L15-L43), [captureStoryPreviews.ts](../src/lib/captureStoryPreviews.ts#L66-L112)
   - **Fix:** Share one `refreshDashboard(id)` action between `DashboardsTab` and `DashboardCanvas`; update query slot results in place without spawning orphan `querySnapshots`; recapture chart previews on an offscreen canvas rather than collapsing the board and flashing views on screen.
   - **Done when:** Clicking Refresh in either tab updates feeds, queries, and previews seamlessly without hijacking the workspace.
@@ -272,7 +272,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add a **Metrics** builder mode in `QueryView` / Data Library over `runMetric` and `metricToSqlForSources` (pick 2+ feeds/files, aggregate per alias, canonical join grain, formula editor, live match-rate diagnostics), outputting chartable/shareable `metric://` datasets.
   - **Done when:** Users can build "FEMA declarations per 1M residents by state" in UI on web & desktop, see match rates, and chart it directly.
 
-- [ ] **3.06** `[P0 | M | Explorer]` **Fix calculated-column `"DOUBLE"` type bug & add replayable inline data-prep transforms**
+- [x] **3.06** `[P0 | M | Explorer]` **Fix calculated-column `"DOUBLE"` type bug & add replayable inline data-prep transforms**
   - **Files:** [ExplorerView.tsx](../src/components/ExplorerView.tsx#L524-L568), [ExplorerView.tsx](../src/components/ExplorerView.tsx#L1006-L1062)
   - **Fix:** Infer calculated-column types from evaluated values instead of hardcoding `"DOUBLE"` (`:547`); add lightweight inline prep actions (rename, cast type, drop column, fill null / trim, dedupe rows, manual unpivot) stored as a replayable per-dataset prep recipe persisted with `tablePrefsByPath`.
   - **Done when:** String/date/boolean calculated columns keep their real types, and simple column cleanup survives reload and flows into Charts/Dive.
@@ -342,7 +342,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add bulk Acknowledge/Expected, quick Snooze (`1h/6h/24h`), history search/filter/pagination, and Undo toast on `reviewAlert` (reverting auto-learned `ExpectedWindow`s); add scorecard Pause/Rename/Export + optional `allOf`/`anyOf` composite rules; show inline 15-min clamp note when `Always on` is enabled, persistent Cloud Sync status + Retry button, and exportable/transferable device pairing token.
   - **Done when:** Noisy alerts can be snoozed or bulk-triaged with undo, scorecards act as real units, and always-on sync errors or token loss are visible and recoverable.
 
-- [ ] **3.20** `[P0 | M | Persistence]` **Fix `webFileStore.ts` double-read bug, add Storage Manager, upgrade `workspaceBackup` v2 & cross-tab sync**
+- [x] **3.20** `[P0 | M | Persistence]` **Fix `webFileStore.ts` double-read bug, add Storage Manager, upgrade `workspaceBackup` v2 & cross-tab sync**
   - **Files:** [webFileStore.ts](../src/lib/webFileStore.ts#L211-L378), [workspaceBackup.ts](../src/lib/workspaceBackup.ts#L46-L370), [WorkspaceBackupControls.tsx](../src/components/WorkspaceBackupControls.tsx#L82-L122), [HydrateStore.tsx](../src/components/HydrateStore.tsx#L107-L139), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx#L218-L241)
   - **Fix:** Actually populate `stagedHydrationPayloads` in `loadWebFileIndex()` (or split IDB `meta` vs `payloads` stores) and surface `QuotaExceededError` via toast; add a Storage Usage & per-file IDB cache manager in Settings; bump `workspaceBackup` to v2 (adding Monitors, App Settings, Dive views, pre-import Merge/Replace dry-run modal reporting skipped/cap-dropped items, and refreshing live `tablePrefs`); reconcile `storage` events across tabs for views, dashboards, snippets, and monitors.
   - **Done when:** Startup reads IDB once (not twice), users see exact storage footprint & backup diffs, and two open tabs never clobber dashboards or monitors.
@@ -497,7 +497,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add authenticated `GET /api/social/moderate/queue` listing reported/flagged comments; enforce Turnstile on comments/reports in production; replace per-vote `cachedSummary = null` invalidation with a 30s dirty-flag refresh; add retention pruning on old `items`/`votes`/`comments`/`reports`.
   - **Done when:** Moderators can inspect reported items via API, vote bursts don't trigger full SQLite table scans, and DO storage stays bounded.
 
-- [ ] **5.09** `[P0 | M | Dependencies]` **Replace abandoned `xlsx@0.18.5` (High CVEs) & add `npm audit` to CI**
+- [x] **5.09** `[P0 | M | Dependencies]` **Replace abandoned `xlsx@0.18.5` (High CVEs) & add `npm audit` to CI**
   - **Files:** [package.json](../package.json#L103), [webIngest.ts](../src/lib/webIngest.ts#L381-L412), [.github/workflows/ci.yml](../.github/workflows/ci.yml)
   - **Fix:** Migrate `.xlsx` parsing off `xlsx@0.18.5` (Prototype Pollution CVE-2023-30533, ReDoS CVE-2024-22363) to `read-excel-file`, `exceljs`, or a minimal `fflate`+XML reader; add `npm audit --omit=dev --audit-level=high` to CI.
   - **Done when:** `xlsx@0.18.5` is removed, `.xlsx` multi-sheet tests pass, and `npm audit --omit=dev --audit-level=high` exits 0.

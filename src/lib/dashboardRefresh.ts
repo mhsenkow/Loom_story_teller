@@ -1,13 +1,33 @@
 // =================================================================
-// dashboardRefresh — re-run saved query slots on desktop refresh
+// dashboardRefresh — unified refresh for live feeds & query slots
 // =================================================================
 
 import { validateQuery } from "./queryValidate";
 import { QUERY_RESULT_ROW_CAP } from "./queryLimits";
-import { isDesktop, queryFile, sourceQuery, streamQuery } from "./tauri";
+import { isDesktop, queryFile, sourceQuery, sourceStart, streamQuery } from "./tauri";
 import { sourceKindFromPath } from "./sourceRegistry";
+import { captureStoryDashboardPreviews } from "./captureStoryPreviews";
 import type { DashboardItem, QueryViewItem } from "./store/types";
 import { useLoomStore } from "./store";
+
+/** Replace an existing snapshot with the same name in place (no orphan duplicates). */
+function upsertQuerySnapshot(
+  name: string,
+  columns: string[],
+  rows: (string | number | boolean | null)[][],
+): void {
+  const st = useLoomStore.getState();
+  const existing = st.querySnapshots.find((s) => s.name === name);
+  if (existing) {
+    useLoomStore.setState((cur) => ({
+      querySnapshots: cur.querySnapshots.map((s) =>
+        s.id === existing.id ? { ...s, columns, rows, at: Date.now() } : s,
+      ),
+    }));
+  } else {
+    st.addQuerySnapshot(name, columns, rows);
+  }
+}
 
 export async function refreshDashboardQuerySlots(
   dashboard: DashboardItem,
@@ -33,7 +53,7 @@ export async function refreshDashboardQuerySlots(
         : kind
           ? await sourceQuery(kind, qv.sql, QUERY_RESULT_ROW_CAP)
           : await queryFile(file.path, qv.sql, QUERY_RESULT_ROW_CAP);
-      st.addQuerySnapshot(`${qv.name} · refresh`, result.columns, result.rows);
+      upsertQuerySnapshot(`${qv.name} · refresh`, result.columns, result.rows);
       st.updateDashboardSlot(dashboard.id, slot.id, { refreshedAt: now });
       ran++;
     } catch {
@@ -41,4 +61,40 @@ export async function refreshDashboardQuerySlots(
     }
   }
   return ran;
+}
+
+/** Shared refresh entry point for both DashboardsTab and DashboardCanvas. */
+export async function refreshDashboardById(
+  dashboardId: string,
+): Promise<{ liveKinds: number; queryRan: number }> {
+  const st = useLoomStore.getState();
+  const active = st.dashboards.find((d) => d.id === dashboardId);
+  if (!active) return { liveKinds: 0, queryRan: 0 };
+
+  const queryRan = await refreshDashboardQuerySlots(active, st.queryViews);
+  const kinds = new Set<ReturnType<typeof sourceKindFromPath>>();
+  const activeKind = sourceKindFromPath(st.selectedFile?.path);
+  if (activeKind) kinds.add(activeKind);
+  for (const slot of active.slots) {
+    if (slot.viewType !== "chart") continue;
+    const cv = st.chartViews.find((x) => x.id === slot.viewId);
+    const k = sourceKindFromPath(cv?.filePath);
+    if (k) kinds.add(k);
+  }
+  const liveKinds = [...kinds].filter((k): k is NonNullable<typeof k> => k != null);
+  if (liveKinds.length > 0) {
+    await Promise.allSettled(liveKinds.map((k) => sourceStart(k)));
+  }
+
+  const now = Date.now();
+  useLoomStore.getState().setDashboardRefresh(active.id, null, now);
+  if (liveKinds.length > 0 && !useLoomStore.getState().previewCapture) {
+    await captureStoryDashboardPreviews(active.id);
+    for (const slot of active.slots) {
+      if (slot.viewType === "chart") {
+        useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { refreshedAt: now });
+      }
+    }
+  }
+  return { liveKinds: liveKinds.length, queryRan };
 }

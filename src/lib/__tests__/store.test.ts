@@ -423,4 +423,70 @@ describe("store", () => {
       expect(getState().chartViews).toEqual([]);
     });
   });
+
+  describe("ChartViewItem recipe persistence & dashboard-safe pruning (2.10)", () => {
+    it("restores title overrides, annotations, refLines, pins, and real columnStats", () => {
+      const chart: ChartRecommendation = {
+        id: "ch-1",
+        kind: "bar",
+        title: "Sales",
+        subtitle: "",
+        score: 10,
+        spec: {},
+        xField: "city",
+        yField: "rev",
+        colorField: null,
+      };
+      useLoomStore.setState({
+        chartTitleOverrides: { "ch-1": "Custom Headline" },
+        chartAnnotations: { "ch-1": [{ id: "a1", text: "Note", x: 0.2, y: 0.3 }] },
+        customRefLines: { "ch-1": [{ id: "rl1", axis: "y", value: 10, value2: 20, label: "Band" }] },
+        pinnedTooltips: [{ id: "pt1", chartId: "ch-1", ref: { fields: [["city", "NYC"]] }, rowIndex: 0, row: ["NYC", 10], columns: ["city", "rev"] }],
+        barStackMode: "stacked",
+      });
+      const id = getState().addChartView(
+        "My view",
+        "mock://sales.csv",
+        "sales.csv",
+        chart,
+        { pointSize: 14 },
+        null,
+        { columns: ["city", "rev"], types: ["VARCHAR", "DOUBLE"], rows: [["NYC", 10], ["LA", 25], ["NYC", 15]], total_rows: 3 },
+      )!;
+      getState().resetDatasetScoped();
+      getState().applyChartView(id);
+      const st = getState();
+      expect(st.chartTitleOverrides["ch-1"]).toBe("Custom Headline");
+      expect(st.chartAnnotations["ch-1"]).toHaveLength(1);
+      expect(st.customRefLines["ch-1"]?.[0]?.value2).toBe(20);
+      expect(st.pinnedTooltips).toHaveLength(1);
+      expect(st.barStackMode).toBe("stacked");
+      const revStat = st.columnStats.find((c) => c.name === "rev");
+      expect(revStat?.distinct_count).toBe(3);
+      expect(revStat?.min_value).toBe("10");
+      expect(revStat?.max_value).toBe("25");
+    });
+
+    it("never evicts chart views referenced by dashboard slots when adding >30 views", () => {
+      const baseChart: ChartRecommendation = {
+        id: "ch-pin",
+        kind: "bar",
+        title: "Pinned",
+        subtitle: "",
+        score: 1,
+        spec: {},
+        xField: "a",
+        yField: "b",
+        colorField: null,
+      };
+      const pinnedId = getState().addChartView("Pinned", "mock://a.csv", "a.csv", baseChart, {})!;
+      getState().setDashboards([
+        { id: "db-1", name: "Keep", slots: [{ id: "s1", viewType: "chart", viewId: pinnedId }] },
+      ]);
+      for (let i = 0; i < 35; i++) {
+        getState().addChartView(`Extra ${i}`, "mock://a.csv", "a.csv", { ...baseChart, id: `ch-${i}` }, {});
+      }
+      expect(getState().chartViews.some((v) => v.id === pinnedId)).toBe(true);
+    });
+  });
 });

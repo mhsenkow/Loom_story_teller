@@ -37,6 +37,15 @@ import { applyChartTimeWindow, columnLooksTemporal } from "@/lib/chartTime";
 import { chartNumber } from "@/lib/chartNumbers";
 import { detectWideTimeColumns, unpivotWideTable, statsFromData } from "@/lib/mock-data";
 import { applyDerivedColumns } from "@/lib/diveExpr";
+import {
+  applyPrepSteps,
+  clearPrepSteps,
+  inferColumnType,
+  loadPrepSteps,
+  savePrepSteps,
+  type PrepCastType,
+  type PrepStep,
+} from "@/lib/dataPrep";
 import { createChartRec } from "@/lib/recommendations";
 import { activateDataset } from "@/lib/datasetPipeline";
 import { isDesktop, inspectFile } from "@/lib/tauri";
@@ -630,6 +639,15 @@ export function ExplorerView() {
   }, [displayRows, columns, allColumns, setToast]);
 
   const [calcOpen, setCalcOpen] = useState(false);
+  const [cleanOpen, setCleanOpen] = useState(false);
+  const [prepAction, setPrepAction] = useState<"rename" | "cast" | "fillNull" | "drop">("rename");
+  const [prepCol, setPrepCol] = useState("");
+  const [prepVal, setPrepVal] = useState("");
+  const [prepCast, setPrepCast] = useState<PrepCastType>("DOUBLE");
+  const [prepSteps, setPrepSteps] = useState<PrepStep[]>([]);
+  useEffect(() => {
+    setPrepSteps(selectedFile?.path ? loadPrepSteps(selectedFile.path) : []);
+  }, [selectedFile?.path]);
   const [calcName, setCalcName] = useState("");
   const [calcExpr, setCalcExpr] = useState("");
   const [calcError, setCalcError] = useState<string | null>(null);
@@ -668,7 +686,9 @@ export function ExplorerView() {
         setCalcError(derived.errors[0]);
         return;
       }
-      const nextTypes = [...sampleRows.types, "DOUBLE"];
+      const newColIdx = derived.columns.length - 1;
+      const inferredType = inferColumnType(derived.rows.map((r) => r[newColIdx] ?? null));
+      const nextTypes = [...sampleRows.types, inferredType];
       const nextSample = {
         ...sampleRows,
         columns: derived.columns,
@@ -683,15 +703,38 @@ export function ExplorerView() {
       });
       useLoomStore.getState().setSampleRows(nextSample);
       useLoomStore.getState().setColumnStats(nextStats);
+      const nextSteps: PrepStep[] = [...prepSteps, { kind: "calc", name, expr }];
+      setPrepSteps(nextSteps);
+      savePrepSteps(selectedFile.path, nextSteps);
       setCalcOpen(false);
       setCalcName("");
       setCalcExpr("");
       setCalcError(null);
-      setToast(`Added column “${name}”`);
+      setToast(`Added column “${name}” (${inferredType})`);
     } catch (e) {
       setCalcError(e instanceof Error ? e.message : "Invalid expression");
     }
-  }, [sampleRows, selectedFile, calcName, calcExpr, columnStats, setToast]);
+  }, [sampleRows, selectedFile, calcName, calcExpr, columnStats, prepSteps, setToast]);
+
+  const applyInlinePrep = useCallback(
+    (step: PrepStep, toastMsg: string) => {
+      if (!sampleRows || !selectedFile) return;
+      const units = Object.fromEntries(columnStats.map((s) => [s.name, s.unit ?? null]));
+      const res = applyPrepSteps(sampleRows, [step], units);
+      if (res.errors.length > 0) {
+        setToast(res.errors[0]!);
+        return;
+      }
+      useLoomStore.getState().setSampleRows(res.sample);
+      useLoomStore.getState().setColumnStats(res.stats);
+      const nextSteps = [...prepSteps, step];
+      setPrepSteps(nextSteps);
+      savePrepSteps(selectedFile.path, nextSteps);
+      setPrepVal("");
+      setToast(toastMsg);
+    },
+    [sampleRows, selectedFile, columnStats, prepSteps, setToast],
+  );
 
   const numericData = useNumericColumnData(displayRows, columns, allColumns);
 
@@ -1020,6 +1063,22 @@ export function ExplorerView() {
         <div className="flex-1 min-w-0" />
         <button
           type="button"
+          onClick={() => {
+            setCleanOpen((o) => {
+              const next = !o;
+              if (next && !prepCol && allColumns[0]) setPrepCol(allColumns[0]);
+              return next;
+            });
+          }}
+          className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
+          aria-expanded={cleanOpen}
+          aria-label="Clean columns and rows"
+          title="Rename, cast, fill nulls, drop columns, or deduplicate rows"
+        >
+          Clean{prepSteps.length > 0 ? ` (${prepSteps.length})` : ""}
+        </button>
+        <button
+          type="button"
           onClick={() => { setCalcOpen((o) => !o); setCalcError(null); }}
           className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
           aria-label="Add calculated column"
@@ -1113,6 +1172,100 @@ export function ExplorerView() {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {cleanOpen && sampleRows && (
+        <div className="px-3 py-2 border-b border-loom-border bg-loom-surface/90 text-2xs space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Clean operation"
+              value={prepAction}
+              onChange={(e) => setPrepAction(e.target.value as typeof prepAction)}
+              className="loom-input text-2xs py-1 px-1.5"
+            >
+              <option value="rename">Rename column</option>
+              <option value="cast">Cast type</option>
+              <option value="fillNull">Fill nulls</option>
+              <option value="drop">Drop column</option>
+            </select>
+            <select
+              aria-label="Target column"
+              value={allColumns.includes(prepCol) ? prepCol : allColumns[0] ?? ""}
+              onChange={(e) => setPrepCol(e.target.value)}
+              className="loom-input text-2xs py-1 px-1.5 max-w-[160px]"
+            >
+              {allColumns.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            {prepAction === "cast" ? (
+              <select
+                aria-label="Target type"
+                value={prepCast}
+                onChange={(e) => setPrepCast(e.target.value as PrepCastType)}
+                className="loom-input text-2xs py-1 px-1.5"
+              >
+                <option value="VARCHAR">Text (VARCHAR)</option>
+                <option value="DOUBLE">Decimal (DOUBLE)</option>
+                <option value="INTEGER">Integer (INTEGER)</option>
+                <option value="BOOLEAN">Boolean</option>
+                <option value="TIMESTAMP">Timestamp</option>
+              </select>
+            ) : prepAction !== "drop" ? (
+              <input
+                type="text"
+                aria-label={prepAction === "rename" ? "New column name" : "Fill value"}
+                placeholder={prepAction === "rename" ? "New name" : "Replacement value"}
+                value={prepVal}
+                onChange={(e) => setPrepVal(e.target.value)}
+                className="loom-input text-2xs py-1 px-2 w-36"
+              />
+            ) : null}
+            <button
+              type="button"
+              className="loom-btn-primary text-2xs py-1 px-2.5"
+              onClick={() => {
+                const col = allColumns.includes(prepCol) ? prepCol : allColumns[0];
+                if (!col) return;
+                if (prepAction === "rename") {
+                  if (!prepVal.trim()) return;
+                  applyInlinePrep({ kind: "rename", from: col, to: prepVal.trim() }, `Renamed “${col}” → “${prepVal.trim()}”`);
+                } else if (prepAction === "cast") {
+                  applyInlinePrep({ kind: "cast", column: col, toType: prepCast }, `Cast “${col}” to ${prepCast}`);
+                } else if (prepAction === "fillNull") {
+                  applyInlinePrep({ kind: "fillNull", column: col, value: prepVal }, `Filled nulls in “${col}”`);
+                } else if (prepAction === "drop") {
+                  applyInlinePrep({ kind: "drop", column: col }, `Dropped “${col}”`);
+                }
+              }}
+            >
+              Apply
+            </button>
+            <button
+              type="button"
+              className="loom-btn-ghost text-2xs py-1 px-2"
+              onClick={() => applyInlinePrep({ kind: "dedupe" }, "Removed duplicate rows")}
+            >
+              Dedupe rows
+            </button>
+            {prepSteps.length > 0 && selectedFile && (
+              <button
+                type="button"
+                className="loom-btn-ghost text-2xs py-1 px-2 text-loom-muted"
+                onClick={() => {
+                  clearPrepSteps(selectedFile.path);
+                  setPrepSteps([]);
+                  setToast("Cleared saved prep steps (reopen file to restore original rows)");
+                }}
+              >
+                Reset steps ({prepSteps.length})
+              </button>
+            )}
+            <button type="button" onClick={() => setCleanOpen(false)} className="loom-btn-ghost text-2xs py-1 px-1.5 ml-auto">
+              Close
+            </button>
+          </div>
         </div>
       )}
 

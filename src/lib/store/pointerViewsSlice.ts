@@ -16,7 +16,33 @@ import type {
 import { chartActivationPatch } from "./coreSlice";
 import { newLoomId } from "../loomId";
 import { sameMark } from "../markFocus";
+import { statsFromData } from "../mock-data";
 import { putChartViewThumbnail, removeChartViewThumbnail } from "../chartViewThumbnails";
+
+/** Keep every chart view referenced by a dashboard slot; trim only unreferenced views to `max`. */
+export function pruneChartViews(
+  views: ChartViewItem[],
+  dashboards: DashboardItem[],
+  max = 30,
+): ChartViewItem[] {
+  const pinnedIds = new Set<string>();
+  for (const d of dashboards) {
+    for (const slot of d.slots) {
+      if (slot.viewType === "chart") pinnedIds.add(slot.viewId);
+    }
+  }
+  const kept: ChartViewItem[] = [];
+  let unpinnedCount = 0;
+  for (const v of views) {
+    if (pinnedIds.has(v.id)) {
+      kept.push(v);
+    } else if (unpinnedCount < max) {
+      kept.push(v);
+      unpinnedCount++;
+    }
+  }
+  return kept;
+}
 
 export function pointerViewsInitialState() {
   return {
@@ -64,7 +90,8 @@ export function createPointerViewsSlice(set: Setter) {
     setCrosshairPos: (pos: LoomState["crosshairPos"]) => set({ crosshairPos: pos }),
     setRulerPins: (pins: { x: number; y: number }[]) => set({ rulerPins: pins }),
     setLassoPoints: (points: { x: number; y: number }[]) => set({ lassoPoints: points }),
-    setChartViews: (views: ChartViewItem[]) => set({ chartViews: views.slice(0, 30) }),
+    setChartViews: (views: ChartViewItem[]) =>
+      set((s) => ({ chartViews: pruneChartViews(views, s.dashboards, 30) })),
     addChartView: (
       name: string,
       filePath: string,
@@ -81,21 +108,33 @@ export function createPointerViewsSlice(set: Setter) {
       set((s) => {
         try {
           ok = true;
+          const titleOverride = s.chartTitleOverrides[chart.id] ?? null;
+          const annotations = s.chartAnnotations[chart.id];
+          const refLines = s.customRefLines[chart.id];
+          const pins = s.pinnedTooltips.filter((p) => p.chartId === chart.id);
+          const nextItem: ChartViewItem = {
+            id,
+            name: name.trim() || "Chart view",
+            filePath,
+            fileName,
+            chart: JSON.parse(JSON.stringify(chart)) as ChartRecommendation,
+            visualOverrides: JSON.parse(JSON.stringify(visualOverrides)) as ChartVisualOverrides,
+            querySql,
+            snapshotData,
+            snapshotImageDataUrl: image,
+            ...(titleOverride ? { titleOverride } : {}),
+            ...(annotations?.length ? { annotations: JSON.parse(JSON.stringify(annotations)) } : {}),
+            ...(refLines?.length ? { refLines: JSON.parse(JSON.stringify(refLines)) } : {}),
+            ...(pins.length ? { pins: JSON.parse(JSON.stringify(pins)) } : {}),
+            ...(s.focusedSeries ? { focusedSeries: s.focusedSeries } : {}),
+            ...(s.barStackMode !== "grouped" ? { barStackMode: s.barStackMode } : {}),
+            ...(s.connectScatterTrail ? { connectScatterTrail: true } : {}),
+            ...(s.showMarginals ? { showMarginals: true } : {}),
+            ...(s.smartResults?.analysis ? { analysis: JSON.parse(JSON.stringify(s.smartResults.analysis)) } : {}),
+            ...(s.smartResults?.chartAnomaly ? { chartAnomaly: JSON.parse(JSON.stringify(s.smartResults.chartAnomaly)) } : {}),
+          };
           return {
-            chartViews: [
-              {
-                id,
-                name: name.trim() || "Chart view",
-                filePath,
-                fileName,
-                chart: JSON.parse(JSON.stringify(chart)) as ChartRecommendation,
-                visualOverrides: JSON.parse(JSON.stringify(visualOverrides)) as ChartVisualOverrides,
-                querySql,
-                snapshotData,
-                snapshotImageDataUrl: image,
-              },
-              ...s.chartViews.slice(0, 29),
-            ],
+            chartViews: pruneChartViews([nextItem, ...s.chartViews], s.dashboards, 30),
           };
         } catch {
           return s;
@@ -158,9 +197,10 @@ export function createPointerViewsSlice(set: Setter) {
             refreshInterval: "manual",
             lastRefreshedAt: now,
           };
+          const nextDashboards = [newDashboard, ...s.dashboards].slice(0, 20);
           return {
-            chartViews: [...newChartViews, ...s.chartViews].slice(0, 30),
-            dashboards: [newDashboard, ...s.dashboards].slice(0, 20),
+            chartViews: pruneChartViews([...newChartViews, ...s.chartViews], nextDashboards, 30),
+            dashboards: nextDashboards,
             activeDashboardId: dbId,
           };
         } catch {
@@ -207,26 +247,62 @@ export function createPointerViewsSlice(set: Setter) {
                 size_bytes: 0,
               }
             : null);
+        const computedStats = v.snapshotData
+          ? statsFromData({
+              columns: v.snapshotData.columns,
+              types: v.snapshotData.types?.length
+                ? v.snapshotData.types
+                : v.snapshotData.columns.map(() => "VARCHAR"),
+              rows: v.snapshotData.rows,
+            })
+          : null;
         return {
           ...chartActivationPatch(v.chart, s.smartResults),
           chartVisualOverrides: v.visualOverrides,
           viewMode: "chart" as const,
           dashboardsExpanded: false,
           ...(file ? { selectedFile: file } : {}),
-          ...(v.snapshotData
+          ...(v.snapshotData && computedStats
             ? {
                 sampleRows: v.snapshotData,
-                columnStats: v.snapshotData.columns.map((c, i) => ({
-                  name: c,
-                  data_type: v.snapshotData?.types[i] || "VARCHAR",
-                  null_count: 0,
-                  distinct_count: 0,
-                  min_value: null,
-                  max_value: null,
-                })),
+                columnStats: computedStats,
               }
             : {}),
           ...(v.querySql ? { querySql: v.querySql } : {}),
+          ...(v.titleOverride !== undefined
+            ? {
+                chartTitleOverrides: v.titleOverride
+                  ? { ...s.chartTitleOverrides, [v.chart.id]: v.titleOverride }
+                  : s.chartTitleOverrides,
+              }
+            : {}),
+          ...(v.annotations?.length
+            ? { chartAnnotations: { ...s.chartAnnotations, [v.chart.id]: v.annotations } }
+            : {}),
+          ...(v.refLines?.length
+            ? { customRefLines: { ...s.customRefLines, [v.chart.id]: v.refLines } }
+            : {}),
+          ...(v.pins?.length
+            ? {
+                pinnedTooltips: [
+                  ...s.pinnedTooltips.filter((p) => p.chartId !== v.chart.id),
+                  ...v.pins,
+                ],
+              }
+            : {}),
+          ...(v.focusedSeries !== undefined ? { focusedSeries: v.focusedSeries } : {}),
+          ...(v.barStackMode ? { barStackMode: v.barStackMode } : {}),
+          ...(v.connectScatterTrail !== undefined ? { connectScatterTrail: v.connectScatterTrail } : {}),
+          ...(v.showMarginals !== undefined ? { showMarginals: v.showMarginals } : {}),
+          ...(v.analysis || v.chartAnomaly
+            ? {
+                smartResults: {
+                  ...s.smartResults,
+                  ...(v.analysis ? { analysis: v.analysis } : {}),
+                  ...(v.chartAnomaly ? { chartAnomaly: v.chartAnomaly } : {}),
+                },
+              }
+            : {}),
         };
       }),
   };

@@ -472,7 +472,12 @@ export default function DashboardsTab() {
               </select>
               <button
                 type="button"
-                onClick={() => setDashboardRefresh(active.id, null, Date.now())}
+                onClick={() => {
+                  setToast("Refreshing dashboard…");
+                  void import("@/lib/dashboardRefresh").then(({ refreshDashboardById }) =>
+                    refreshDashboardById(active.id).then(() => setToast("Dashboard refreshed")),
+                  );
+                }}
                 className={`${touchBtn} border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated`}
               >
                 Refresh now

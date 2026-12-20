@@ -192,6 +192,8 @@ export function useSidebarController() {
       stats: inspect.stats,
       sample: inspect.sample,
       updatedAt: Date.now(),
+    }).then((ok) => {
+      if (!ok) setToast("Loaded in memory only — browser storage quota full or private mode");
     });
   }
 
@@ -243,6 +245,8 @@ export function useSidebarController() {
             stats: inspect.stats,
             sample: inspect.sample,
             updatedAt: Date.now(),
+          }).then((ok) => {
+            if (!ok) setToast(`${displayName} loaded in memory only — browser storage quota full or private mode`);
           });
         } catch (err) {
           if (err instanceof WebIngestAbortedError) break;

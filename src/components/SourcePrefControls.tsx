@@ -15,7 +15,11 @@ import { useLoomStore } from "@/lib/store";
 import { assetForFile, type LibraryAsset } from "@/lib/dataLibrary";
 import { collectionAlive, holdingCollection, spanLabel } from "@/lib/collections";
 import { refForPath, type SourceRef } from "@/lib/sourceRef";
-import type { SourcePrefEntry } from "@/lib/sourcePreferences";
+import {
+  emptySourcePreferences,
+  toggleSourceSaved,
+  type SourcePrefEntry,
+} from "@/lib/sourcePreferences";
 
 const EMPTY: SourcePrefEntry = {};
 
@@ -47,47 +51,154 @@ export function LoveButton({ sourceRef, label, className = "" }: { sourceRef: So
   );
 }
 
+function syncSourceSavedFlag(sourceRef: SourceRef, saved: boolean): void {
+  const state = useLoomStore.getState();
+  const cur = Boolean(state.sourcePrefs.entries[sourceRef]?.saved);
+  if (cur === saved) return;
+  const next = toggleSourceSaved(state.sourcePrefs ?? emptySourcePreferences(), sourceRef);
+  state.setSourcePrefs(next);
+}
+
+function addSourceToCollection(sourceRef: SourceRef, label: string, collectionId: string, asset?: LibraryAsset): void {
+  const state = useLoomStore.getState();
+  const file = [state.selectedFile, ...state.files, ...state.recentFiles].find(
+    (f) => f && refForPath(f.path, f) === sourceRef,
+  );
+  if (asset || file) state.rememberLibraryAsset(asset ?? assetForFile(file!));
+  state.addCollectionPiece(collectionId, { kind: "data", ref: sourceRef, name: label });
+  syncSourceSavedFlag(sourceRef, true);
+}
+
+function removeSourceFromCollection(sourceRef: SourceRef, collectionId: string): void {
+  const state = useLoomStore.getState();
+  state.removeCollectionPiece(collectionId, `data:${sourceRef}`);
+  const remaining = state.dataLibrary.collections.some(
+    (c) => collectionAlive(c) && c.pieces.some((p) => p.kind === "data" && p.ref === sourceRef),
+  );
+  if (!remaining) syncSourceSavedFlag(sourceRef, false);
+}
+
 export function SaveButton({ sourceRef, label, asset, className = "" }: { sourceRef: SourceRef; label: string; asset?: LibraryAsset; className?: string }) {
   const collections = useLoomStore((s) => s.dataLibrary.collections);
-  const on = !!holdingCollection(collections, sourceRef);
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      aria-label={on ? `In a collection — ${label}; tap to remove` : `Collect ${label}`}
-      title={on ? "In a collection — tap to remove" : "Add to a collection"}
-      onClick={(e) => {
+  const entry = useSourcePref(sourceRef);
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const living = collections.filter((c) => collectionAlive(c));
+  const on = !!holdingCollection(collections, sourceRef) || entry.saved === true;
+
+  useEffect(() => {
+    if (!open) return;
+    panelRef.current?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (panelRef.current?.contains(e.target as Node) || triggerRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         e.stopPropagation();
-        const state = useLoomStore.getState();
-        const living = state.dataLibrary.collections.filter((c) => collectionAlive(c));
-        const holding = living.filter((c) => c.pieces.some((p) => p.kind === "data" && p.ref === sourceRef));
-        if (holding.length) {
-          for (const c of holding) state.removeCollectionPiece(c.id, `data:${sourceRef}`);
-          state.setToast(`Removed ${label} from its collection.`);
-          return;
-        }
-        const file = [state.selectedFile, ...state.files, ...state.recentFiles].find(f => f && refForPath(f.path, f) === sourceRef);
-        if (asset || file) state.rememberLibraryAsset(asset ?? assetForFile(file!));
-        const piece = { kind: "data" as const, ref: sourceRef, name: label };
-        const latest = [...living].sort((a, b) => b.touchedAt - a.touchedAt)[0];
-        if (latest) {
-          state.addCollectionPiece(latest.id, piece);
-          state.setToast(
-            latest.span === 0
-              ? `${label} joined “${latest.intent}”. That collection keeps going.`
-              : `${label} joined “${latest.intent}” for ${spanLabel(latest.span)} from today.`,
-          );
-        } else {
-          state.createCollection({ intent: label, span: 3, pieces: [piece] });
-          state.setToast(`${label} is a collection for 3 months. Open Collections to add a chart or keep it longer.`);
-        }
-      }}
-      className={`${ICON_BTN} ${on ? "border-loom-accent bg-loom-accent/15 text-loom-accent" : "border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"} ${className}`}
-    >
-      <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-        <path d="M6 3h12v18l-6-4-6 4z" />
-      </svg>
-    </button>
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  const createFresh = () => {
+    const state = useLoomStore.getState();
+    const file = [state.selectedFile, ...state.files, ...state.recentFiles].find(
+      (f) => f && refForPath(f.path, f) === sourceRef,
+    );
+    if (asset || file) state.rememberLibraryAsset(asset ?? assetForFile(file!));
+    state.createCollection({
+      intent: label,
+      span: 3,
+      pieces: [{ kind: "data", ref: sourceRef, name: label }],
+    });
+    syncSourceSavedFlag(sourceRef, true);
+    state.setToast(`${label} is a collection for 3 months. Open Collections to add a chart or keep it longer.`);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative inline-flex shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-pressed={on}
+        aria-haspopup={living.length > 0 ? "dialog" : undefined}
+        aria-expanded={living.length > 0 ? open : undefined}
+        aria-controls={open ? menuId : undefined}
+        aria-label={on ? `In a collection — ${label}; tap to choose collections` : `Collect ${label}`}
+        title={on ? "In a collection — choose collections" : "Add to a collection"}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (living.length === 0) {
+            createFresh();
+            return;
+          }
+          setOpen((v) => !v);
+        }}
+        className={`${ICON_BTN} ${on ? "border-loom-accent bg-loom-accent/15 text-loom-accent" : "border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"} ${className}`}
+      >
+        <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M6 3h12v18l-6-4-6 4z" />
+        </svg>
+      </button>
+      {open && living.length > 0 && (
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- popover stops card click bubbling; Escape handled on document
+        <div
+          ref={panelRef}
+          id={menuId}
+          role="dialog"
+          aria-label={`Collections for ${label}`}
+          onClick={(e) => e.stopPropagation()}
+          className="loom-menu absolute right-0 top-full z-30 mt-1 w-56 rounded-lg border border-loom-border bg-loom-surface p-2 shadow-loom-lg space-y-1"
+        >
+          <p className="px-1 text-2xs font-medium text-loom-muted truncate">Collections for {label}</p>
+          <div className="max-h-44 overflow-y-auto space-y-0.5">
+            {living.map((col) => {
+              const member = col.pieces.some((p) => p.kind === "data" && p.ref === sourceRef);
+              return (
+                <label key={col.id} className="flex items-center gap-2 px-1.5 py-1.5 rounded text-xs text-loom-text hover:bg-loom-elevated cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={member}
+                    onChange={() => {
+                      if (member) {
+                        removeSourceFromCollection(sourceRef, col.id);
+                      } else {
+                        addSourceToCollection(sourceRef, label, col.id, asset);
+                        useLoomStore.getState().setToast(
+                          col.span === 0
+                            ? `${label} joined “${col.intent}”.`
+                            : `${label} joined “${col.intent}” for ${spanLabel(col.span)} from today.`,
+                        );
+                      }
+                    }}
+                    className="rounded border-loom-border accent-loom-accent"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{col.intent}</span>
+                </label>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={createFresh}
+            className="w-full text-left text-xs px-2 py-1.5 rounded border-t border-loom-border/60 text-loom-accent hover:bg-loom-elevated"
+          >
+            + New collection
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -111,8 +222,8 @@ export function SourcePrefMenu({
   triggerClassName?: string;
 }) {
   const entry = useSourcePref(sourceRef);
+  const collections = useLoomStore((s) => s.dataLibrary.collections);
   const reactToSource = useLoomStore((s) => s.reactToSource);
-  const toggleSavedSource = useLoomStore((s) => s.toggleSavedSource);
   const setToast = useLoomStore((s) => s.setToast);
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -175,8 +286,39 @@ export function SourcePrefMenu({
       }
       case "save":
       default: {
-        const on = entry.saved === true;
-        return { key, on, text: on ? "Saved 🔖 — remove" : "Save source", run: () => toggleSavedSource(sourceRef) };
+        const on = entry.saved === true || !!holdingCollection(collections, sourceRef);
+        return {
+          key,
+          on,
+          text: on ? "Saved 🔖 — remove" : "Save source",
+          run: () => {
+            const state = useLoomStore.getState();
+            const living = state.dataLibrary.collections.filter((c) => collectionAlive(c));
+            if (on) {
+              for (const c of living) {
+                if (c.pieces.some((p) => p.kind === "data" && p.ref === sourceRef)) {
+                  state.removeCollectionPiece(c.id, `data:${sourceRef}`);
+                }
+              }
+              syncSourceSavedFlag(sourceRef, false);
+              setToast(`Removed ${label} from saved collections`);
+            } else {
+              const latest = [...living].sort((a, b) => b.touchedAt - a.touchedAt)[0];
+              if (latest) {
+                addSourceToCollection(sourceRef, label, latest.id);
+                setToast(`Saved ${label} to “${latest.intent}”`);
+              } else {
+                state.createCollection({
+                  intent: label,
+                  span: 3,
+                  pieces: [{ kind: "data", ref: sourceRef, name: label }],
+                });
+                syncSourceSavedFlag(sourceRef, true);
+                setToast(`Saved ${label} to a new collection`);
+              }
+            }
+          },
+        };
       }
     }
   });

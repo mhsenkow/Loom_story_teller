@@ -40,6 +40,11 @@ import {
   getSourcePreferencesRaw,
   setPersistedSourcePreferences,
   KEY_SOURCE_PREFERENCES,
+  KEY_TABLE_VIEWS,
+  KEY_CHART_VIEWS,
+  KEY_QUERY_VIEWS,
+  KEY_DASHBOARDS,
+  KEY_QUERY_SNIPPETS,
 } from "@/lib/persist";
 import { DATA_LIBRARY_KEY, parseDataLibrary } from "@/lib/dataLibrary";
 import { parseSourcePreferences } from "@/lib/sourcePreferences";
@@ -498,6 +503,16 @@ export function HydrateStore() {
           visualOverrides: c.visualOverrides as unknown as Record<string, unknown>,
           querySql: c.querySql ?? null,
           snapshotImageDataUrl: null,
+          ...(c.titleOverride !== undefined ? { titleOverride: c.titleOverride } : {}),
+          ...(c.annotations?.length ? { annotations: c.annotations } : {}),
+          ...(c.refLines?.length ? { refLines: c.refLines } : {}),
+          ...(c.pins?.length ? { pins: c.pins } : {}),
+          ...(c.focusedSeries !== undefined ? { focusedSeries: c.focusedSeries } : {}),
+          ...(c.barStackMode ? { barStackMode: c.barStackMode } : {}),
+          ...(c.connectScatterTrail !== undefined ? { connectScatterTrail: c.connectScatterTrail } : {}),
+          ...(c.showMarginals !== undefined ? { showMarginals: c.showMarginals } : {}),
+          ...(c.analysis ? { analysis: c.analysis } : {}),
+          ...(c.chartAnomaly ? { chartAnomaly: c.chartAnomaly } : {}),
         })),
       )
     ) {
@@ -538,6 +553,47 @@ export function HydrateStore() {
       notifyStorageFailure();
     }
   }, [vizPreferences]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === KEY_TABLE_VIEWS) {
+        skipFirstPersist.current.tableViews = true;
+        useLoomStore.getState().setTableViews(getTableViews());
+      }
+      if (e.key === null || e.key === KEY_CHART_VIEWS) {
+        skipFirstPersist.current.chartViews = true;
+        const prev = useLoomStore.getState().chartViews;
+        const byId = new Map(prev.map((c) => [c.id, c.snapshotImageDataUrl ?? null]));
+        useLoomStore.getState().setChartViews(
+          getChartViews().map((c) => ({
+            ...c,
+            snapshotImageDataUrl: c.snapshotImageDataUrl ?? byId.get(c.id) ?? null,
+          })),
+        );
+      }
+      if (e.key === null || e.key === KEY_QUERY_VIEWS) {
+        skipFirstPersist.current.queryViews = true;
+        useLoomStore.getState().setQueryViews(getQueryViews());
+      }
+      if (e.key === null || e.key === KEY_DASHBOARDS) {
+        skipFirstPersist.current.dashboards = true;
+        useLoomStore.getState().setDashboards(
+          getDashboards().map((d) => ({
+            ...d,
+            layoutTemplate: (d.layoutTemplate ?? undefined) as import("@/lib/store").DashboardLayoutTemplate | undefined,
+            refreshInterval: (d.refreshInterval ?? undefined) as import("@/lib/store").DashboardRefreshInterval | undefined,
+            lastRefreshedAt: d.lastRefreshedAt ?? undefined,
+          })),
+        );
+      }
+      if (e.key === null || e.key === KEY_QUERY_SNIPPETS) {
+        skipFirstPersist.current.querySnippets = true;
+        useLoomStore.getState().setQuerySnippets(getQuerySnippets());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   return null;
 }

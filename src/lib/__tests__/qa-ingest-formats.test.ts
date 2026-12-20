@@ -2,20 +2,104 @@
  * QA (web ingest lane): edge inputs across browser ingest formats.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import * as XLSX from "xlsx";
+import { buildZip } from "../zipStore";
 import { ingestWebBytes, parseJsonText, parseNdjsonText } from "../webIngest";
 import { escapeCsvCell } from "../csvExport";
 
-function xlsxBuffer(aoa: unknown[][]): ArrayBuffer {
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
-  return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+type CellSpec = string | number | { v: number; z: string };
+
+function xmlEsc(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-/** Excel stores dates as serial day numbers with a date number format. */
-function dateCell(serial: number): XLSX.CellObject {
-  return { t: "n", v: serial, z: "yyyy-mm-dd" };
+function colLetter(c: number): string {
+  let n = c + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+/** Synthesize a minimal valid OOXML .xlsx archive using buildZip (zero SheetJS dependency). */
+function xlsxBuffer(aoa: CellSpec[][]): ArrayBuffer {
+  const numFmts: string[] = [];
+  const xfFmtIdx = new Map<string, number>();
+  const styleFor = (z: string): number => {
+    let idx = xfFmtIdx.get(z);
+    if (idx === undefined) {
+      idx = numFmts.length + 1; // 0 = General
+      numFmts.push(z);
+      xfFmtIdx.set(z, idx);
+    }
+    return idx;
+  };
+
+  const rowsXml: string[] = [];
+  for (let r = 0; r < aoa.length; r++) {
+    const row = aoa[r]!;
+    const cells: string[] = [];
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c]!;
+      const ref = `${colLetter(c)}${r + 1}`;
+      if (typeof cell === "string") {
+        cells.push(`<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(cell)}</t></is></c>`);
+      } else if (typeof cell === "number") {
+        cells.push(`<c r="${ref}"><v>${cell}</v></c>`);
+      } else {
+        const s = styleFor(cell.z);
+        cells.push(`<c r="${ref}" s="${s}"><v>${cell.v}</v></c>`);
+      }
+    }
+    rowsXml.push(`<row r="${r + 1}">${cells.join("")}</row>`);
+  }
+
+  const numFmtsXml = numFmts
+    .map((code, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xmlEsc(code)}"/>`)
+    .join("");
+  const cellXfsXml = [
+    `<xf numFmtId="0"/>`,
+    ...numFmts.map((_, i) => `<xf numFmtId="${164 + i}"/>`),
+  ].join("");
+
+  const enc = new TextEncoder();
+  const zip = buildZip([
+    {
+      name: "xl/workbook.xml",
+      data: enc.encode(
+        `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      ),
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: enc.encode(
+        `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+      ),
+    },
+    {
+      name: "xl/styles.xml",
+      data: enc.encode(
+        `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="${numFmts.length}">${numFmtsXml}</numFmts><cellXfs count="${numFmts.length + 1}">${cellXfsXml}</cellXfs></styleSheet>`,
+      ),
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: enc.encode(
+        `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowsXml.join("")}</sheetData></worksheet>`,
+      ),
+    },
+  ]);
+  return zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer;
+}
+
+function dateCell(serial: number): CellSpec {
+  return { v: serial, z: "yyyy-mm-dd" };
 }
 
 describe("xlsx ingest", () => {
@@ -26,7 +110,7 @@ describe("xlsx ingest", () => {
   });
 
   it("does not overflow the call stack on sheets with >150k rows", async () => {
-    const aoa: unknown[][] = [["n"]];
+    const aoa: CellSpec[][] = [["n"]];
     for (let i = 0; i < 160_000; i++) aoa.push([i]);
     const buf = xlsxBuffer(aoa);
     const { inspect } = await ingestWebBytes("big.xlsx", { buffer: buf });
@@ -63,10 +147,10 @@ describe("xlsx ingest", () => {
 
 describe("xlsx number-format units", () => {
   it("reads currency / percent units from Excel cell formats", async () => {
-    const pct = (v: number): XLSX.CellObject => ({ t: "n", v, z: "0.0%" });
-    const usd = (v: number): XLSX.CellObject => ({ t: "n", v, z: '"$"#,##0.00' });
-    const eur = (v: number): XLSX.CellObject => ({ t: "n", v, z: "[$€-407] #,##0.00" });
-    const day = (v: number): XLSX.CellObject => ({ t: "n", v, z: "[$-409]mmmm d, yyyy" });
+    const pct = (v: number): CellSpec => ({ v, z: "0.0%" });
+    const usd = (v: number): CellSpec => ({ v, z: '"$"#,##0.00' });
+    const eur = (v: number): CellSpec => ({ v, z: "[$€-407] #,##0.00" });
+    const day = (v: number): CellSpec => ({ v, z: "[$-409]mmmm d, yyyy" });
     const buf = xlsxBuffer([
       ["rate", "price", "eu_price", "day"],
       [pct(0.12), usd(3.5), eur(4), day(45306)],

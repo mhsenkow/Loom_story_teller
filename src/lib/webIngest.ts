@@ -378,29 +378,8 @@ export async function switchXlsxWorkbookSheet(path: string, sheetName: string): 
 }
 
 export async function listXlsxSheetNames(buf: ArrayBuffer): Promise<string[]> {
-  const XLSX = await import("xlsx");
-  const wb = XLSX.read(buf, { type: "array", bookSheets: true });
-  return wb.SheetNames ?? [];
-}
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-/**
- * Fallback for any Date SheetJS still hands back: it builds Dates at *local*
- * wall-clock time, so `toISOString()` would shift calendar dates by the UTC
- * offset. Format from local components; midnight stays a plain date.
- */
-function xlsxCellScalar(v: unknown): string | number | boolean | null {
-  if (!(v instanceof Date)) return cellScalar(v);
-  if (Number.isNaN(v.getTime())) return null;
-  const date = `${String(v.getFullYear()).padStart(4, "0")}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
-  const h = v.getHours();
-  const m = v.getMinutes();
-  const sec = v.getSeconds();
-  const ms = v.getMilliseconds();
-  if (h === 0 && m === 0 && sec === 0 && ms === 0) return date;
-  const frac = ms ? `.${String(ms).padStart(3, "0")}` : "";
-  return `${date}T${pad2(h)}:${pad2(m)}:${pad2(sec)}${frac}`;
+  const { listXlsxSheetNames: list } = await import("./xlsxReader");
+  return list(buf);
 }
 
 async function parseXlsxBuffer(
@@ -409,98 +388,19 @@ async function parseXlsxBuffer(
   sheetName?: string,
 ): Promise<WebInspect> {
   throwIfAborted(signal);
-  const XLSX = await import("xlsx");
+  const { readXlsxSheet } = await import("./xlsxReader");
   throwIfAborted(signal);
-  // No `cellDates`: SheetJS would build local-time Dates whose `toISOString()`
-  // lands on the previous day east of UTC (and drifts by LMT seconds). Date
-  // serials are converted below with the timezone-free SSF date parser.
-  // `cellNF` keeps each cell's number format (`.z`) for the currency/% units.
-  const wb = XLSX.read(buf, { type: "array", cellNF: true });
-  const use1904 = Boolean(wb.Workbook?.WBProps?.date1904);
-  const picked = sheetName && wb.SheetNames.includes(sheetName) ? sheetName : wb.SheetNames[0];
-  const sheetNameResolved = picked;
-  if (!sheetNameResolved) {
+  const result = await readXlsxSheet(buf, sheetName);
+  throwIfAborted(signal);
+  if (!result.sheetName || !result.header.length) {
     return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
   }
-  const sheet = wb.Sheets[sheetNameResolved]!;
-  if (sheet["!ref"]) {
-    const range = XLSX.utils.decode_range(sheet["!ref"]);
-    for (let r = range.s.r; r <= range.e.r; r++) {
-      for (let c = range.s.c; c <= range.e.c; c++) {
-        const cell = sheet[XLSX.utils.encode_cell({ r, c })] as
-          | { t?: string; v?: unknown; z?: unknown }
-          | undefined;
-        if (!cell || cell.t !== "n" || typeof cell.v !== "number" || typeof cell.z !== "string") continue;
-        if (!Number.isFinite(cell.v) || !XLSX.SSF.is_date(cell.z)) continue;
-        const p = XLSX.SSF.parse_date_code(cell.v, { date1904: use1904 });
-        if (!p) continue;
-        const time = `${pad2(p.H)}:${pad2(p.M)}:${pad2(p.S)}`;
-        let text: string;
-        if (cell.v >= 0 && cell.v < 1) text = time; // time-of-day only
-        else {
-          const date = `${String(p.y).padStart(4, "0")}-${pad2(p.m)}-${pad2(p.d)}`;
-          text = p.H === 0 && p.M === 0 && p.S === 0 ? date : `${date}T${time}`;
-        }
-        cell.t = "s";
-        cell.v = text;
-      }
-    }
-  }
-  const matrix = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(sheet, {
-    header: 1,
-    defval: null,
-    raw: true,
-  }) as (string | number | boolean | null)[][];
-  throwIfAborted(signal);
-  if (!matrix.length) {
-    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
-  }
-  const headerRow = matrix[0] ?? [];
-  // Loop, not `Math.max(...rows)`: spreading >~125k rows overflows the call stack.
-  let width = headerRow.length;
-  for (const r of matrix) if (r.length > width) width = r.length;
-  const header = Array.from({ length: width }, (_, i) => {
-    const h = headerRow[i];
-    return h == null ? "" : String(h);
-  });
-  // Extract Excel cell format codes (.z) from the first 40 data rows for currency/% units.
-  const refRange = sheet["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]) : null;
-  const columnUnits: (string | null)[] = header.map((_, c) => {
-    if (!refRange) return null;
-    let usd = 0;
-    let eur = 0;
-    let gbp = 0;
-    let pct = 0;
-    let checked = 0;
-    const maxR = Math.min(refRange.e.r, refRange.s.r + 40);
-    for (let r = refRange.s.r + 1; r <= maxR; r++) {
-      const addr = XLSX.utils.encode_cell({ r, c: refRange.s.c + c });
-      const cell = sheet[addr];
-      const rawFmt = typeof cell?.z === "string" ? cell.z : "";
-      if (!rawFmt) continue;
-      checked++;
-      // Date formats carry locale tags like `[$-409]` — not dollars.
-      if (XLSX.SSF.is_date(rawFmt)) continue;
-      // Drop locale-only tags; `[$€-407]` keeps its symbol (checked before `$`).
-      const fmt = rawFmt.replace(/\[\$-[0-9A-Fa-f]+\]/g, "");
-      if (fmt.includes("%")) pct++;
-      else if (fmt.includes("€")) eur++;
-      else if (fmt.includes("£")) gbp++;
-      else if (fmt.includes("$")) usd++;
-    }
-    if (checked === 0) return null;
-    const half = Math.max(1, Math.ceil(checked * 0.5));
-    if (pct >= half) return "%";
-    if (usd >= half) return "USD";
-    if (eur >= half) return "EUR";
-    if (gbp >= half) return "GBP";
-    return null;
-  });
-  const body = matrix.slice(1).map((r) => header.map((_, i) => xlsxCellScalar(r[i])));
-  const inspect = wrapInspect(inspectFromTabular(header, body, undefined, { columnUnits }));
+  const inspect = wrapInspect(
+    inspectFromTabular(result.header, result.rows, undefined, { columnUnits: result.columnUnits }),
+  );
   return {
     ...inspect,
-    xlsxMeta: { sheet: sheetNameResolved, date1904: use1904, sheets: wb.SheetNames },
+    xlsxMeta: { sheet: result.sheetName, date1904: result.date1904, sheets: result.sheetNames },
   };
 }
 

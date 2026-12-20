@@ -189,7 +189,7 @@ async function evictOldestEntries(store: IDBObjectStore, keepPath: string): Prom
   }
 }
 
-export async function putWebFileInspect(entry: WebFilePersist): Promise<void> {
+export async function putWebFileInspect(entry: WebFilePersist): Promise<boolean> {
   pruneTombstones();
   const revision = entry.revision ?? nextRevision(entry.updatedAt);
   const row: WebFilePersist = { ...entry, revision };
@@ -203,14 +203,16 @@ export async function putWebFileInspect(entry: WebFilePersist): Promise<void> {
     if (!shouldAcceptWebFilePut(row, existing, deletedTombstones.get(row.path) ?? null)) {
       tx.abort();
       await txDone.catch(() => undefined);
-      return;
+      return false;
     }
     store.put({ ...row, payloadVersion: DB_VERSION });
     await evictOldestEntries(store, row.path);
     await txDone;
     notifyWebFileLibraryChanged(row.path, "put");
+    return true;
   } catch {
     /* quota / private mode — cache stays in-memory only */
+    return false;
   } finally {
     db?.close();
   }
@@ -339,12 +341,18 @@ export type WebFileIndexEntry = {
   updatedAt: number;
 };
 
-/** Metadata only — populates a one-shot in-memory payload cache so follow-up
- *  `loadWebFileInspectPayload` calls avoid opening 24 redundant IDB connections. */
+/** Metadata only — populates a one-shot in-memory payload cache (bounded by
+ *  WEB_MEMORY_MAX_BYTES) so follow-up `loadWebFileInspectPayload` calls avoid
+ *  opening 24 redundant IDB connections and double-reading row payloads. */
 export async function loadWebFileIndex(): Promise<WebFileIndexEntry[]> {
   const entries: WebFileIndexEntry[] = [];
+  let stagedBytes = 0;
   try {
     await forEachWebFilePersist((r) => {
+      if (stagedBytes + r.sizeBytes <= WEB_MEMORY_MAX_BYTES) {
+        stagedHydrationPayloads.set(r.path, { stats: r.stats, sample: r.sample });
+        stagedBytes += Math.max(0, r.sizeBytes);
+      }
       entries.push({
         path: r.path,
         name: r.name,

@@ -99,9 +99,41 @@ export function parsePersistedChartViews(raw: unknown): ChartViewItem[] {
         item.snapshotImageDataUrl == null || isString(item.snapshotImageDataUrl)
           ? (item.snapshotImageDataUrl ?? null)
           : null,
+      ...(item.titleOverride == null || isString(item.titleOverride)
+        ? item.titleOverride != null
+          ? { titleOverride: item.titleOverride }
+          : {}
+        : {}),
+      ...(Array.isArray(item.annotations)
+        ? { annotations: item.annotations as ChartViewItem["annotations"] }
+        : {}),
+      ...(Array.isArray(item.refLines)
+        ? { refLines: item.refLines as ChartViewItem["refLines"] }
+        : {}),
+      ...(Array.isArray(item.pins) ? { pins: item.pins as ChartViewItem["pins"] } : {}),
+      ...(item.focusedSeries === null || isString(item.focusedSeries)
+        ? { focusedSeries: item.focusedSeries }
+        : {}),
+      ...(item.barStackMode === "grouped" ||
+      item.barStackMode === "stacked" ||
+      item.barStackMode === "percent"
+        ? { barStackMode: item.barStackMode }
+        : {}),
+      ...(typeof item.connectScatterTrail === "boolean"
+        ? { connectScatterTrail: item.connectScatterTrail }
+        : {}),
+      ...(typeof item.showMarginals === "boolean"
+        ? { showMarginals: item.showMarginals }
+        : {}),
+      ...(isRecord(item.analysis)
+        ? { analysis: item.analysis as unknown as ChartViewItem["analysis"] }
+        : {}),
+      ...(isRecord(item.chartAnomaly)
+        ? { chartAnomaly: item.chartAnomaly as unknown as ChartViewItem["chartAnomaly"] }
+        : {}),
     });
   }
-  return out.slice(0, 30);
+  return out;
 }
 
 export function parsePersistedQueryViews(raw: unknown): QueryViewItem[] {

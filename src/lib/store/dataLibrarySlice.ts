@@ -181,6 +181,9 @@ export function createDataLibrarySlice(
           const pieces: CollectionPiece[] = [];
           for (const [ref, pref] of Object.entries(s.sourcePrefs.entries)) {
             if (!pref.saved) continue;
+            if (collections.some((c) => c.pieces.some((p) => p.kind === "data" && p.ref === ref))) {
+              continue;
+            }
             const name =
               catalogEntryFor(ref)?.label ||
               s.dataLibrary.assets.find((a) => a.ref === ref)?.name ||
