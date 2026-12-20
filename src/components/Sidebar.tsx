@@ -29,7 +29,9 @@ export { WikiStreamSection } from "@/components/sidebar/WikiStreamSection";
 
 export function Sidebar() {
   const {
+    batchImportSummary,
     cancelFolderScan,
+    clearBatchImportSummary,
     clearRecentFiles,
     closeDrawer,
     dataRegionOpen,
@@ -151,6 +153,45 @@ export function Sidebar() {
         )}
       </div>}
 
+      {batchImportSummary && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="batch-import-outcomes"
+          className="mx-2 my-2 rounded-md border border-loom-border bg-loom-elevated/60 p-2 text-2xs space-y-1 shrink-0"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-loom-text">
+              Import summary ({batchImportSummary.loaded.length} loaded
+              {batchImportSummary.skipped.length ? `, ${batchImportSummary.skipped.length} skipped` : ""}
+              {batchImportSummary.failed.length ? `, ${batchImportSummary.failed.length} failed` : ""})
+            </strong>
+            <button
+              type="button"
+              onClick={clearBatchImportSummary}
+              className="text-loom-muted hover:text-loom-text px-1"
+              aria-label="Dismiss import summary"
+            >
+              ×
+            </button>
+          </div>
+          <ul className="max-h-28 overflow-y-auto space-y-0.5 text-loom-muted">
+            {batchImportSummary.loaded.map((o) => (
+              <li key={`ok-${o.fileName}`} className="truncate text-loom-text">✓ {o.fileName}</li>
+            ))}
+            {batchImportSummary.skipped.map((o) => (
+              <li key={`sk-${o.fileName}`} className="truncate">
+                ⊘ {o.fileName} — {o.status === "skipped" ? o.reason : "Skipped"}
+              </li>
+            ))}
+            {batchImportSummary.failed.map((o) => (
+              <li key={`er-${o.fileName}`} className="truncate text-loom-danger">
+                ✕ {o.fileName} — {o.status === "failed" ? o.error : "Failed"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {dataRegionOpen ? (
         <DataRegionView
           onClose={closeDrawer}

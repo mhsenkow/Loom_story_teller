@@ -141,7 +141,13 @@ export function parsePersistedQueryViews(raw: unknown): QueryViewItem[] {
   const out: QueryViewItem[] = [];
   for (const item of raw) {
     if (!isRecord(item) || !isString(item.id) || !isString(item.name) || !isString(item.sql)) continue;
-    out.push({ id: item.id, name: item.name, sql: item.sql });
+    out.push({
+      id: item.id,
+      name: item.name,
+      sql: item.sql,
+      ...(isString(item.filePath) ? { filePath: item.filePath } : {}),
+      ...(isString(item.fileName) ? { fileName: item.fileName } : {}),
+    });
   }
   return out.slice(0, 30);
 }

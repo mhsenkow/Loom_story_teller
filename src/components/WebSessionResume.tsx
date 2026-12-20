@@ -204,11 +204,11 @@ export function WebSessionResume() {
             await streamStart();
             // Fresh SSE buffers start empty — give the feed a few seconds to fill
             // before calling it down (a saved session too, not just shared links).
-            let snap = await new Promise<Awaited<ReturnType<typeof streamSnapshot>>>((r) => setTimeout(() => r(streamSnapshot(500)), 800));
+            let snap = await new Promise<Awaited<ReturnType<typeof streamSnapshot>>>((r) => setTimeout(() => r(streamSnapshot(SOURCE_EXPLORE_ROWS)), 800));
             for (let i = 0; i < 6 && !snap.sample.rows.length; i++) {
               if (cancelled || useLoomStore.getState().selectedFile) return;
               await new Promise((r) => setTimeout(r, 800));
-              snap = await streamSnapshot(500);
+              snap = await streamSnapshot(SOURCE_EXPLORE_ROWS);
             }
             if (cancelled || useLoomStore.getState().selectedFile) return;
             if (!snap.sample.rows.length) {

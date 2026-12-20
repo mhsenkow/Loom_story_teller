@@ -25,7 +25,7 @@ import {
   explorerVisibleRowCopyText,
 } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
-import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
+import { queryResultToCsv, downloadCsv, exportQueryResult, type DataExportFormat } from "@/lib/csvExport";
 import { formatUnitValue } from "@/lib/chartAxes";
 import { TableSkeleton } from "@/components/Skeleton";
 import { StartHere } from "@/components/StartHere";
@@ -292,6 +292,7 @@ export function ExplorerView() {
     return map;
   }, [activeChart]);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<DataExportFormat>("csv");
   /** Column filter row is opt-in on phones so the grid gets more vertical room. */
   const [showColumnFilters, setShowColumnFilters] = useState(false);
   const [profilingCol, setProfilingCol] = useState<string | null>(null);
@@ -985,13 +986,23 @@ export function ExplorerView() {
           title={`${selectedFile.row_count.toLocaleString()} rows · ${columnStats.length} columns`}
         >
           {rawRows.length > 0 && rawRows.length < totalRowCount ? (
-            <>
-              Showing {formatNumber(rawRows.length)} of {formatNumber(totalRowCount)} rows ({sampleRows?.truncated ? "first N capped" : "sample"})
-            </>
+            <details className="inline-block relative">
+              <summary className="cursor-pointer list-none underline decoration-dotted underline-offset-2">
+                Showing {formatNumber(rawRows.length)} of {formatNumber(totalRowCount)} rows ({sampleRows?.truncated ? "first N capped" : "sample"})
+              </summary>
+              <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-md border border-loom-border bg-loom-surface p-2 text-2xs font-sans text-loom-muted shadow-loom-lg">
+                Only the first {formatNumber(rawRows.length)} rows are held in the interactive table sample for speed. Export or run SQL on Desktop for full rows.
+              </div>
+            </details>
           ) : sampleRows?.truncated ? (
-            <>
-              {formatNumber(rawRows.length)} rows (truncated)
-            </>
+            <details className="inline-block relative">
+              <summary className="cursor-pointer list-none underline decoration-dotted underline-offset-2">
+                {formatNumber(rawRows.length)} rows (truncated)
+              </summary>
+              <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-md border border-loom-border bg-loom-surface p-2 text-2xs font-sans text-loom-muted shadow-loom-lg">
+                This file exceeds the browser table preview budget ({formatNumber(rawRows.length)} rows loaded).
+              </div>
+            </details>
           ) : (
             <>
               {formatNumber(totalRowCount)} rows
@@ -1109,30 +1120,45 @@ export function ExplorerView() {
           </div>
         )}
         {displayRows.length > 0 && sampleRows && (
-          <button
-            type="button"
-            onClick={() => {
-              const types = columns.map((c) => sampleRows.types?.[sampleRows.columns.indexOf(c)] ?? "VARCHAR");
-              const rows = displayRows.map((row) =>
-                columns.map((c) => {
-                  const idx = allColumns.indexOf(c);
-                  return idx >= 0 ? (row[idx] ?? null) : null;
-                }),
-              );
-              const csv = queryResultToCsv({
-                columns,
-                rows,
-                types,
-                total_rows: rows.length,
-              });
-              downloadCsv(csv, `${selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data"}-view`);
-              setToast(`Exported ${rows.length} rows (${columns.length} columns)`);
-            }}
-            className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
-            title="Export visible columns and filtered rows"
-          >
-            Export view
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <label className="sr-only" htmlFor="explorer-export-format">
+              Export format
+            </label>
+            <select
+              id="explorer-export-format"
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value as DataExportFormat)}
+              className="loom-input text-2xs py-0.5 px-1"
+              title="Choose export format"
+            >
+              <option value="csv">CSV</option>
+              <option value="excel-csv">CSV (Excel)</option>
+              <option value="json">JSON</option>
+              <option value="ndjson">NDJSON</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const types = columns.map((c) => sampleRows.types?.[sampleRows.columns.indexOf(c)] ?? "VARCHAR");
+                const rows = displayRows.map((row) =>
+                  columns.map((c) => {
+                    const idx = allColumns.indexOf(c);
+                    return idx >= 0 ? (row[idx] ?? null) : null;
+                  }),
+                );
+                void exportQueryResult(
+                  { columns, rows, types, total_rows: rows.length },
+                  `${selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data"}-view`,
+                  exportFormat,
+                );
+                setToast(`Exported ${rows.length} rows (${exportFormat.toUpperCase()})`);
+              }}
+              className="loom-btn-ghost py-0 px-1.5 text-xs shrink-0"
+              title="Export visible columns and filtered rows"
+            >
+              Export view
+            </button>
+          </div>
         )}
         <button
           type="button"

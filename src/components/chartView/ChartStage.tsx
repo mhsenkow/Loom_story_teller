@@ -1004,6 +1004,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               Reset X zoom
             </button>
           )}
+          <ChartEditSqlPill />
           {activeChart?.rowField && sampleRows && (() => {
             const ri = sampleRows.columns.indexOf(activeChart.rowField!);
             if (ri < 0 || countFacetGroupsDropped(sampleRows.rows, ri) <= 0) return null;
@@ -1019,12 +1020,58 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               </button>
             );
           })()}
-          {activeChart && (chartAnnotations[activeChart.id] ?? []).map((saved: { id: string; x: number; y: number; width?: number; fontSize?: number; text: string }) => {
+          {activeChart && (chartAnnotations[activeChart.id] ?? []).some((a: { arrowTo?: { x: number; y: number } }) => a.arrowTo) && (
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none z-[3]"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              aria-hidden
+            >
+              {(chartAnnotations[activeChart.id] ?? []).map((saved: import("@/lib/canvasArrangement").CanvasAnnotation) => {
+                const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
+                if (!a.arrowTo) return null;
+                const stroke = a.tone === "accent" ? "var(--loom-accent)" : a.tone === "warn" ? "var(--loom-warning, #d97706)" : "var(--loom-border)";
+                return (
+                  <line
+                    key={`arrow-${a.id}`}
+                    x1={a.x * 100}
+                    y1={a.y * 100}
+                    x2={a.arrowTo.x * 100}
+                    y2={a.arrowTo.y * 100}
+                    stroke={stroke}
+                    strokeWidth={0.4}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </svg>
+          )}
+          {activeChart && (chartAnnotations[activeChart.id] ?? []).map((saved: import("@/lib/canvasArrangement").CanvasAnnotation) => {
             const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
+            const toneClass =
+              a.tone === "accent"
+                ? "border-loom-accent"
+                : a.tone === "warn"
+                  ? "border-amber-500"
+                  : "border-loom-border";
             return (
+            // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- double-click edits note text; keyboard edit also lives in Visual → Notes
             <div
               key={a.id}
-              className="absolute text-2xs font-mono px-1.5 py-0.5 rounded bg-loom-surface/95 border border-loom-border text-loom-text pointer-events-none z-[4]"
+              onDoubleClick={() => {
+                useLoomStore.getState().setPromptDialog({
+                  title: "Edit note",
+                  defaultValue: a.text,
+                  confirmLabel: "Save",
+                  onConfirm: (next) => {
+                    if (next?.trim()) {
+                      useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, { text: next.trim() });
+                    }
+                  },
+                });
+              }}
+              title="Double-click to edit note"
+              className={`absolute text-2xs font-mono px-1.5 py-0.5 rounded bg-loom-surface/95 border ${toneClass} text-loom-text z-[4] cursor-text`}
               style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${(a.width ?? .25) * 100}%`, fontFamily: chartFontStack(chartFontFamily), fontSize: a.fontSize ?? chartTypeRamp(chartRenderOpts.axisFontSize).mark, lineHeight: 1.4, padding: "4px 6px", whiteSpace: "pre-wrap", overflowWrap: "anywhere", transform: "translate(-50%, -50%)" }}
             >
               {a.text}
@@ -1168,5 +1215,21 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           </div>
         )}
       </div>
+  );
+}
+
+function ChartEditSqlPill() {
+  const querySql = useLoomStore((s) => s.querySql);
+  if (!querySql.trim()) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => useLoomStore.getState().setViewMode("query")}
+      aria-label="Edit SQL query"
+      title="Return to Query view to edit this SQL"
+      className="absolute top-2 left-2 z-[6] px-2 py-0.5 text-2xs font-mono rounded-full border border-loom-border bg-loom-surface/90 text-loom-muted hover:text-loom-accent hover:border-loom-accent"
+    >
+      Edit SQL
+    </button>
   );
 }

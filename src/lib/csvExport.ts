@@ -5,6 +5,7 @@
 // =================================================================
 
 import type { QueryResult } from "./store";
+import { downloadBlob } from "./download";
 
 /**
  * Escape a CSV cell and neutralize spreadsheet formula injection.
@@ -33,6 +34,7 @@ export function escapeCsvCell(value: string | number | boolean | null): string {
 
 /** UTF-8 default; Excel adds BOM and CRLF line endings for spreadsheet tools. */
 export type CsvExportProfile = "utf8" | "excel";
+export type DataExportFormat = "csv" | "excel-csv" | "json" | "ndjson";
 
 export function queryResultToCsv(result: QueryResult, profile: CsvExportProfile = "utf8"): string {
   const { columns, rows } = result;
@@ -45,4 +47,40 @@ export function queryResultToCsv(result: QueryResult, profile: CsvExportProfile 
   return profile === "excel" ? `\uFEFF${csv}` : csv;
 }
 
-export { downloadCsv } from "./download";
+function rowToRecord(columns: string[], row: (string | number | boolean | null)[]): Record<string, string | number | boolean | null> {
+  const out: Record<string, string | number | boolean | null> = {};
+  for (let i = 0; i < columns.length; i++) {
+    out[columns[i]!] = row[i] ?? null;
+  }
+  return out;
+}
+
+export function queryResultToJson(result: QueryResult): string {
+  const records = result.rows.map((row) => rowToRecord(result.columns, row));
+  return JSON.stringify(records, null, 2);
+}
+
+export function queryResultToNdjson(result: QueryResult): string {
+  return result.rows.map((row) => JSON.stringify(rowToRecord(result.columns, row))).join("\n");
+}
+
+export async function exportQueryResult(result: QueryResult, baseName: string, format: DataExportFormat): Promise<void> {
+  if (format === "csv") {
+    await downloadCsv(queryResultToCsv(result, "utf8"), baseName);
+    return;
+  }
+  if (format === "excel-csv") {
+    await downloadCsv(queryResultToCsv(result, "excel"), baseName);
+    return;
+  }
+  if (format === "json") {
+    const blob = new Blob([queryResultToJson(result)], { type: "application/json;charset=utf-8" });
+    await downloadBlob(blob, baseName.endsWith(".json") ? baseName : `${baseName}.json`);
+    return;
+  }
+  const blob = new Blob([queryResultToNdjson(result)], { type: "application/x-ndjson;charset=utf-8" });
+  await downloadBlob(blob, baseName.endsWith(".ndjson") ? baseName : `${baseName}.ndjson`);
+}
+
+import { downloadCsv } from "./download";
+export { downloadCsv };

@@ -313,26 +313,35 @@ function parseJsonText(text: string): WebInspect {
 
 async function parseParquetBuffer(buf: ArrayBuffer, signal?: AbortSignal): Promise<WebInspect> {
   throwIfAborted(signal);
-  const { parquetReadObjects } = await import("hyparquet");
+  const { parquetMetadataAsync, parquetReadObjects } = await import("hyparquet");
   throwIfAborted(signal);
   const file = {
     byteLength: buf.byteLength,
     slice: (start: number, end?: number) => buf.slice(start, end),
   };
-  // Cap decode work: hyparquet still reads metadata for the whole file, but we
-  // only materialize up to the browser row/cell budget.
+  let metaTotalRows: number | null = null;
+  try {
+    const meta = await parquetMetadataAsync(file);
+    const n = Number(meta?.num_rows);
+    if (Number.isFinite(n) && n >= 0) metaTotalRows = n;
+  } catch {
+    /* fall back to loaded row count */
+  }
+  throwIfAborted(signal);
+  // Cap decode work: only materialize up to the browser row/cell budget.
   const { WEB_CSV_MAX_ROWS } = await import("./mock-data");
   const objects = await parquetReadObjects({ file, rowStart: 0, rowEnd: WEB_CSV_MAX_ROWS });
   throwIfAborted(signal);
   if (!objects.length) {
-    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: 0 } };
+    return { stats: [], sample: { columns: [], types: [], rows: [], total_rows: metaTotalRows ?? 0 } };
   }
   const { columns, rows } = objectsToTabular(objects as Record<string, unknown>[]);
-  const truncated = objects.length >= WEB_CSV_MAX_ROWS;
+  const totalRows = metaTotalRows != null ? Math.max(metaTotalRows, objects.length) : objects.length >= WEB_CSV_MAX_ROWS ? objects.length + 1 : objects.length;
+  const truncated = totalRows > objects.length;
   return wrapInspect(
     inspectFromTabular(columns, rows, undefined, {
       truncated,
-      totalRows: truncated ? objects.length + 1 : objects.length,
+      totalRows,
     }),
   );
 }

@@ -15,7 +15,8 @@ import { applyQueryResult } from "@/lib/datasetPipeline";
 import { isDesktop, queryFile, streamQuery, sourceQuery } from "@/lib/tauri";
 import { STREAM_SQL_SNIPPETS, SOURCE_SQL_SNIPPETS } from "@/lib/recommendations";
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { queryResultToCsv, downloadCsv } from "@/lib/csvExport";
+import { queryResultToCsv, downloadCsv, exportQueryResult, type DataExportFormat } from "@/lib/csvExport";
+import { extractSqlParams, interpolateSqlParams } from "@/lib/sqlParams";
 import { QueryResultsSkeleton } from "@/components/Skeleton";
 
 const SqlEditor = lazy(() =>
@@ -106,15 +107,23 @@ export function QueryView() {
   // Reset only on a real dataset switch: on mount, querySql may carry a saved view /
   // Dive handoff, and openDataset already clears query state for the new file.
   const lastPathRef = useRef(filePath);
+  const draftsRef = useRef(new Map<string, string>());
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const [exportFormat, setExportFormat] = useState<DataExportFormat>("csv");
   useEffect(() => {
-    if (lastPathRef.current === filePath) return;
+    if (lastPathRef.current === filePath) {
+      if (filePath) draftsRef.current.set(filePath, localSql);
+      return;
+    }
     lastPathRef.current = filePath;
-    setLocalSql(defaultSql);
+    setLocalSql((filePath && draftsRef.current.get(filePath)) || defaultSql);
     setQueryResult(null);
     setQueryError(null);
     setResultSort(null);
+    setElapsedMs(null);
     setQuerySql("");
-  }, [filePath, defaultSql, setQueryResult, setQueryError, setQuerySql]);
+  }, [filePath, localSql, defaultSql, setQueryResult, setQueryError, setQuerySql]);
   // Handoffs (saved query views, Dive "Open in Query") reach an already-mounted editor.
   useEffect(() => {
     if (querySql) setLocalSql((cur) => (cur === querySql ? cur : querySql));
@@ -174,7 +183,12 @@ export function QueryView() {
     setContextMenu(null);
   }, [sortedResultRows]);
 
-  const validation = useMemo(() => validateQuery(localSql), [localSql]);
+  const sqlParams = useMemo(() => extractSqlParams(localSql), [localSql]);
+  const resolvedSql = useMemo(
+    () => (sqlParams.length ? interpolateSqlParams(localSql, paramValues) : localSql),
+    [localSql, sqlParams, paramValues],
+  );
+  const validation = useMemo(() => validateQuery(resolvedSql), [resolvedSql]);
 
   const handleExecute = useCallback(async () => {
     if (!selectedFile) return;
@@ -187,20 +201,23 @@ export function QueryView() {
     setIsQuerying(true);
     setQueryError(null);
     setQuerySql(localSql);
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
       const isStream = selectedFile.path === "stream://wiki";
       const sourceKind = sourceKindFromPath(selectedFile.path);
       const result = isStream
-        ? await streamQuery(localSql, QUERY_RESULT_ROW_CAP)
+        ? await streamQuery(resolvedSql, QUERY_RESULT_ROW_CAP)
         : sourceKind
-          ? await sourceQuery(sourceKind, localSql, QUERY_RESULT_ROW_CAP)
-          : await queryFile(selectedFile.path, localSql, QUERY_RESULT_ROW_CAP);
+          ? await sourceQuery(sourceKind, resolvedSql, QUERY_RESULT_ROW_CAP)
+          : await queryFile(selectedFile.path, resolvedSql, QUERY_RESULT_ROW_CAP);
+      const ms = Math.max(0, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0));
+      setElapsedMs(ms);
       setQueryResult(result);
       setResultSort(null);
       setQueryStatusMessage(
         result.rows.length === 0
-          ? "Query finished: no rows returned"
-          : `Query finished: ${result.rows.length.toLocaleString()} rows returned`,
+          ? `Query finished in ${ms} ms: no rows returned`
+          : `Query finished in ${ms} ms: ${result.rows.length.toLocaleString()} rows returned`,
       );
       appendQueryHistory(localSql);
     } catch (e) {
@@ -212,7 +229,7 @@ export function QueryView() {
     } finally {
       setIsQuerying(false);
     }
-  }, [selectedFile, desktop, localSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
+  }, [selectedFile, desktop, localSql, resolvedSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
 
   if (selectedFile?.path.startsWith("combination://")) {
     return (
@@ -378,7 +395,7 @@ export function QueryView() {
                 defaultValue: "Query view",
                 onConfirm: (name) => {
                   if (name != null && name.trim()) {
-                    addQueryView(name.trim(), localSql);
+                    addQueryView(name.trim(), localSql, selectedFile?.path, selectedFile?.name);
                     setToast("Query view saved");
                   }
                 }
@@ -516,6 +533,23 @@ export function QueryView() {
                 describedBy={!validation.valid && validation.error ? validationId : undefined}
               />
             </Suspense>
+            {sqlParams.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded border border-loom-border bg-loom-elevated/40 px-2 py-1.5" role="group" aria-label="Query parameters">
+                <span className="text-2xs font-medium text-loom-muted">Params</span>
+                {sqlParams.map((p) => (
+                  <label key={p.name} className="inline-flex items-center gap-1 text-2xs font-mono text-loom-text">
+                    <span className="text-loom-accent">{p.name}</span>
+                    <input
+                      type="text"
+                      value={paramValues[p.name] ?? p.defaultValue}
+                      onChange={(e) => setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))}
+                      placeholder={p.defaultValue || "value"}
+                      className="loom-input text-2xs py-0.5 px-1.5 w-28"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
             {!validation.valid && validation.error && (
               <p id={validationId} className="text-2xs text-loom-warning-text mt-1 font-mono" role="status">
                 {validation.error}
@@ -607,6 +641,7 @@ export function QueryView() {
                   ? `First ${queryResult.rows.length.toLocaleString()} of ${queryResult.total_rows.toLocaleString()} rows (${QUERY_RESULT_ROW_CAP.toLocaleString()} cap)`
                   : `${queryResult.total_rows.toLocaleString()} rows`}
                 {" "}&middot; {queryResult.columns.length} cols
+                {elapsedMs != null ? ` · ${elapsedMs} ms` : ""}
               </span>
               {sortedResultRows.length > queryResultPageSize && (
                 <span className="text-2xs text-loom-muted font-mono flex items-center gap-1">
@@ -616,24 +651,43 @@ export function QueryView() {
                   <button type="button" onClick={() => setQueryResultPage(queryResultPage + 1)} disabled={queryResultPage >= Math.ceil(sortedResultRows.length / queryResultPageSize) - 1} aria-label="Next page" className="loom-btn-ghost px-1 py-0 max-md:min-w-9 disabled:opacity-50">→</button>
                 </span>
               )}
+              <label className="sr-only" htmlFor="query-export-format">
+                Export format
+              </label>
+              <select
+                id="query-export-format"
+                value={exportFormat}
+                onChange={(e) => setExportFormat(e.target.value as DataExportFormat)}
+                className="loom-input text-2xs py-0.5 px-1 ml-2"
+                title="Choose export format"
+              >
+                <option value="csv">CSV</option>
+                <option value="excel-csv">CSV (Excel)</option>
+                <option value="json">JSON</option>
+                <option value="ndjson">NDJSON</option>
+              </select>
               <button
                 type="button"
                 onClick={() => {
                   const capped = queryResult.rows.length < queryResult.total_rows;
-                  const csv = queryResultToCsv(queryResult);
                   const base = selectedFile ? `query-${selectedFile.name.replace(/\.[^.]+$/, "")}` : "query-results";
-                  downloadCsv(csv, capped ? `${base}-first-${queryResult.rows.length}` : base);
+                  const filename = capped ? `${base}-first-${queryResult.rows.length}` : base;
+                  if (exportFormat === "csv") {
+                    downloadCsv(queryResultToCsv(queryResult), filename);
+                  } else {
+                    void exportQueryResult(queryResult, filename, exportFormat);
+                  }
                   if (capped) {
                     setToast(
                       `Exported first ${queryResult.rows.length.toLocaleString()} rows (${QUERY_RESULT_ROW_CAP.toLocaleString()} cap)`,
                     );
                   }
                 }}
-                className="loom-btn-ghost text-2xs px-2 py-0.5 max-md:min-h-9 max-md:px-3 border border-loom-border rounded ml-2"
+                className="loom-btn-ghost text-2xs px-2 py-0.5 max-md:min-h-9 max-md:px-3 border border-loom-border rounded"
                 title={
                   queryResult.rows.length < queryResult.total_rows
                     ? `Exports loaded rows only (cap ${QUERY_RESULT_ROW_CAP.toLocaleString()})`
-                    : "Export all loaded rows as CSV"
+                    : "Export all loaded rows"
                 }
               >
                 {queryResult.rows.length < queryResult.total_rows ? "Export CSV (capped)" : "Export CSV"}

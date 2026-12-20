@@ -264,15 +264,29 @@ export function createChartSliceFactory(
     updateChartAnnotation: (chartId, id, patch) =>
       set((s) => {
         const list = s.chartAnnotations[chartId];
-        if (!list?.some((a) => a.id === id)) return s;
-        const safe = Object.fromEntries(Object.entries(patch).filter(([, v]) => typeof v === "number" && Number.isFinite(v)));
-        if (safe.x != null) safe.x = Math.max(0, Math.min(1, safe.x));
-        if (safe.y != null) safe.y = Math.max(0, Math.min(1, safe.y));
-        if (safe.width != null) safe.width = Math.max(.1, Math.min(.9, safe.width));
-        if (safe.fontSize != null) safe.fontSize = Math.max(10, Math.min(32, safe.fontSize));
-        const before = list.find((a) => a.id === id)!;
-        if (Object.entries(safe).every(([k, v]) => before[k as keyof typeof before] === v)) return s;
-        return { ...chartHistoryCheckpoint(s), chartAnnotations: { ...s.chartAnnotations, [chartId]: list.map((a) => a.id === id ? { ...a, ...safe } : a) } };
+        const before = list?.find((a) => a.id === id);
+        if (!list || !before) return s;
+        const next: typeof before = { ...before };
+        if (typeof patch.x === "number" && Number.isFinite(patch.x)) next.x = Math.max(0, Math.min(1, patch.x));
+        if (typeof patch.y === "number" && Number.isFinite(patch.y)) next.y = Math.max(0, Math.min(1, patch.y));
+        if (typeof patch.width === "number" && Number.isFinite(patch.width)) next.width = Math.max(.1, Math.min(.9, patch.width));
+        if (typeof patch.fontSize === "number" && Number.isFinite(patch.fontSize)) next.fontSize = Math.max(10, Math.min(32, patch.fontSize));
+        if (typeof patch.text === "string" && patch.text.trim()) next.text = patch.text.trim().slice(0, 400);
+        if (patch.tone === "neutral" || patch.tone === "accent" || patch.tone === "warn") next.tone = patch.tone;
+        if (patch.arrowTo === null) delete next.arrowTo;
+        else if (patch.arrowTo && Number.isFinite(patch.arrowTo.x) && Number.isFinite(patch.arrowTo.y)) {
+          next.arrowTo = { x: Math.max(0, Math.min(1, patch.arrowTo.x)), y: Math.max(0, Math.min(1, patch.arrowTo.y)) };
+        }
+        if (patch.anchor === null) delete next.anchor;
+        else if (patch.anchor && typeof patch.anchor === "object") next.anchor = patch.anchor;
+        if (JSON.stringify(next) === JSON.stringify(before)) return s;
+        return {
+          ...chartHistoryCheckpoint(s, "Edit note"),
+          chartAnnotations: {
+            ...s.chartAnnotations,
+            [chartId]: list.map((a) => (a.id === id ? next : a)),
+          },
+        };
       }),
     removeChartAnnotation: (chartId, id) =>
       set((s) => {

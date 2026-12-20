@@ -107,6 +107,7 @@ export function useSidebarController() {
   const [linkedMeta, setLinkedMeta] = useState<LinkedFolderMeta | null>(null);
   const [folderScan, setFolderScan] = useState<LinkedFolderScanProgress | null>(null);
   const [linkedAccessBlocked, setLinkedAccessBlocked] = useState(false);
+  const [batchImportSummary, setBatchImportSummary] = useState<import("@/lib/webBatchImport").WebBatchImportSummary | null>(null);
   const folderScanAbortRef = useRef<AbortController | null>(null);
   // Only show web vs Tauri UI after mount so server and first client render match (avoids hydration mismatch).
   const [mounted, setMounted] = useState(false);
@@ -206,7 +207,13 @@ export function useSidebarController() {
 
   async function ingestBrowserFiles(fileList: File[], opts?: { replaceCache?: boolean }) {
     const supported = fileList.filter((f) => isSupportedWebUpload(f.name));
+    const skippedUnsupported = fileList
+      .filter((f) => !isSupportedWebUpload(f.name))
+      .map((f) => ({ status: "skipped" as const, fileName: f.name, reason: "Unsupported format" }));
     if (!supported.length) {
+      if (skippedUnsupported.length) {
+        setBatchImportSummary({ loaded: [], failed: [], skipped: skippedUnsupported });
+      }
       setToast(`No supported files — try ${WEB_FILE_ACCEPT_LABEL}`);
       return;
     }
@@ -290,8 +297,13 @@ export function useSidebarController() {
           const error = msg.includes(":") ? msg.slice(msg.indexOf(":") + 1).trim() : msg;
           return { status: "failed" as const, fileName, error };
         }),
-        skipped: [],
+        skipped: skippedUnsupported,
       };
+      if (batchSummary.loaded.length + batchSummary.failed.length + batchSummary.skipped.length > 1 || batchSummary.failed.length + batchSummary.skipped.length > 0) {
+        setBatchImportSummary(batchSummary);
+      } else {
+        setBatchImportSummary(null);
+      }
       let toastMsg = formatWebBatchImportToast(batchSummary, WEB_VAULT_LABEL);
       if (diagNotes.length) toastMsg += ` — ${diagNotes[0]}`;
       setToast(toastMsg);
@@ -841,8 +853,10 @@ export function useSidebarController() {
 
   return {
     addRecentFile,
+    batchImportSummary,
     beginWebImport,
     cancelFolderScan,
+    clearBatchImportSummary: () => setBatchImportSummary(null),
     clearRecentFiles,
     closeDrawer,
     dataRegionOpen,

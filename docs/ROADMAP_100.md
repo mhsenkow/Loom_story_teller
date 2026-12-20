@@ -197,7 +197,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Serialize `normalizeBaseKey`, `corrMethod`, and `refLines[].value2` (shaded reference ranges) in `chartLink.ts`, and add a Vitest roundtrip contract test asserting every `ChartRecommendation` authoring option is covered by `CHART_KEYS`.
   - **Done when:** Sharing a Spearman correlation matrix, custom-base Index-100 line, or shaded reference range restores identically on open.
 
-- [ ] **2.12** `[P1 | M | Storytelling]` **Upgrade chart annotations: data-space anchors, leader arrows, tones & inline editing**
+- [x] **2.12** `[P1 | M | Storytelling]` **Upgrade chart annotations: data-space anchors, leader arrows, tones & inline editing**
   - **Files:** [ChartPanelVisual.tsx](../src/components/detail/chartPanel/ChartPanelVisual.tsx#L912-L939), [canvasArrangement.ts](../src/lib/canvasArrangement.ts#L29-L36), [canvasAnnotationDraw.ts](../src/lib/canvasAnnotationDraw.ts#L8-L43), [ChartStage.tsx](../src/components/chartView/ChartStage.tsx#L926-L937)
   - **Fix:** Support optional data-space `anchor: { dataX, dataY }` (falling back to normalized `x, y`), optional `arrowTo` leader line + accent tone, and double-click / panel inline text editing.
   - **Done when:** Callout notes stay pinned to their data points across resizes/aspect changes, can draw arrows, and edit in place.
@@ -277,7 +277,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Infer calculated-column types from evaluated values instead of hardcoding `"DOUBLE"` (`:547`); add lightweight inline prep actions (rename, cast type, drop column, fill null / trim, dedupe rows, manual unpivot) stored as a replayable per-dataset prep recipe persisted with `tablePrefsByPath`.
   - **Done when:** String/date/boolean calculated columns keep their real types, and simple column cleanup survives reload and flows into Charts/Dive.
 
-- [ ] **3.07** `[P1 | S | Explorer/Export]` **Add multi-format data export (Excel CSV, JSON, NDJSON), real Parquet row counts & `SOURCE_EXPLORE_ROWS` parity**
+- [x] **3.07** `[P1 | S | Explorer/Export]` **Add multi-format data export (Excel CSV, JSON, NDJSON), real Parquet row counts & `SOURCE_EXPLORE_ROWS` parity**
   - **Files:** [csvExport.ts](../src/lib/csvExport.ts#L32-L48), [ExplorerView.tsx](../src/components/ExplorerView.tsx#L895-L997), [webIngest.ts](../src/lib/webIngest.ts#L325-L336), [webStreams.ts](../src/lib/webStreams.ts#L184), [WebSessionResume.tsx](../src/components/WebSessionResume.tsx#L106)
   - **Fix:** Expose `CSV (UTF-8)`, `CSV (Excel BOM)`, `JSON`, and `NDJSON` in Explorer & Query; read real Parquet `num_rows` metadata in `parseParquetBuffer`; add a clickable cap-details popover in Explorer explaining active row/cell/byte budgets; replace hardcoded `500` snapshot defaults with `SOURCE_EXPLORE_ROWS`.
   - **Done when:** Excel opens exported UTF-8 CSVs cleanly, Parquet shows true total rows, and resumed live sessions don't silently drop to 500 rows.
@@ -287,7 +287,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Remove the `Tab` `onKeyDown` hack appending spaces to the end of the query (use CodeMirror `acceptCompletion`/`indentWithTab`); merge deduplicated column/table completions *with* `@codemirror/lang-sql` keyword/DuckDB function completions instead of overriding; expose an `EditorView` ref so schema clicks insert at the active cursor.
   - **Done when:** `Tab` accepts completions/indents at cursor, SQL keywords autocomplete, and schema clicks insert at the caret.
 
-- [ ] **3.09** `[P1 | S | Query & Views]` **Add `{{param:default}}` SQL parameters, per-dataset SQL drafts, query timing & full view provenance**
+- [x] **3.09** `[P1 | S | Query & Views]` **Add `{{param:default}}` SQL parameters, per-dataset SQL drafts, query timing & full view provenance**
   - **Files:** [QueryView.tsx](../src/components/QueryView.tsx#L95-L202), [persist.ts](../src/lib/persist.ts#L255-L319), [tableSlice.ts](../src/lib/store/tableSlice.ts#L104-L120), [querySlice.ts](../src/lib/store/querySlice.ts#L11-L55)
   - **Fix:** Parse `{{param:default}}` placeholders in `QueryView` into inline parameter inputs; keep unsaved SQL drafts per dataset and show `elapsedMs`; persist `filePath` + `fileName` on `QueryViewItem` (auto-opening the source on apply) and persist `filePath`, `sortColumn`, `sortDir`, and `querySql` on `TableViewItem`; badge charted SQL outputs with an "Edit SQL" jump-back.
   - **Done when:** Saved Query & Table views retain their file, sort, and SQL across reloads, and reusable parameterized queries run without hand-editing literals.
@@ -312,7 +312,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Populate `DataCombinationBuilder` with searchable `sourceCatalog()` feeds/packs; support optional 2-column composite join keys (e.g., `state` + `year`); add Edit/Duplicate/last-run match stats on saved recipes and an inline "Refresh combination" pill when viewing `combination://`; add Delete (with protection badge), Refresh, and synced timestamp to `My data` cards.
   - **Done when:** Users can join any two catalog/local datasets on `state + year`, edit saved recipes, and delete or refresh uploaded/remote files in `My data`.
 
-- [ ] **3.14** `[P1 | S | Collections/Import]` **Fix Collections chart cap/expiry surprises & expose full multi-file batch import outcomes**
+- [x] **3.14** `[P1 | S | Collections/Import]` **Fix Collections chart cap/expiry surprises & expose full multi-file batch import outcomes**
   - **Files:** [DataCollections.tsx](../src/components/DataCollections.tsx#L579-L592), [dataLibrarySlice.ts](../src/lib/store/dataLibrarySlice.ts#L127-L185), [useSidebarController.ts](../src/components/sidebar/useSidebarController.ts#L198-L287), [webBatchImport.ts](../src/lib/webBatchImport.ts#L28-L40)
   - **Fix:** Replace `.slice(0, 3)` in `DataCollections` with a searchable chart picker; warn/block instead of silently dropping the 25th piece; add a grace/restore banner for expiring collections; record unsupported files in `batchSummary.skipped` and display a dismissible multi-file import outcomes panel listing every loaded, skipped, and failed file with reasons.
   - **Done when:** Any saved chart can be added to a collection, no items drop silently, and mixed batch uploads clearly report every file's outcome.

@@ -108,6 +108,10 @@ export interface TableViewItem {
   visibleColumns: string[] | null;
   columnOrder: string[] | null;
   columnFilters: Record<string, string>;
+  filePath?: string | null;
+  fileName?: string | null;
+  sortColumn?: string | null;
+  sortDir?: "asc" | "desc" | null;
   querySql?: string | null;
   snapshotData?: {
     columns: string[];
@@ -121,6 +125,8 @@ export interface QueryViewItem {
   id: string;
   name: string;
   sql: string;
+  filePath?: string | null;
+  fileName?: string | null;
 }
 
 export interface DashboardSlot {
@@ -303,7 +309,7 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   tableViews: TableViewItem[];
   queryResultPage: number;
   queryResultPageSize: number;
-  chartAnnotations: Record<string, { id: string; text: string; x: number; y: number; width?: number; fontSize?: number }[]>;
+  chartAnnotations: Record<string, import("../canvasArrangement").CanvasAnnotation[]>;
   hoveredRowIndex: number | null;
   tooltipLink: { field: string; value: string } | null;
   /**
@@ -495,7 +501,20 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   setQueryResultPage: (page: number) => void;
   setQueryResultPageSize: (size: number) => void;
   addChartAnnotation: (chartId: string, text: string, x?: number, y?: number) => void;
-  updateChartAnnotation: (chartId: string, id: string, patch: { x?: number; y?: number; width?: number; fontSize?: number }) => void;
+  updateChartAnnotation: (
+    chartId: string,
+    id: string,
+    patch: {
+      x?: number;
+      y?: number;
+      width?: number;
+      fontSize?: number;
+      text?: string;
+      tone?: import("../canvasArrangement").CanvasAnnotationTone;
+      arrowTo?: { x: number; y: number } | null;
+      anchor?: { dataX?: string | number; dataY?: number } | null;
+    },
+  ) => void;
   removeChartAnnotation: (chartId: string, id: string) => void;
   setHoveredRowIndex: (idx: number | null) => void;
   setTooltipLink: (link: { field: string; value: string } | null) => void;
@@ -549,7 +568,7 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   setChartViewSnapshot: (viewId: string, dataUrl: string | null) => void;
   applyChartView: (id: string) => void;
   setQueryViews: (views: QueryViewItem[]) => void;
-  addQueryView: (name: string, sql: string) => void;
+  addQueryView: (name: string, sql: string, filePath?: string | null, fileName?: string | null) => void;
   removeQueryView: (id: string) => void;
   applyQueryView: (id: string) => void;
   setDashboards: (dashboards: DashboardItem[]) => void;

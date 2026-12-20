@@ -36,6 +36,8 @@ export type ChartLinkAnnotation = {
   y: number;
   width?: number;
   fontSize?: number;
+  arrowTo?: { x: number; y: number };
+  tone?: "neutral" | "accent" | "warn";
 };
 
 type BarStackMode = "grouped" | "stacked" | "percent";
@@ -325,6 +327,8 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
         y: Math.max(0, Math.min(1, a.y)),
         ...(a.width != null ? { width: Math.max(0.05, Math.min(1, a.width)) } : {}),
         ...(a.fontSize != null ? { fontSize: Math.max(8, Math.min(32, a.fontSize)) } : {}),
+        ...(a.arrowTo ? { arrowTo: { x: Math.max(0, Math.min(1, a.arrowTo.x)), y: Math.max(0, Math.min(1, a.arrowTo.y)) } } : {}),
+        ...(a.tone && a.tone !== "neutral" ? { tone: a.tone } : {}),
       }));
     })(),
     analysis: (() => {
@@ -593,6 +597,12 @@ export function decodeChartLink(hash: string): ChartLink | null {
       const a = raw as Record<string, unknown>;
       if (typeof a.id !== "string" || typeof a.text !== "string") continue;
       if (typeof a.x !== "number" || typeof a.y !== "number") continue;
+      const ar = a.arrowTo as { x?: unknown; y?: unknown } | undefined;
+      const arrowTo =
+        ar && typeof ar.x === "number" && Number.isFinite(ar.x) && typeof ar.y === "number" && Number.isFinite(ar.y)
+          ? { x: Math.max(0, Math.min(1, ar.x)), y: Math.max(0, Math.min(1, ar.y)) }
+          : undefined;
+      const tone = a.tone === "accent" || a.tone === "warn" ? a.tone : undefined;
       anns.push({
         id: a.id.slice(0, 40),
         text: a.text.slice(0, 400),
@@ -600,6 +610,8 @@ export function decodeChartLink(hash: string): ChartLink | null {
         y: Math.max(0, Math.min(1, a.y)),
         ...(typeof a.width === "number" ? { width: a.width } : {}),
         ...(typeof a.fontSize === "number" ? { fontSize: a.fontSize } : {}),
+        ...(arrowTo ? { arrowTo } : {}),
+        ...(tone ? { tone } : {}),
       });
     }
     if (anns.length) link.annotations = anns;

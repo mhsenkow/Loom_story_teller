@@ -113,22 +113,39 @@ export function createDataLibrarySlice(
         },
       })),
     addCollectionPiece: (id, piece) =>
-      set((s) => ({
-        dataLibrary: {
-          ...s.dataLibrary,
-          collections: s.dataLibrary.collections.map((c) => {
-            if (c.id !== id) return c;
-            const key = piece.kind === "data" ? piece.ref : piece.id;
-            const exists = c.pieces.some((p) =>
-              p.kind === piece.kind && (p.kind === "data" ? p.ref : p.id) === key,
-            );
-            return touchCollection({
-              ...c,
-              pieces: exists ? c.pieces : [...c.pieces, piece].slice(0, 24),
-            });
-          }),
-        },
-      })),
+      set((s) => {
+        const target = s.dataLibrary.collections.find((c) => c.id === id);
+        if (!target) return s;
+        const key = piece.kind === "data" ? piece.ref : piece.id;
+        const exists = target.pieces.some((p) =>
+          p.kind === piece.kind && (p.kind === "data" ? p.ref : p.id) === key,
+        );
+        if (exists) {
+          return {
+            dataLibrary: {
+              ...s.dataLibrary,
+              collections: s.dataLibrary.collections.map((c) => (c.id === id ? touchCollection(c) : c)),
+            },
+          };
+        }
+        if (target.pieces.length >= 24) {
+          return {
+            toastMessage: "This collection is full (24 items max) — remove an item or start a new collection.",
+            toastShowUndo: false,
+            toastAssertive: true,
+          };
+        }
+        return {
+          dataLibrary: {
+            ...s.dataLibrary,
+            collections: s.dataLibrary.collections.map((c) =>
+              c.id === id
+                ? touchCollection({ ...c, pieces: [...c.pieces, piece] })
+                : c,
+            ),
+          },
+        };
+      }),
     removeCollectionPiece: (id, key) =>
       set((s) => ({
         dataLibrary: {

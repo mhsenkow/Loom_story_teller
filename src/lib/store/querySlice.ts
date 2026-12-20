@@ -41,9 +41,18 @@ export function createQuerySlice(set: Setter) {
     setNlQueryInput: (v: string) => set({ nlQueryInput: v }),
     ...createQueryLibrarySlice(set as never, (() => ({})) as never, undefined as never),
     setQueryViews: (views: QueryViewItem[]) => set({ queryViews: views.slice(0, 30) }),
-    addQueryView: (name: string, sql: string) =>
+    addQueryView: (name: string, sql: string, filePath?: string | null, fileName?: string | null) =>
       set((s) => ({
-        queryViews: [{ id: newLoomId("qv-"), name: name.trim() || "Query view", sql: sql.trim() }, ...s.queryViews.slice(0, 29)],
+        queryViews: [
+          {
+            id: newLoomId("qv-"),
+            name: name.trim() || "Query view",
+            sql: sql.trim(),
+            ...(filePath ?? s.selectedFile?.path ? { filePath: filePath ?? s.selectedFile?.path } : {}),
+            ...(fileName ?? s.selectedFile?.name ? { fileName: fileName ?? s.selectedFile?.name } : {}),
+          },
+          ...s.queryViews.slice(0, 29),
+        ],
       })),
     removeQueryView: (id: string) => set((s) => ({ queryViews: s.queryViews.filter((v) => v.id !== id) })),
     applyQueryView: (id: string) =>

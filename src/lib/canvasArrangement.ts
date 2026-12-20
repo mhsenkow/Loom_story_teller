@@ -29,6 +29,7 @@ export const ARRANGE_PLOT_KINDS = new Set([
 export const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
 export type ResizeHandle = "move" | "e" | "s" | "se";
+export type CanvasAnnotationTone = "neutral" | "accent" | "warn";
 export type CanvasAnnotation = {
   id: string;
   text: string;
@@ -36,6 +37,12 @@ export type CanvasAnnotation = {
   y: number;
   width?: number;
   fontSize?: number;
+  /** Optional data-space anchor hint when pinned to a data coordinate. */
+  anchor?: { dataX?: string | number; dataY?: number };
+  /** Optional leader arrow endpoint in normalized 0–1 stage coordinates. */
+  arrowTo?: { x: number; y: number };
+  /** Visual accent tone for the note border and leader arrow. */
+  tone?: CanvasAnnotationTone;
 };
 
 export function constrainRect(

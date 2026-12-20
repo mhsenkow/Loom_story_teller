@@ -413,4 +413,45 @@ describe("chart links", () => {
     expect(restored.sortOrder).toBe("label-asc");
     expect(restored.timeWindow).toBe("custom:2024-01-01..2024-03-31");
   });
+
+  it("round-trips annotation arrowTo and tone", () => {
+    const rec: ChartRecommendation = {
+      id: "ann-chart",
+      kind: "line",
+      title: "Annotated",
+      subtitle: "",
+      score: 1,
+      spec: {},
+      xField: "day",
+      yField: "val",
+      colorField: null,
+    };
+    const link = chartLinkFromState({
+      selectedFile: { path: "mock://sales.csv", name: "sales.csv" },
+      activeChart: rec,
+      chartAnnotations: {
+        "ann-chart": [
+          {
+            id: "a1",
+            text: "Peak",
+            x: 0.3,
+            y: 0.4,
+            arrowTo: { x: 0.5, y: 0.2 },
+            tone: "warn",
+          },
+        ],
+      },
+    })!;
+    const decoded = decodeChartLink(encodeChartLink(link))!;
+    expect(decoded.annotations).toEqual([
+      {
+        id: "a1",
+        text: "Peak",
+        x: 0.3,
+        y: 0.4,
+        arrowTo: { x: 0.5, y: 0.2 },
+        tone: "warn",
+      },
+    ]);
+  });
 });

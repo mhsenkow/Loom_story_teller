@@ -13,6 +13,7 @@ import { WordCloudControls } from "@/components/WordCloudControls";
 import { ChartColorInput } from "@/components/ChartColorInput";
 import { EncodingInfoTip } from "@/components/EncodingInfoTip";
 import { useChartTheme } from "@/components/useChartTheme";
+import { useLoomStore } from "@/lib/store";
 import { type ChartVisualSectionId, type ChartDefinition } from "@/lib/chartDefinitions";
 import { CHART_NUMBER_CONTROLS } from "@/lib/chartDefinitions/controls";
 import { emptyChartVisualOverrides } from "@/lib/lookSettingsDefaults";
@@ -63,7 +64,7 @@ export type ChartPanelVisualProps = {
   visualLocks: VisualShuffleLocks;
   visualSections: Record<string, boolean>;
   setVisualSections: Dispatch<SetStateAction<Record<string, boolean>>>;
-  chartAnnotations: Record<string, { id: string; text: string; x: number; y: number; width?: number; fontSize?: number }[]>;
+  chartAnnotations: Record<string, import("@/lib/canvasArrangement").CanvasAnnotation[]>;
   showSymbolEnc: boolean;
   isHeat: boolean;
   pushChartEditUndo: () => void;
@@ -926,16 +927,68 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                   Add note
                 </button>
                 {(chartAnnotations[activeChart.id] ?? []).map((a) => (
-                  <div key={a.id} className="flex items-center justify-between gap-1 text-2xs text-loom-text bg-loom-elevated/50 rounded px-2 py-1">
-                    <span className="truncate min-w-0">{a.text}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeChartAnnotation(activeChart.id, a.id)}
-                      className="shrink-0 text-loom-muted hover:text-loom-text"
-                      aria-label={`Remove note: ${a.text}`}
-                    >
-                      ×
-                    </button>
+                  <div key={a.id} className="space-y-1 text-2xs text-loom-text bg-loom-elevated/50 rounded px-2 py-1.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate min-w-0 font-medium">{a.text}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPromptDialog({
+                              title: "Edit note",
+                              defaultValue: a.text,
+                              confirmLabel: "Save",
+                              onConfirm: (next) => {
+                                if (next?.trim()) {
+                                  useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, { text: next.trim() });
+                                }
+                              },
+                            });
+                          }}
+                          className="text-loom-accent hover:underline"
+                          aria-label={`Edit note: ${a.text}`}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeChartAnnotation(activeChart.id, a.id)}
+                          className="text-loom-muted hover:text-loom-text"
+                          aria-label={`Remove note: ${a.text}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {(["neutral", "accent", "warn"] as const).map((tone) => (
+                        <button
+                          key={tone}
+                          type="button"
+                          aria-pressed={(a.tone ?? "neutral") === tone}
+                          onClick={() => useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, { tone })}
+                          className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                            (a.tone ?? "neutral") === tone
+                              ? "border-loom-accent bg-loom-accent/15 text-loom-accent"
+                              : "border-loom-border text-loom-muted hover:text-loom-text"
+                          }`}
+                        >
+                          {tone === "neutral" ? "Neutral" : tone === "accent" ? "Accent" : "Warn"}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hasArrow = Boolean(a.arrowTo);
+                          useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, {
+                            arrowTo: hasArrow ? null : { x: Math.min(0.95, a.x + 0.14), y: Math.min(0.95, a.y + 0.14) },
+                          });
+                        }}
+                        className="ml-auto px-1.5 py-0.5 rounded border border-loom-border text-[10px] text-loom-muted hover:text-loom-text"
+                      >
+                        {a.arrowTo ? "Clear arrow" : "Add arrow"}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </>),

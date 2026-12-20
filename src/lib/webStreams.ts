@@ -8,7 +8,7 @@
 
 import type { ColumnInfo } from "./store";
 import type { InspectResult, SourceKind, SourceStatus, StreamStatus } from "./tauri";
-import { SOURCE_BY_KIND, SOURCE_DEFS, effectivePollIntervalMs, sortRowsByOrderBy } from "./sourceRegistry";
+import { SOURCE_BY_KIND, SOURCE_DEFS, SOURCE_EXPLORE_ROWS, effectivePollIntervalMs, sortRowsByOrderBy } from "./sourceRegistry";
 import { treasuryDebt } from "../../workers/sourceTransforms";
 import { numOrNullVal, parseSourceRows, type Cell } from "./sourceParsers";
 import { sourcePayloadCacheable } from "./workerCatalogPolicy";
@@ -181,7 +181,7 @@ function statsFromRows(columns: string[], types: string[], rows: Cell[][]): Colu
   });
 }
 
-function snapshotFromBuffer(buf: BufferState, limit = 500, orderBy?: string, keepNewest = false): InspectResult {
+function snapshotFromBuffer(buf: BufferState, limit = SOURCE_EXPLORE_ROWS, orderBy?: string, keepNewest = false): InspectResult {
   // Match desktop DuckDB ORDER BY so Discover / Explore see the same “top” rows.
   // History feeds (oldest → newest) keep their most recent rows when limited.
   const sorted = orderBy ? sortRowsByOrderBy(buf.rows, buf.columns, orderBy) : null;

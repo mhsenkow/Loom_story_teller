@@ -104,7 +104,22 @@ export function createTableSlice(set: Setter) {
     setTableViews: (views: TableViewItem[]) => set({ tableViews: views.slice(0, 20) }),
     addTableView: (name: string, visibleColumns: string[] | null, columnOrder: string[] | null, columnFilters: Record<string, string>, querySql?: string | null, snapshotData?: TableViewItem["snapshotData"]) =>
       set((s) => ({
-        tableViews: [{ id: newLoomId("v-"), name: name.trim() || "View", visibleColumns, columnOrder, columnFilters: { ...columnFilters }, querySql, snapshotData }, ...s.tableViews.slice(0, 19)],
+        tableViews: [
+          {
+            id: newLoomId("v-"),
+            name: name.trim() || "View",
+            visibleColumns,
+            columnOrder,
+            columnFilters: { ...columnFilters },
+            ...(s.selectedFile?.path ? { filePath: s.selectedFile.path } : {}),
+            ...(s.selectedFile?.name ? { fileName: s.selectedFile.name } : {}),
+            ...(s.tableSortColumn ? { sortColumn: s.tableSortColumn } : {}),
+            ...(s.tableSortDir ? { sortDir: s.tableSortDir } : {}),
+            querySql,
+            snapshotData,
+          },
+          ...s.tableViews.slice(0, 19),
+        ],
       })),
     removeTableView: (id: string) => set((s) => ({ tableViews: s.tableViews.filter((v) => v.id !== id) })),
     applyTableView: (id: string) =>
@@ -114,6 +129,8 @@ export function createTableSlice(set: Setter) {
         const updateData: Partial<LoomState> = {
           tablePrefs: { visibleColumns: v.visibleColumns, columnOrder: v.columnOrder },
           tableColumnFilters: v.columnFilters,
+          ...(v.sortColumn !== undefined ? { tableSortColumn: v.sortColumn } : {}),
+          ...(v.sortDir !== undefined ? { tableSortDir: v.sortDir } : {}),
           viewMode: "explorer" as ViewMode,
           dashboardsExpanded: false,
         };

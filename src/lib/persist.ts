@@ -255,6 +255,11 @@ export interface TableViewItem {
   visibleColumns: string[] | null;
   columnOrder: string[] | null;
   columnFilters: Record<string, string>;
+  filePath?: string | null;
+  fileName?: string | null;
+  sortColumn?: string | null;
+  sortDir?: "asc" | "desc" | null;
+  querySql?: string | null;
 }
 
 export function getTableViews(): TableViewItem[] {
@@ -271,17 +276,21 @@ export function getTableViews(): TableViewItem[] {
 export function setPersistedTableViews(
   items: Array<
     TableViewItem & {
-      querySql?: string | null;
       snapshotData?: unknown;
     }
   >,
 ): boolean {
-  const slim = items.slice(0, 20).map(({ id, name, visibleColumns, columnOrder, columnFilters }) => ({
+  const slim = items.slice(0, 20).map(({ id, name, visibleColumns, columnOrder, columnFilters, filePath, fileName, sortColumn, sortDir, querySql }) => ({
     id,
     name,
     visibleColumns,
     columnOrder,
     columnFilters,
+    ...(filePath ? { filePath } : {}),
+    ...(fileName ? { fileName } : {}),
+    ...(sortColumn ? { sortColumn } : {}),
+    ...(sortDir ? { sortDir } : {}),
+    ...(querySql ? { querySql } : {}),
   }));
   return safeSetItem(KEY_TABLE_VIEWS, JSON.stringify(slim));
 }
@@ -315,6 +324,8 @@ export interface QueryViewItemPersist {
   id: string;
   name: string;
   sql: string;
+  filePath?: string | null;
+  fileName?: string | null;
 }
 
 export function getQueryViews(): QueryViewItemPersist[] {

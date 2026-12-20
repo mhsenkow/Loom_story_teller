@@ -19,6 +19,7 @@ import {
 import {
   browseCollections,
   brokenPieces,
+  collectionExpiresAt,
   collectionFiltersActive,
   collectionLife,
   COLLECTION_SPANS,
@@ -73,6 +74,7 @@ export function DataCollections() {
   const [browse, setBrowse] = useState<CollectionBrowse>(DEFAULT_COLLECTION_BROWSE);
   const [openId, setOpenId] = useState<string | null>(null);
   const [addQuery, setAddQuery] = useState("");
+  const [chartSearch, setChartSearch] = useState("");
   const [addTopics, setAddTopics] = useState<SourceTopic[]>([]);
   const [addWhere, setAddWhere] = useState<FeedWhere[]>([]);
   const [addFresh, setAddFresh] = useState<CatalogFreshness[]>([]);
@@ -369,6 +371,28 @@ export function DataCollections() {
                     {dataN} {dataN === 1 ? "dataset" : "datasets"} · {chartN}{" "}
                     {chartN === 1 ? "chart" : "charts"} · {collectionLife(c)}
                   </p>
+                  {(() => {
+                    const exp = collectionExpiresAt(c);
+                    const daysLeft = Number.isFinite(exp) ? Math.ceil((exp - Date.now()) / 86_400_000) : null;
+                    if (daysLeft === null || daysLeft > 14) return null;
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded border border-loom-warning/40 bg-loom-warning/10 px-2 py-1 text-2xs text-loom-text" role="status">
+                        <span>
+                          Expiring in {Math.max(1, daysLeft)} day{daysLeft === 1 ? "" : "s"}
+                        </span>
+                        <button
+                          type="button"
+                          className="text-loom-accent underline font-medium"
+                          onClick={() => {
+                            setCollectionSpan(c.id, c.span);
+                            setToast(`Renewed “${c.intent}”`);
+                          }}
+                        >
+                          Renew
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {broken.length > 0 && (
                     <p className="text-xs text-loom-danger mt-1">
                       {broken.length === 1
@@ -611,23 +635,47 @@ export function DataCollections() {
                       ))}
                     </ul>
                   )}
+                  {(() => {
+                    const availableCharts = charts.filter((v) => !c.pieces.some((p) => p.kind === "chart" && p.id === v.id));
+                    if (!availableCharts.length) return null;
+                    const q = chartSearch.trim().toLowerCase();
+                    const filteredCharts = q
+                      ? availableCharts.filter((v) => v.name.toLowerCase().includes(q) || v.fileName.toLowerCase().includes(q))
+                      : availableCharts;
+                    return (
+                      <div className="space-y-1.5">
+                        {availableCharts.length > 3 && (
+                          <input
+                            type="search"
+                            aria-label={`Search saved charts for ${c.intent}`}
+                            value={chartSearch}
+                            onChange={(e) => setChartSearch(e.target.value)}
+                            placeholder="Filter saved charts…"
+                            className="loom-input text-xs py-1 px-2 w-full max-w-xs"
+                          />
+                        )}
+                        <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                          {filteredCharts.map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              className="library-micro"
+                              onClick={() => {
+                                addCollectionPiece(c.id, { kind: "chart", id: v.id, name: v.name });
+                                setToast(`${v.name} joined “${c.intent}”.`);
+                              }}
+                            >
+                              + chart {v.name}
+                            </button>
+                          ))}
+                          {!filteredCharts.length && (
+                            <span className="text-2xs text-loom-muted">No matching charts.</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="flex flex-wrap gap-2">
-                    {charts
-                      .filter((v) => !c.pieces.some((p) => p.kind === "chart" && p.id === v.id))
-                      .slice(0, 3)
-                      .map((v) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          className="library-micro"
-                          onClick={() => {
-                            addCollectionPiece(c.id, { kind: "chart", id: v.id, name: v.name });
-                            setToast(`${v.name} joined “${c.intent}”.`);
-                          }}
-                        >
-                          + chart {v.name}
-                        </button>
-                      ))}
                     <button
                       type="button"
                       className="loom-btn-ghost min-h-11"
