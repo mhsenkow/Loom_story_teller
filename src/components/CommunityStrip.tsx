@@ -76,7 +76,9 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
     const story = storyByKey.get(item.key);
     if (story) return onOpenStory(story);
     // No local story and no way to rebuild it here (e.g. Wikipedia Live): show the conversation.
-    if (!item.link || !isSourceKind(item.kind)) return openThread({ key: item.key, title: titleOf(item.key, item.link) });
+    if (!item.link || !isSourceKind(item.kind)) {
+      return openThread({ key: item.key, title: titleOf(item.key, item.link), link: item.link ?? undefined, kind: item.kind });
+    }
     onDismissDiscover();
     void openSourceChart(item.kind, item.link);
   };
@@ -132,7 +134,10 @@ export function CommunityStrip({ stories, onOpenStory, onBrowse, onDismissDiscov
                   <button
                     type="button"
                     aria-label={`View discussion on ${title}`}
-                    onClick={() => openThread({ key: c.key, title, link: c.link ?? undefined })}
+                    onClick={() => {
+                      const kind = storyByKey.get(c.key)?.kind ?? (c.key.split(":")[0] || undefined);
+                      openThread({ key: c.key, title, link: c.link ?? undefined, kind });
+                    }}
                   >
                     <span className="community-chatter-body">“{c.body}”</span>
                     <span className="community-chatter-meta">

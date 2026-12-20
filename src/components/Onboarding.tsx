@@ -1126,6 +1126,41 @@ export function Onboarding() {
     [stories, pendingStories],
   );
 
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; clear: () => void }[] = [];
+    if (chartFilter !== "all") {
+      const label = chartFilter === "maps"
+        ? "Maps & globes"
+        : chartFilter.startsWith("family:")
+          ? (DISCOVER_FAMILIES[chartFilter.slice(7) as keyof typeof DISCOVER_FAMILIES]?.label ?? chartFilter.slice(7))
+          : discoverChartLabel(chartFilter);
+      chips.push({ key: "chart", label, clear: () => setChartFilter("all") });
+    }
+    if (categoryFilter !== "all") {
+      chips.push({ key: "category", label: categoryFilter, clear: () => setCategoryFilter("all") });
+    }
+    if (subjectFilter !== "all") {
+      chips.push({ key: "subject", label: subjectFilter.replace(/_/g, " "), clear: () => setSubjectFilter("all") });
+    }
+    if (sourceFilter !== "all") {
+      const srcLabel = sources.find((s) => s.kind === sourceFilter)?.fileName ?? sourceFilter;
+      chips.push({ key: "source", label: srcLabel, clear: () => setSourceFilter("all") });
+    }
+    if (settingFilter !== "all") {
+      const setLabel = DISCOVER_SETTING_FILTERS.find((s) => s.value === settingFilter)?.label ?? settingFilter;
+      chips.push({ key: "setting", label: setLabel, clear: () => setSettingFilter("all") });
+    }
+    if (search.trim() !== "") {
+      chips.push({ key: "search", label: `“${search.trim()}”`, clear: () => setSearch("") });
+    }
+    if (sortMode !== "score") {
+      chips.push({ key: "sort", label: SORT_LABELS[sortMode], clear: () => setSortMode("score") });
+    }
+    return chips;
+  }, [chartFilter, categoryFilter, subjectFilter, sourceFilter, settingFilter, search, sortMode, sources]);
+
+  const isCommunitySort = (COMMUNITY_SORTS as readonly string[]).includes(sortMode);
+
   if (show !== true || whatsNewOpen) return null;
   const showFilters = stories.length > 0;
   const statusLine = filtersActive
@@ -1270,6 +1305,58 @@ export function Onboarding() {
           <p id="onboarding-desc" className="sr-only">
             Fresh perspectives on open data. Pick a chart. Make it yours.
           </p>
+          {showFilters && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="discover-search flex-1 min-w-[12rem] max-w-md">
+                <span className="sr-only">
+                  Search stories, sources, charts, and settings
+                </span>
+                <input
+                  type="search"
+                  aria-label="Search stories, sources, charts, and settings"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Find a story, chart, or setting…"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    className="discover-search-clear"
+                    aria-label="Clear search"
+                    onClick={() => setSearch("")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+                <span aria-hidden className="discover-search-icon">
+                  ⌕
+                </span>
+              </label>
+              {!filtersOpen && activeFilterChips.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Active filters">
+                  {activeFilterChips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={chip.clear}
+                      aria-label={`Remove filter ${chip.label}`}
+                      className="inline-flex items-center gap-1 rounded-full border border-loom-accent/50 bg-loom-accent/10 px-2.5 py-0.5 text-2xs text-loom-accent hover:bg-loom-accent/20"
+                    >
+                      <span>{chip.label}</span>
+                      <span aria-hidden>×</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-2xs text-loom-muted hover:text-loom-text underline underline-offset-2 px-1"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {showFilters && (
             <div
               id="discover-filters"
@@ -1490,6 +1577,25 @@ export function Onboarding() {
                 onDismissDiscover={dismiss}
               />
             )}
+            {socialEnabled && isCommunitySort && (
+              <nav aria-label="Community views" className="community-strip-links flex flex-wrap items-center gap-1.5 mb-3">
+                {(["score", ...COMMUNITY_SORTS] as SortMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={sortMode === mode}
+                    onClick={() => setSortMode(mode)}
+                    className={`rounded-full border px-2.5 py-1 text-2xs transition-colors ${
+                      sortMode === mode
+                        ? "border-loom-accent bg-loom-accent/15 text-loom-accent font-medium"
+                        : "border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
+                    }`}
+                  >
+                    {mode === "score" ? "Recommended" : SORT_LABELS[mode]}
+                  </button>
+                ))}
+              </nav>
+            )}
             <ul
               ref={galleryRef}
               id="onboarding-stories"
@@ -1536,6 +1642,8 @@ export function Onboarding() {
                       variants={group.stories}
                       groupId={group.id}
                       onChooseVariant={chooseVariant}
+                      onFilterCategory={(cat) => setCategoryFilter(cat)}
+                      onFilterSource={(src) => setSourceFilter(src)}
                     />
                   </li>
                 );
@@ -1643,31 +1751,6 @@ export function Onboarding() {
               </p>
             </details>
           </div>
-          <label className="discover-search">
-            <span className="sr-only">
-              Search stories, sources, charts, and settings
-            </span>
-            <input
-              type="search"
-              aria-label="Search stories, sources, charts, and settings"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Find a story, chart, or setting…"
-            />
-            {search ? (
-              <button
-                type="button"
-                className="discover-search-clear"
-                aria-label="Clear search"
-                onClick={() => setSearch("")}
-              >
-                ×
-              </button>
-            ) : null}
-            <span aria-hidden className="discover-search-icon">
-              ⌕
-            </span>
-          </label>
         </footer>
       )}
     </Dialog>

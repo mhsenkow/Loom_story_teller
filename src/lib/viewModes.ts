@@ -16,10 +16,10 @@ export const VIEW_MODES: { key: ViewMode; label: string; short: string; shortcut
   { key: "monitor", label: "Monitor", short: "Watch", shortcut: "5" },
 ];
 
-/** True when the tab strip shows short names (matches the `sm:hidden` span in TopBar). */
+/** True when the tab strip shows short names (matches the `xl:hidden` span in TopBar). */
 export function tabsShowShortNames(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(max-width: 639.98px)").matches;
+  return window.matchMedia("(max-width: 1279.98px)").matches;
 }
 
 /** The tab name the person sees right now: short on phones, full label otherwise. */

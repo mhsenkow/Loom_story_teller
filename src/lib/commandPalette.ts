@@ -26,6 +26,11 @@ export type CommandPaletteActionId =
   | "view:monitor"
   | "chrome:share"
   | "chrome:whats-new"
+  | "chrome:discover"
+  | "chrome:library"
+  | "chrome:collections"
+  | "chrome:combinations"
+  | "chrome:dashboards"
   | "chrome:settings"
   | "chrome:shortcuts"
   | "chrome:sidebar"
@@ -143,6 +148,46 @@ const STATIC_ITEMS: CommandPaletteItem[] = [
     hint: "Recent Loom changes",
     keywords: ["whats new", "what's new", "changelog", "release notes"],
     weight: 3,
+  },
+  {
+    id: "chrome:discover",
+    label: "Open Discover",
+    hint: "Fresh stories from live feeds",
+    chip: "discover",
+    keywords: ["discover", "stories", "explore feeds", "whats interesting", "what's interesting"],
+    weight: 7,
+  },
+  {
+    id: "chrome:library",
+    label: "Open Data library",
+    hint: "Uploads · open data · live feeds",
+    chip: "library",
+    keywords: ["library", "data library", "my data", "add data", "datasets", "upload"],
+    weight: 6,
+  },
+  {
+    id: "chrome:collections",
+    label: "Open Collections",
+    hint: "Saved sources & temporary folders",
+    chip: "collections",
+    keywords: ["collections", "saved", "bookmarks", "folders"],
+    weight: 5,
+  },
+  {
+    id: "chrome:combinations",
+    label: "Open Combinations",
+    hint: "Reusable source joins",
+    chip: "combinations",
+    keywords: ["combinations", "join", "joins", "recipes", "combine"],
+    weight: 5,
+  },
+  {
+    id: "chrome:dashboards",
+    label: "Open Dashboards",
+    hint: "Saved boards & story cards",
+    chip: "dashboards",
+    keywords: ["dashboards", "dashboard", "board", "boards", "story cards"],
+    weight: 6,
   },
   {
     id: "chrome:settings",

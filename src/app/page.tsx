@@ -85,6 +85,7 @@ const VizSwipeDeck = dynamic(() => import("@/components/VizSwipeDeck").then((m) 
 const PromptDialog = dynamic(() => import("@/components/PromptDialog").then((m) => m.PromptDialog), { ssr: false });
 const FeedbackNotes = dynamic(() => import("@/components/FeedbackNotes").then((m) => m.FeedbackNotes), { ssr: false });
 const CommunityThread = dynamic(() => import("@/components/CommunityThread").then((m) => m.CommunityThread), { ssr: false });
+const GlobalFileDropOverlay = dynamic(() => import("@/components/GlobalFileDropOverlay").then((m) => m.GlobalFileDropOverlay), { ssr: false });
 
 function OccasionalOverlays() {
   const shareSheetOpen = useLoomStore((s) => s.shareSheetOpen);
@@ -100,6 +101,7 @@ function OccasionalOverlays() {
       {promptDialog && <PromptDialog />}
       {socialOpen && <CommunityThread />}
       <FeedbackNotes />
+      <GlobalFileDropOverlay />
     </>
   );
 }

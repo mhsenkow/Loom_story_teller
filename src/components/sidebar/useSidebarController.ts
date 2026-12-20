@@ -24,7 +24,14 @@ import { WEB_VAULT_LABEL, WEB_VAULT_PATH, canLinkDeviceFolder, clearLinkedDirect
 import { reconcileLinkedFolder, formatLinkedFolderReconcileToast, type LinkedFileFingerprint } from "@/lib/linkedFolderReconcile";
 import { formatWebBatchImportToast } from "@/lib/webBatchImport";
 import { ipcErrorMessage, leaveSourcesShowChart } from "./shared";
-import { LOOM_LOAD_CSV_EVENT, LOOM_OPEN_RECENT_EVENT, type LoomLoadCsvDetail, type LoomOpenRecentDetail } from "@/lib/loomDatasetEvents";
+import {
+  LOOM_INGEST_FILES_EVENT,
+  LOOM_LOAD_CSV_EVENT,
+  LOOM_OPEN_RECENT_EVENT,
+  type LoomIngestFilesDetail,
+  type LoomLoadCsvDetail,
+  type LoomOpenRecentDetail,
+} from "@/lib/loomDatasetEvents";
 
 export function useSidebarController() {
   const {
@@ -794,6 +801,8 @@ export function useSidebarController() {
   openRecentRef.current = handleOpenRecentFile;
   const loadCsvRef = useRef(handleLoadRemoteCsv);
   loadCsvRef.current = handleLoadRemoteCsv;
+  const ingestFilesRef = useRef(ingestBrowserFiles);
+  ingestFilesRef.current = ingestBrowserFiles;
 
   useEffect(() => {
     const onRecent = (e: Event) => {
@@ -810,11 +819,18 @@ export function useSidebarController() {
         sourceHome: detail.sourceHome,
       });
     };
+    const onIngest = (e: Event) => {
+      const detail = e instanceof CustomEvent ? (e.detail as LoomIngestFilesDetail | undefined) : undefined;
+      if (!detail?.files?.length) return;
+      void ingestFilesRef.current(detail.files);
+    };
     window.addEventListener(LOOM_OPEN_RECENT_EVENT, onRecent);
     window.addEventListener(LOOM_LOAD_CSV_EVENT, onCsv);
+    window.addEventListener(LOOM_INGEST_FILES_EVENT, onIngest);
     return () => {
       window.removeEventListener(LOOM_OPEN_RECENT_EVENT, onRecent);
       window.removeEventListener(LOOM_LOAD_CSV_EVENT, onCsv);
+      window.removeEventListener(LOOM_INGEST_FILES_EVENT, onIngest);
     };
   }, []);
 

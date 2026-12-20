@@ -233,8 +233,16 @@ export default function SettingsTab() {
           <WorkspaceBackupControls />
           <StorageUsageManager />
           <Button variant="danger" size="sm" className="w-full justify-center min-h-11" onClick={() => {
-            if (typeof window !== "undefined" && !window.confirm("Reset all local data on this device? This clears saved uploads, linked folder access, preferences, dashboards, saved views, and local monitors.")) return;
-            void clearRetainedLocalData().then(() => setToast("Reset all local data on this device"));
+            useLoomStore.getState().setPromptDialog({
+              title: "Reset all local data on this device?",
+              message: "This clears saved uploads, linked folder access, preferences, dashboards, saved views, and local monitors.",
+              confirmLabel: "Reset all data",
+              onConfirm: async (val) => {
+                if (val === null) return;
+                await clearRetainedLocalData();
+                setToast("Reset all local data on this device");
+              },
+            });
           }}>
             Reset all local data
           </Button>

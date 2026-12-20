@@ -131,11 +131,20 @@ export function WebSessionResume() {
 
     if (chartLink && !sharedSrc?.startsWith("stream://")) {
       if (chartLink.url) {
-        if (typeof window !== "undefined" && !window.confirm(remoteCsvLoadPrompt(chartLink.url))) {
-          waitForFileToast(chartLink);
-          return;
-        }
-        void openSharedCsv(chartLink.src, chartLink.url);
+        const csvUrl = chartLink.url;
+        const csvSrc = chartLink.src;
+        useLoomStore.getState().setPromptDialog({
+          title: "Open remote CSV from shared link?",
+          message: remoteCsvLoadPrompt(csvUrl),
+          confirmLabel: "Open CSV",
+          onConfirm: (val) => {
+            if (val === null) {
+              waitForFileToast(chartLink);
+              return;
+            }
+            void openSharedCsv(csvSrc, csvUrl);
+          },
+        });
       } else waitForFileToast(chartLink);
       return;
     }
@@ -148,17 +157,34 @@ export function WebSessionResume() {
     // LOOM-416: never hammer a remote feed on a cold offline start — keep
     // local uploads usable and retry this one source when we reconnect.
     let pendingOffline = false;
+    let cancelled = false;
+    const kindForLabel = path.replace(/^stream:\/\//, "");
+    const labelForReconnect = STREAM_NAMES[kindForLabel] ?? kindForLabel;
+    useLoomStore.getState().setReconnectingLabel(labelForReconnect);
+    const clearReconnect = () => {
+      if (useLoomStore.getState().reconnectingLabel === labelForReconnect) {
+        useLoomStore.getState().setReconnectingLabel(null);
+      }
+    };
+    const onCancelReconnect = () => {
+      cancelled = true;
+      pendingOffline = false;
+      clearReconnect();
+    };
+    window.addEventListener("loom:cancel-reconnect", onCancelReconnect);
+
     const resumeStream = async () => {
-      {
-        // Startup precedence (startupIntent.ts) keeps Onboarding closed whenever a
-        // saved session exists, so there's no discover sheet to wait for here.
-        if (useLoomStore.getState().selectedFile) return;
+      try {
+        if (cancelled || useLoomStore.getState().selectedFile) {
+          clearReconnect();
+          return;
+        }
 
         const kind = path.replace(/^stream:\/\//, "");
         const name = STREAM_NAMES[kind] ?? kind;
         /** Say we tried — otherwise a down feed just lands on an empty start screen. */
         const feedDown = async () => {
-          if (useLoomStore.getState().selectedFile) return;
+          if (cancelled || useLoomStore.getState().selectedFile) return;
           const { setToast } = useLoomStore.getState();
           if (chartLink) {
             setToast("Couldn’t reach the live feed for this shared chart — try again in a moment");
@@ -170,7 +196,7 @@ export function WebSessionResume() {
           } catch {
             /* health is optional */
           }
-          if (useLoomStore.getState().selectedFile) return;
+          if (cancelled || useLoomStore.getState().selectedFile) return;
           setToast(note ? `Couldn’t reopen ${name}. ${note}` : `Couldn’t reopen ${name} — the feed isn’t answering right now`);
         };
         try {
@@ -180,11 +206,11 @@ export function WebSessionResume() {
             // before calling it down (a saved session too, not just shared links).
             let snap = await new Promise<Awaited<ReturnType<typeof streamSnapshot>>>((r) => setTimeout(() => r(streamSnapshot(500)), 800));
             for (let i = 0; i < 6 && !snap.sample.rows.length; i++) {
-              if (useLoomStore.getState().selectedFile) return;
+              if (cancelled || useLoomStore.getState().selectedFile) return;
               await new Promise((r) => setTimeout(r, 800));
               snap = await streamSnapshot(500);
             }
-            if (useLoomStore.getState().selectedFile) return;
+            if (cancelled || useLoomStore.getState().selectedFile) return;
             if (!snap.sample.rows.length) {
               await feedDown();
               return;
@@ -208,6 +234,7 @@ export function WebSessionResume() {
 
           await sourceStart(kind as SourceKind);
           const snap = await sourceSnapshot(kind as SourceKind, SOURCE_EXPLORE_ROWS);
+          if (cancelled || useLoomStore.getState().selectedFile) return;
           if (!snap.sample.rows.length) {
             await feedDown();
             return;
@@ -230,12 +257,20 @@ export function WebSessionResume() {
           /* leave empty shell — Chart CTA still works */
           await feedDown();
         }
+      } finally {
+        clearReconnect();
       }
     };
 
     const id = window.setTimeout(() => {
       void (async () => {
+        if (cancelled || useLoomStore.getState().selectedFile) {
+          clearReconnect();
+          return;
+        }
         if (!(await probeConnection())) {
+          if (cancelled) return;
+          clearReconnect();
           pendingOffline = true;
           const st = useLoomStore.getState();
           if (!st.selectedFile) {
@@ -245,12 +280,14 @@ export function WebSessionResume() {
           }
           return;
         }
+        if (cancelled) return;
         await resumeStream();
       })();
     }, 600);
     const onReconnect = () => {
-      if (!pendingOffline) return;
+      if (!pendingOffline || cancelled) return;
       pendingOffline = false;
+      useLoomStore.getState().setReconnectingLabel(labelForReconnect);
       void resumeStream();
     };
     window.addEventListener(RECONNECTED_EVENT, onReconnect);
@@ -258,6 +295,8 @@ export function WebSessionResume() {
     return () => {
       window.clearTimeout(id);
       window.removeEventListener(RECONNECTED_EVENT, onReconnect);
+      window.removeEventListener("loom:cancel-reconnect", onCancelReconnect);
+      clearReconnect();
     };
   }, []);
 

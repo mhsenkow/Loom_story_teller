@@ -106,7 +106,7 @@ export function useSidebarOverlays(): boolean {
 }
 
 /** Phone sheet height while editing a chart live (chart re-fits above it). */
-export const MOBILE_LIVE_EDIT_SHEET = "clamp(14rem, calc(100dvh - 25rem), 48dvh)";
+export const MOBILE_LIVE_EDIT_SHEET = "clamp(11rem, 42dvh, 18rem)";
 
 /**
  * Phone + Chart view + Chart/Smart panel open: the panel becomes a shorter,
@@ -114,8 +114,8 @@ export const MOBILE_LIVE_EDIT_SHEET = "clamp(14rem, calc(100dvh - 25rem), 48dvh)
  */
 export function useMobileLiveEdit(): boolean {
   const isMobile = useIsMobile();
-  // The sheet needs room for its navigation and usable controls below it.
-  const hasPreviewRoom = useMediaQuery("(min-height: 740px)");
+  // Keep live-edit active on compact and landscape phones (e.g. iPhone SE 667px).
+  const hasPreviewRoom = useMediaQuery("(min-height: 560px)");
   const live = useLoomStore(
     (s) => s.panelOpen && s.viewMode === "chart" && s.panelTab === "chart" && (s.chartPanelSection === "encoding" || s.chartPanelSection === "visual"),
   );

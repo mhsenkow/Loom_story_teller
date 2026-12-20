@@ -15,6 +15,13 @@ import { VoteControl } from "@/components/VoteControl";
 import { useLoomStore } from "@/lib/store";
 import { defaultSocialName } from "@/lib/socialIdentity";
 import { formatSocialAgo } from "@/lib/socialRank";
+import { isSourceKind } from "@/lib/sourceRegistry";
+import { openSourceChart } from "@/lib/openSourceChart";
+import { decodeChartLink } from "@/lib/chartLink";
+import { CURATED_OPEN_PACKS } from "@/lib/curatedPacks";
+import { requestLoadRemoteCsv } from "@/lib/loomDatasetEvents";
+import { streamStart, streamSnapshot } from "@/lib/tauri";
+import { activateDataset } from "@/lib/datasetPipeline";
 import EmptyState from "@/components/EmptyState";
 
 const MAX = 400;
@@ -57,6 +64,50 @@ export function CommunityThread() {
     if (ok) setDraft("");
   };
 
+  const canOpenChart = Boolean(
+    open.link &&
+      ((open.kind && isSourceKind(open.kind)) ||
+        open.kind === "wiki" ||
+        open.link.includes("pack:")),
+  );
+
+  const openLinkedChart = async () => {
+    if (!open.link) return;
+    if (open.kind && isSourceKind(open.kind)) {
+      close();
+      await openSourceChart(open.kind, open.link);
+      return;
+    }
+    const decoded = decodeChartLink(open.link);
+    if (open.kind === "wiki" || decoded?.src === "stream://wiki") {
+      close();
+      if (decoded) useLoomStore.getState().setChartLink(decoded);
+      await streamStart();
+      const snap = await streamSnapshot(500);
+      if (snap.sample.rows.length) {
+        activateDataset({
+          file: { path: "stream://wiki", name: "Wikipedia Live", extension: "stream", row_count: snap.sample.total_rows, size_bytes: 0 },
+          stats: snap.stats,
+          sample: snap.sample,
+          shortlist: { type: "stream" },
+          extra: { viewMode: "chart" },
+        });
+      }
+      return;
+    }
+    const packMatch = decoded?.src?.match(/^pack:(.+)$/);
+    const pack = packMatch ? CURATED_OPEN_PACKS.find((p) => p.id === packMatch[1]) : undefined;
+    if (pack?.url) {
+      close();
+      if (decoded) useLoomStore.getState().setChartLink(decoded);
+      requestLoadRemoteCsv({
+        url: pack.url,
+        filename: `${pack.id}.csv`,
+        sourceCredit: pack.source,
+      });
+    }
+  };
+
   return (
     <Dialog open onClose={close} labelledBy="community-thread-title" initialFocusRef={inputRef} zIndex={220} panelClassName="community-thread">
       <header className="community-thread-head">
@@ -73,7 +124,16 @@ export function CommunityThread() {
 
       <div className="community-thread-vote">
         <VoteControl socialKey={open.key} meta={meta} variant="stage" showComments={false} />
-        <span className="text-2xs text-loom-muted">Votes decide which charts people see first.</span>
+        <span className="text-2xs text-loom-muted flex-1">Votes decide which charts people see first.</span>
+        {canOpenChart && (
+          <button
+            type="button"
+            className="loom-btn-primary text-xs min-h-9 px-3 shrink-0"
+            onClick={() => void openLinkedChart()}
+          >
+            Open chart →
+          </button>
+        )}
       </div>
 
       <form
@@ -209,7 +269,15 @@ export function CommunityThread() {
                     type="button"
                     aria-label="Delete your comment"
                     onClick={() => {
-                      if (window.confirm("Delete this comment? This can’t be undone.")) void remove(open.key, c.id);
+                      useLoomStore.getState().setPromptDialog({
+                        title: "Delete this comment?",
+                        message: "This can’t be undone.",
+                        confirmLabel: "Delete",
+                        onConfirm: (val) => {
+                          if (val === null) return;
+                          void remove(open.key, c.id);
+                        },
+                      });
                     }}
                   >
                     Delete

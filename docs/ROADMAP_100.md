@@ -62,42 +62,42 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Clear `dashboardsExpanded: false` inside `setViewMode` (or in all view-switching handlers).
   - **Done when:** Clicking Explorer/Chart/Query/Dive/Monitor or pressing `1`–`5` immediately exits `DashboardCanvas` to the chosen view.
 
-- [ ] **1.06** `[P1 | S | Ingest UX]` **Add window-level drag-and-drop file upload and visible dropzone**
+- [x] **1.06** `[P1 | S | Ingest UX]` **Add window-level drag-and-drop file upload and visible dropzone**
   - **Files:** [page.tsx](../src/app/page.tsx), [DataRegionView.tsx](../src/components/sidebar/DataRegionView.tsx#L314-L354), [StartHere.tsx](../src/components/StartHere.tsx)
   - **Fix:** Add a window-level `dragover`/`drop` overlay (ignoring internal drag payloads) that routes dropped CSV/TSV/JSON/NDJSON/Parquet/XLSX files into `ingestBrowserFiles` (web) or native inspect (desktop), plus an explicit drop target in `Add data`.
   - **Done when:** Dragging a CSV/Parquet file from Finder/Explorer onto Loom shows a drop overlay and loads the file without navigating away.
 
-- [ ] **1.07** `[P1 | S | iPad/Tablet]` **Fix iPad Pro landscape (`1100px–1399px`) Sidebar modal-vs-inline mismatch**
+- [x] **1.07** `[P1 | S | iPad/Tablet]` **Fix iPad Pro landscape (`1100px–1399px`) Sidebar modal-vs-inline mismatch**
   - **Files:** [Sidebar.tsx](../src/components/Sidebar.tsx#L104-L152), [DataRegionView.tsx](../src/components/sidebar/DataRegionView.tsx#L241), [shellLayout.ts](../src/lib/shellLayout.ts#L26-L49)
   - **Fix:** Drive Sidebar's overlay positioning, backdrop visibility, and close `×` button from `sidebarOverlays` (or `[data-shell-mode]`) instead of hardcoded `min-[1100px]` CSS breakpoints.
   - **Done when:** Touch tablets at 1133–1366px render Sidebar consistently as a dismissible overlay with backdrop and close button.
 
-- [ ] **1.08** `[P1 | S | Mobile/A11y]` **Replace all 6 blocking `window.prompt()` / `window.confirm()` calls with accessible dialogs**
+- [x] **1.08** `[P1 | S | Mobile/A11y]` **Replace all 6 blocking `window.prompt()` / `window.confirm()` calls with accessible dialogs**
   - **Files:** [DashboardsTab.tsx](../src/components/detail/DashboardsTab.tsx#L660-L680), [ExportTab.tsx](../src/components/detail/ExportTab.tsx#L397), [CommunityThread.tsx](../src/components/CommunityThread.tsx#L212), [CommunitySettings.tsx](../src/components/detail/CommunitySettings.tsx#L76), [WebSessionResume.tsx](../src/components/WebSessionResume.tsx#L131)
   - **Fix:** Route every native prompt/confirm through `setPromptDialog` or a shared accessible confirm `Dialog` component.
   - **Done when:** Zero `window.prompt` or `window.confirm` calls remain in `src/components/`, and KPI/Note creation + destructive confirms work in WKWebView/Capacitor.
 
-- [ ] **1.09** `[P1 | S | Navigation]` **Add persistent Discover entry on Desktop & Web + expand `CommandPalette` destinations**
+- [x] **1.09** `[P1 | S | Navigation]` **Add persistent Discover entry on Desktop & Web + expand `CommandPalette` destinations**
   - **Files:** [FilesView.tsx](../src/components/sidebar/FilesView.tsx#L93-L101), [TopBar.tsx](../src/components/TopBar.tsx#L167-L172), [commandPalette.ts](../src/lib/commandPalette.ts#L89-L189), [CommandPalette.tsx](../src/components/CommandPalette.tsx)
   - **Fix:** Remove the `isWeb` gate blocking Discover in Desktop `FilesView`, add a subtle persistent Discover trigger, and register `Discover`, `Data library`, `Collections`, `Combinations`, and `Dashboards` in `CommandPalette`.
   - **Done when:** Desktop and web users can jump to Discover, Library, Collections, Combinations, and Dashboards from anywhere via UI or `⌘K`.
 
-- [ ] **1.10** `[P2 | XS | Navigation]` **Sync `tabsShowShortNames()` breakpoint with `TopBar.tsx` tab labels**
+- [x] **1.10** `[P2 | XS | Navigation]` **Sync `tabsShowShortNames()` breakpoint with `TopBar.tsx` tab labels**
   - **Files:** [viewModes.ts](../src/lib/viewModes.ts#L19-L23), [TopBar.tsx](../src/components/TopBar.tsx#L187-L189)
   - **Fix:** Align `tabsShowShortNames()` to `1279.98px` (or lower TopBar's full-label breakpoint to `lg:1024px` where tabs fit cleanly).
   - **Done when:** Toasts, Shortcuts help, and TopBar buttons always use the exact same view names at every viewport width.
 
-- [ ] **1.11** `[P1 | XS | Mobile]` **Keep DetailPanel / Settings / Help reachable on empty phone Chart view**
+- [x] **1.11** `[P1 | XS | Mobile]` **Keep DetailPanel / Settings / Help reachable on empty phone Chart view**
   - **Files:** [TopBar.tsx](../src/components/TopBar.tsx#L331-L355)
   - **Fix:** Keep the DetailPanel toggle (or compact phone utility trigger) visible in TopBar on Chart view whenever `!selectedFile || !activeChart`.
   - **Done when:** A phone user landing on empty Chart view can reach Settings, Theme, Dashboards, and Help in one tap without switching view tabs.
 
-- [ ] **1.12** `[P1 | S | Mobile]` **Enable mobile live-edit sheet on compact & landscape phones + add "Peek chart" toggle**
+- [x] **1.12** `[P1 | S | Mobile]` **Enable mobile live-edit sheet on compact & landscape phones + add "Peek chart" toggle**
   - **Files:** [useMediaQuery.ts](../src/lib/useMediaQuery.ts#L116-L122), [DetailPanel.tsx](../src/components/DetailPanel.tsx#L130-L143)
   - **Fix:** Lower `useMobileLiveEdit` height threshold from `740px` to `560px` with adaptive sheet height (`clamp(11rem, 42dvh, 18rem)`) and add a compact "Peek chart" button in the modal sheet header for very short viewports.
   - **Done when:** iPhone SE (667px) and compact Android viewports keep live chart previews visible while editing Fields/Visual.
 
-- [ ] **1.13** `[P2 | XS | Startup UX]` **Eliminate `StartHere` flash during `WebSessionResume` reconnection**
+- [x] **1.13** `[P2 | XS | Startup UX]` **Eliminate `StartHere` flash during `WebSessionResume` reconnection**
   - **Files:** [WebSessionResume.tsx](../src/components/WebSessionResume.tsx#L221-L244), [startupIntent.ts](../src/lib/startupIntent.ts#L47-L55)
   - **Fix:** Show an immediate lightweight `"Reconnecting to {name}…"` status bar with a `"Start fresh"` cancel button while `WebSessionResume` probes and loads the prior stream.
   - **Done when:** Returning web users see reconnection progress rather than an interactive empty state that abruptly swaps 1–5s later.
@@ -112,17 +112,17 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add `subjectFilter` to `DiscoverBrowseState` read/write and add `subjectFilter === "all"` to `onlyHiddenSourcesLeft`.
   - **Done when:** Returning via `← Stories` restores the active subject filter, and an empty subject filter displays "Clear filters" instead of blaming hidden sources.
 
-- [ ] **1.16** `[P1 | S | Discover]` **Surface active collapsed Discover filter pills, top search, and clickable card source/topic tags**
+- [x] **1.16** `[P1 | S | Discover]` **Surface active collapsed Discover filter pills, top search, and clickable card source/topic tags**
   - **Files:** [Onboarding.tsx](../src/components/Onboarding.tsx#L1203-L1384), [DiscoverStoryCard.tsx](../src/components/DiscoverStoryCard.tsx#L148-L156)
   - **Fix:** Render removable active filter chips in the Discover header whenever `filtersActive && !filtersOpen`, surface search near the masthead, and let clicking a card's source/topic eyebrow filter the gallery to that feed or topic (`DISCOVER_100` #24).
   - **Done when:** Users always see which filters are active, can clear any filter in one tap, and can tap a card's feed label to see all kept charts from that source.
 
-- [ ] **1.17** `[P1 | S | Community]` **Keep `CommunityStrip` sort tabs visible when active & add "Open chart →" in `CommunityThread`**
+- [x] **1.17** `[P1 | S | Community]` **Keep `CommunityStrip` sort tabs visible when active & add "Open chart →" in `CommunityThread`**
   - **Files:** [Onboarding.tsx](../src/components/Onboarding.tsx#L882-L1455), [CommunityStrip.tsx](../src/components/CommunityStrip.tsx#L76-L101), [CommunityThread.tsx](../src/components/CommunityThread.tsx#L55-L225)
   - **Fix:** Keep community sort tabs (`Recommended`, `Favorites`, `Most discussed`, `Divisive`, `Least liked`) mounted when a community sort is active; render an `"Open chart →"` button in `CommunityThread` whenever `open.link` exists (supporting `wiki` and curated packs), add report confirmation toast, and optionally include the voter token in workspace backup.
   - **Done when:** Browsing community sorts never hides the sort tabs, and clicking any item in `CommunityStrip` can open its live chart cleanly.
 
-- [ ] **1.18** `[P1 | S | Sidebar/Library]` **Wire ignored `FilesView` recovery props, fix cramped `DetailPanel` library button & mobile Expand button**
+- [x] **1.18** `[P1 | S | Sidebar/Library]` **Wire ignored `FilesView` recovery props, fix cramped `DetailPanel` library button & mobile Expand button**
   - **Files:** [FilesView.tsx](../src/components/sidebar/FilesView.tsx#L28-L33), [DetailPanel.tsx](../src/components/DetailPanel.tsx#L44-L50), [DataRegionView.tsx](../src/components/sidebar/DataRegionView.tsx#L207-L235)
   - **Fix:** Render linked-folder reconnect and folder-scan cancel UI in `FilesView`; call `setDataSourcesExpanded(true)` in `DetailPanel`'s `EmptyDatasetState`; add a persistent `+ Add data` CTA in `DataRegionView`'s header; hide desktop `Expand`/`Collapse` when `sidebarOverlays` is true.
   - **Done when:** Blocked linked folders and long scans are recoverable from the sidebar, and opening Data library from `DetailPanel` opens full-width.

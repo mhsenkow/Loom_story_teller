@@ -38,6 +38,8 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
   groupId,
   variants,
   onChooseVariant,
+  onFilterCategory,
+  onFilterSource,
   now,
 }: {
   story: DiscoverStory;
@@ -50,6 +52,8 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
   groupId?: string;
   variants?: DiscoverStory[];
   onChooseVariant?: (groupId: string, storyId: string, chartKind: string) => void;
+  onFilterCategory?: (category: string) => void;
+  onFilterSource?: (sourceKind: string) => void;
   now?: number;
 }) {
   const brief = discoverSourceBrief(story.kind);
@@ -217,7 +221,7 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
           <button
             type="button"
             className="discover-story-chatter"
-            onClick={() => openThread({ key, title: story.hook, link: socialMeta.link })}
+            onClick={() => openThread({ key, title: story.hook, link: socialMeta.link, kind: voteFeed })}
             title={`${latest.name}: ${latest.body}`}
             aria-label={`Open discussion — ${latest.name}: ${latest.body}`}
           >
@@ -272,6 +276,28 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
           </label>
         )}
         <div className="discover-story-source">
+          {onFilterCategory && (
+            <button
+              type="button"
+              onClick={() => onFilterCategory(story.category)}
+              disabled={disabled}
+              title={`Filter by topic: ${story.category}`}
+              aria-label={`Filter by topic ${story.category}`}
+            >
+              {story.category}
+            </button>
+          )}
+          {onFilterSource && (
+            <button
+              type="button"
+              onClick={() => onFilterSource(story.kind)}
+              disabled={disabled}
+              title={`Filter by source: ${story.fileName}`}
+              aria-label={`Filter by source ${story.fileName}`}
+            >
+              {story.fileName}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onInspect(story)}

@@ -341,18 +341,7 @@ export default function ExportTab() {
     }
   }, [activeDashboardId, dashboards, captionText, vegaSpec, setToast]);
 
-  const handlePublishStory = useCallback(async () => {
-    const dashId = activeDashboardId ?? dashboards[0]?.id;
-    if (!dashId) {
-      setCopyError("Create a story dashboard first.");
-      return;
-    }
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm("Publish a public dashboard story link? Anyone with the URL can view it.")
-    ) {
-      return;
-    }
+  const publishStoryNow = useCallback(async (dashId: string) => {
     setBusy("publish");
     try {
       const st = useLoomStore.getState();
@@ -389,7 +378,24 @@ export default function ExportTab() {
     } finally {
       setBusy(null);
     }
-  }, [activeDashboardId, dashboards, captionText, setToast]);
+  }, [captionText, setToast]);
+
+  const handlePublishStory = useCallback(() => {
+    const dashId = activeDashboardId ?? dashboards[0]?.id;
+    if (!dashId) {
+      setCopyError("Create a story dashboard first.");
+      return;
+    }
+    useLoomStore.getState().setPromptDialog({
+      title: "Publish a public dashboard story link?",
+      message: "Anyone with the URL can view it.",
+      confirmLabel: "Publish link",
+      onConfirm: async (val) => {
+        if (val === null) return;
+        await publishStoryNow(dashId);
+      },
+    });
+  }, [activeDashboardId, dashboards, publishStoryNow]);
 
   const handleExportVideo = useCallback(async () => {
     setBusy("video");

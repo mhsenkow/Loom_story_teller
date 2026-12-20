@@ -28,6 +28,7 @@ function PromptDialogForm({
   setPromptDialog: (v: PromptDialogConfig | null) => void;
 }) {
   const [value, setValue] = useState(dialog.defaultValue ?? "");
+  const [secondaryValue, setSecondaryValue] = useState(dialog.secondaryField?.defaultValue ?? "");
   const [busy, setBusy] = useState(false);
   const confirmOnly = dialog.defaultValue === undefined;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -46,7 +47,7 @@ function PromptDialogForm({
   };
 
   const handleConfirm = () => {
-    void closeAfter(() => dialog.onConfirm(value));
+    void closeAfter(() => dialog.onConfirm(value, dialog.secondaryField ? secondaryValue : undefined));
   };
 
   const handleSecondary = () => {
@@ -66,7 +67,7 @@ function PromptDialogForm({
       labelledBy={titleId}
       describedBy={dialog.message ? messageId : undefined}
       initialFocusRef={dialog.defaultValue !== undefined ? inputRef : undefined}
-      zIndex={100}
+      zIndex={240}
       panelClassName="max-w-sm p-4 sm:p-5 space-y-4"
     >
       <h3 id={titleId} className="text-sm font-semibold text-loom-text tracking-tight">
@@ -98,6 +99,29 @@ function PromptDialogForm({
               }
             }}
           />
+          {dialog.secondaryField ? (
+            <div className="space-y-1">
+              <label htmlFor={`${titleId}-secondary`} className="block text-2xs text-loom-muted">
+                {dialog.secondaryField.label}
+              </label>
+              <input
+                id={`${titleId}-secondary`}
+                type="text"
+                autoComplete="off"
+                placeholder={dialog.secondaryField.placeholder}
+                className="loom-input w-full px-3 py-2 text-xs"
+                value={secondaryValue}
+                disabled={busy}
+                onChange={(e) => setSecondaryValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleConfirm();
+                  }
+                }}
+              />
+            </div>
+          ) : null}
         </>
       ) : null}
       <div

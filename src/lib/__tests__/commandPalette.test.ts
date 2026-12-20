@@ -104,4 +104,12 @@ describe("searchCommandPalette", () => {
     expect(shouldSearchOpenDataCatalog("share")).toBe(false);
     expect(shouldSearchOpenDataCatalog("flood")).toBe(true);
   });
+
+  it("includes Discover, Library, Collections, Combinations, and Dashboards destinations", () => {
+    expect(searchCommandPalette("discover").some((h) => h.id === "chrome:discover")).toBe(true);
+    expect(searchCommandPalette("data library").some((h) => h.id === "chrome:library")).toBe(true);
+    expect(searchCommandPalette("collections").some((h) => h.id === "chrome:collections")).toBe(true);
+    expect(searchCommandPalette("combinations").some((h) => h.id === "chrome:combinations")).toBe(true);
+    expect(searchCommandPalette("dashboards").some((h) => h.id === "chrome:dashboards")).toBe(true);
+  });
 });

@@ -6,7 +6,7 @@
 
 "use client";
 
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import EmptyState from "./EmptyState";
 import { useVisualViewport } from "@/lib/useVisualViewport";
 import { lockDocumentScroll } from "@/lib/documentScrollLock";
@@ -47,6 +47,7 @@ function EmptyDatasetState() {
         if (st.panelOpen) st.togglePanel();
         if (!st.sidebarOpen) st.toggleSidebar();
         st.setDataRegionOpen(true);
+        st.setDataSourcesExpanded(true);
       }}>Open Data library</button>
     }>Open a dataset to see its stats and build a chart.</EmptyState>
   );
@@ -66,11 +67,18 @@ export function DetailPanel() {
   const panelTab = useLoomStore((s) => s.panelTab);
   const setPanelTab = useLoomStore((s) => s.setPanelTab);
   const selectedFile = useLoomStore((s) => s.selectedFile);
+  const viewMode = useLoomStore((s) => s.viewMode);
   const togglePanel = useLoomStore((s) => s.togglePanel);
   const liveEdit = useMobileLiveEdit();
   const isMobile = useIsMobile();
+  const [peeking, setPeeking] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const viewport = useVisualViewport();
+  const canPeek = isMobile && !liveEdit && viewMode === "chart" && Boolean(selectedFile);
+  const effectivePeek = canPeek && peeking;
+  useEffect(() => {
+    if (!panelOpen || !isMobile) setPeeking(false);
+  }, [panelOpen, isMobile]);
   useEffect(() => {
     if (!panelOpen || !isMobile) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -107,7 +115,7 @@ export function DetailPanel() {
     <>
       <button
         type="button"
-        className={`md:hidden fixed inset-0 z-[35] ${liveEdit ? "bg-transparent" : "loom-overlay animate-fade-in"}`}
+        className={`md:hidden fixed inset-0 z-[35] ${liveEdit || effectivePeek ? "bg-transparent" : "loom-overlay animate-fade-in"}`}
         aria-label="Close detail panel"
         onClick={togglePanel}
       />
@@ -115,7 +123,7 @@ export function DetailPanel() {
         ref={panelRef}
         id="loom-detail-panel"
         role={isMobile ? "dialog" : undefined}
-        aria-modal={isMobile ? true : undefined}
+        aria-modal={isMobile && !effectivePeek ? true : undefined}
         aria-label={isMobile ? "Detail panel" : undefined}
         className={`
           flex flex-col bg-loom-surface flex-shrink-0 animate-sheet md:animate-panel
@@ -123,7 +131,7 @@ export function DetailPanel() {
           fixed inset-x-0 bottom-0 z-40 w-full
           border-t border-loom-border rounded-t-2xl shadow-loom-lg
           md:max-h-none md:rounded-none md:shadow-none md:inset-auto
-          ${liveEdit ? "" : "loom-detail-sheet-modal h-[min(88dvh,44rem)]"}
+          ${liveEdit ? "" : effectivePeek ? "h-14" : "loom-detail-sheet-modal h-[min(88dvh,44rem)]"}
         `}
         style={{
           paddingBottom: "var(--safe-bottom)",
@@ -149,9 +157,21 @@ export function DetailPanel() {
           {!liveEdit && <span className="text-sm font-semibold text-loom-text tracking-tight">
             {TABS.find((t) => t.key === panelTab)?.label ?? "Details"}
           </span>}
-          <button type="button" onClick={togglePanel} className={`loom-btn-ghost min-h-11 min-w-11 flex items-center justify-center text-loom-muted text-lg leading-none rounded-md ${liveEdit ? "absolute right-2 top-4 z-10" : ""}`} aria-label="Close detail panel">
-            ×
-          </button>
+          <div className="flex items-center gap-1">
+            {canPeek && (
+              <button
+                type="button"
+                onClick={() => setPeeking((v) => !v)}
+                aria-pressed={effectivePeek}
+                className="loom-btn-ghost min-h-9 px-2.5 text-2xs font-medium text-loom-accent rounded-md"
+              >
+                {effectivePeek ? "Expand" : "Peek chart"}
+              </button>
+            )}
+            <button type="button" onClick={togglePanel} className={`loom-btn-ghost min-h-11 min-w-11 flex items-center justify-center text-loom-muted text-lg leading-none rounded-md ${liveEdit ? "absolute right-2 top-4 z-10" : ""}`} aria-label="Close detail panel">
+              ×
+            </button>
+          </div>
         </div>
 
         <div role="tablist" aria-label="Panel sections" className={`loom-tabs overflow-x-auto shrink-0 px-1.5 sm:px-2 border-b border-loom-border ${liveEdit ? "min-h-10 pr-12" : "min-h-[var(--topbar-height)]"}`}>

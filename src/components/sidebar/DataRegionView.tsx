@@ -17,7 +17,7 @@ import {
 import { useLoomStore } from "@/lib/store";
 import type { LibrarySection } from "@/lib/dataLibrary";
 import type { CatalogSectionProps } from "@/components/PublicCatalogSections";
-import { WEB_FILE_ACCEPT } from "@/lib/webFormats";
+import { WEB_FILE_ACCEPT, WEB_FILE_ACCEPT_LABEL } from "@/lib/webFormats";
 import {
   WEB_VAULT_LABEL,
   type LinkedFolderMeta,
@@ -73,6 +73,7 @@ const SocrataCatalogSection = dynamic<CatalogSectionProps>(
 export function DataRegionView({
   onBack,
   onClose,
+  sidebarOverlays = false,
   expanded,
   onExpand,
   onCollapse,
@@ -103,6 +104,7 @@ export function DataRegionView({
 }: {
   onBack: () => void;
   onClose?: () => void;
+  sidebarOverlays?: boolean;
   expanded: boolean;
   onExpand: () => void;
   onCollapse: () => void;
@@ -277,17 +279,27 @@ export function DataRegionView({
         <div className="library-masthead-actions">
           <button
             type="button"
-            onClick={expanded ? onCollapse : onExpand}
-            className="loom-btn-ghost min-h-11 text-xs"
-            title={expanded ? "Collapse to sidebar" : "Expand library"}
+            onClick={() => setSection("import")}
+            aria-current={section === "import" ? "page" : undefined}
+            className="loom-btn-primary min-h-10 text-xs px-3 whitespace-nowrap"
           >
-            {expanded ? "Collapse" : "Expand"}
+            + Add data
           </button>
-          {onClose && (
+          {!sidebarOverlays && (
+            <button
+              type="button"
+              onClick={expanded ? onCollapse : onExpand}
+              className="loom-btn-ghost min-h-11 text-xs"
+              title={expanded ? "Collapse to sidebar" : "Expand library"}
+            >
+              {expanded ? "Collapse" : "Expand"}
+            </button>
+          )}
+          {onClose && sidebarOverlays && (
             <button
               type="button"
               onClick={onClose}
-              className="loom-btn-ghost min-h-11 min-w-11 min-[1100px]:hidden"
+              className="loom-btn-ghost min-h-11 min-w-11"
               aria-label="Close sidebar"
             >
               ×
@@ -385,9 +397,12 @@ export function DataRegionView({
                       />
                       <label
                         htmlFor="loom-web-csv-files-data-region"
-                        className={`loom-btn-primary w-full text-xs min-h-10 flex items-center justify-center cursor-pointer ${isScanning ? "pointer-events-none opacity-60" : ""}`}
+                        className={`w-full rounded-lg border-2 border-dashed border-loom-border hover:border-loom-accent bg-loom-elevated/40 px-3 py-4 text-center cursor-pointer flex flex-col items-center justify-center gap-1 transition-colors ${isScanning ? "pointer-events-none opacity-60" : ""}`}
                       >
-                        {isScanning ? "Loading…" : "Add files to my folder"}
+                        <span className="text-xs font-semibold text-loom-text">
+                          {isScanning ? "Loading…" : "Drop files here or click to add"}
+                        </span>
+                        <span className="text-2xs text-loom-muted">{WEB_FILE_ACCEPT_LABEL}</span>
                       </label>
                       <div className="flex flex-wrap gap-1.5">
                         {onLinkDeviceFolder && !linkedMeta && (

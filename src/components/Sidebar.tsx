@@ -91,7 +91,7 @@ export function Sidebar() {
       {sidebarOverlays && (
         <button
           type="button"
-          className="fixed inset-0 z-[35] loom-overlay loom-shell-drawer-overlay animate-fade-in min-[1100px]:hidden"
+          className="fixed inset-0 z-[35] loom-overlay loom-shell-drawer-overlay animate-fade-in"
           aria-label="Close sidebar"
           onClick={closeDrawer}
         />
@@ -103,9 +103,13 @@ export function Sidebar() {
         aria-modal={sidebarOverlays ? true : undefined}
         aria-label="Data sidebar"
         className={`flex flex-col h-full border-r border-loom-border bg-loom-surface overflow-hidden transition-[width] duration-200 ease-out
-          ${dataSourcesExpanded ? "flex-1 min-w-0 max-[1099px]:fixed max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-full" : "flex-shrink-0"}
-          ${!dataSourcesExpanded ? "max-[1099px]:fixed max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-md:w-[calc(100vw-2.5rem)] md:max-[1099px]:w-[min(100vw-2.5rem,20rem)] max-[1099px]:shadow-loom-lg" : ""}
-          min-[1100px]:relative min-[1100px]:shadow-none`}
+          ${dataSourcesExpanded
+            ? sidebarOverlays
+              ? "fixed inset-0 z-40 w-full flex-1 min-w-0"
+              : "relative flex-1 min-w-0 shadow-none"
+            : sidebarOverlays
+              ? "fixed inset-y-0 left-0 z-40 flex-shrink-0 w-[min(calc(100vw-2.5rem),20rem)] shadow-loom-lg"
+              : "relative flex-shrink-0 shadow-none"}`}
         style={{
           ...(width !== undefined && !(sidebarOverlays && !dataSourcesExpanded) ? { width: `${width}px` } : {}),
           paddingBottom: "var(--safe-bottom)",
@@ -125,27 +129,32 @@ export function Sidebar() {
         >
           What’s new
         </button>
-        <button
-          type="button"
-          onClick={() => requestHelp()}
-          className="min-[1100px]:hidden text-2xs text-loom-muted hover:text-loom-accent px-2 min-h-9 rounded-md font-mono"
-          title="Help and gestures"
-        >
-          Help
-        </button>
-        <button
-          type="button"
-          className="min-[1100px]:hidden loom-btn-ghost min-h-10 min-w-10 flex items-center justify-center text-loom-muted text-lg rounded-md"
-          onClick={closeDrawer}
-          aria-label="Close sidebar"
-        >
-          ×
-        </button>
+        {sidebarOverlays && (
+          <>
+            <button
+              type="button"
+              onClick={() => requestHelp()}
+              className="text-2xs text-loom-muted hover:text-loom-accent px-2 min-h-9 rounded-md font-mono"
+              title="Help and gestures"
+            >
+              Help
+            </button>
+            <button
+              type="button"
+              className="loom-btn-ghost min-h-10 min-w-10 flex items-center justify-center text-loom-muted text-lg rounded-md"
+              onClick={closeDrawer}
+              aria-label="Close sidebar"
+            >
+              ×
+            </button>
+          </>
+        )}
       </div>}
 
       {dataRegionOpen ? (
         <DataRegionView
           onClose={closeDrawer}
+          sidebarOverlays={sidebarOverlays}
           onBack={() => { setDataRegionOpen(false); setDataSourcesExpanded(false); }}
           expanded={dataSourcesExpanded}
           onExpand={() => setDataSourcesExpanded(true)}

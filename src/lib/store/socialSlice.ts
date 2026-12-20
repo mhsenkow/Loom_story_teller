@@ -49,12 +49,12 @@ export interface SocialState {
   socialVotes: Record<string, Vote>;
   socialThreads: Record<string, SocialThreadState>;
   /** Item whose comments sheet is open (the title is local; the link creates the entry on first use). */
-  socialOpen: { key: string; title: string; link?: string } | null;
+  socialOpen: { key: string; title: string; link?: string; kind?: string } | null;
   socialName: string;
   socialEnabled: boolean;
   loadSocialSummary: (opts?: { force?: boolean }) => Promise<void>;
   castSocialVote: (key: string, value: Vote, meta: SocialMeta) => Promise<void>;
-  openSocialThread: (target: { key: string; title: string; link?: string }) => void;
+  openSocialThread: (target: { key: string; title: string; link?: string; kind?: string }) => void;
   closeSocialThread: () => void;
   loadSocialThread: (key: string) => Promise<void>;
   postSocialComment: (key: string, body: string, meta: SocialMeta) => Promise<boolean>;

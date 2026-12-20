@@ -164,11 +164,17 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         </svg>
       </button>
 
-      {discoverReturnPath === selectedFile?.path && (
+      {discoverReturnPath === selectedFile?.path ? (
         <button type="button" onClick={() => { void import("@/lib/discoverStories").then(({ requestDiscoverScan }) => requestDiscoverScan()); }}
           className="loom-btn-ghost flex-shrink-0 min-h-9 px-2 rounded-md text-loom-accent"
           aria-label="Back to stories" title="Back to stories — keep your filters and place">
           <span aria-hidden>←</span><span className="hidden 2xl:inline ml-1 text-xs">Stories</span>
+        </button>
+      ) : (
+        <button type="button" onClick={() => { void import("@/lib/discoverStories").then(({ requestDiscoverScan }) => requestDiscoverScan()); }}
+          className="loom-btn-ghost hidden sm:flex items-center flex-shrink-0 min-h-9 px-2 rounded-md text-loom-muted hover:text-loom-accent"
+          aria-label="Discover stories" title="Discover live-feed stories">
+          <span aria-hidden>✦</span><span className="hidden 2xl:inline ml-1 text-xs">Discover</span>
         </button>
       )}
       <nav className="loom-seg min-w-0 shrink overflow-x-auto scrollbar-none" aria-label="View mode">
@@ -347,7 +353,7 @@ export function TopBar({ onOpenShortcuts }: { onOpenShortcuts?: () => void }) {
         <button
           type="button"
           onClick={openPanel}
-          className={`loom-btn-ghost min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center text-xs px-2 rounded-md ${viewMode === "chart" ? "hidden md:flex" : "flex"}`}
+          className={`loom-btn-ghost min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center text-xs px-2 rounded-md ${viewMode === "chart" && selectedFile && activeChart ? "hidden md:flex" : "flex"}`}
           title={viewMode === "chart" ? "Chart fields & look" : "Toggle detail panel"}
           aria-label={viewMode === "chart" ? "Open chart panel" : "Toggle detail panel"}
           aria-expanded={panelOpen}

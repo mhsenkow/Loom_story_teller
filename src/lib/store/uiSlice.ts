@@ -88,6 +88,7 @@ export function uiInitialState() {
     chartFocus: false,
     whatsNewOpen: false,
     discoverReturnPath: null as string | null,
+    reconnectingLabel: null as string | null,
     // Live stream
     streamRunning: false,
     streamTotalEvents: 0,
@@ -167,6 +168,7 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
     setShareSheetOpen: (v: boolean) => set({ shareSheetOpen: v }),
     setChartFocus: (v: boolean) => set({ chartFocus: v }),
     setDiscoverReturnPath: (path: string | null) => set({ discoverReturnPath: path }),
+    setReconnectingLabel: (label: string | null) => set({ reconnectingLabel: label }),
     setWhatsNewOpen: (v: boolean) => set({ whatsNewOpen: v }),
     setStreamStatus: (status: { running: boolean; total_events: number; events_per_sec: number; buffer_rows: number; wikis_seen: number; started_at: number | null }) =>
       set({ streamRunning: status.running, streamTotalEvents: status.total_events, streamEventsPerSec: status.events_per_sec, streamBufferRows: status.buffer_rows, streamWikisSeen: status.wikis_seen, streamStartedAt: status.started_at }),

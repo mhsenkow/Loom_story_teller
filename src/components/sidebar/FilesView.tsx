@@ -32,10 +32,10 @@ export function FilesView({
   linkedMeta,
   onLinkDeviceFolder,
   onResyncLinkedFolder,
-  onReconnectLinkedFolder: _onReconnectLinkedFolder,
-  onCancelFolderScan: _onCancelFolderScan,
-  folderScan: _folderScan,
-  linkedAccessBlocked: _linkedAccessBlocked,
+  onReconnectLinkedFolder,
+  onCancelFolderScan,
+  folderScan,
+  linkedAccessBlocked,
   onUnlinkDeviceFolder,
   webVaultFileCount,
   recentFiles,
@@ -89,16 +89,14 @@ export function FilesView({
   return (
     <>
       <div className="px-3 py-3 border-b border-loom-border flex-shrink-0">
-        {isWeb && (
-          <button
-            type="button"
-            onClick={() => requestDiscoverScan()}
-            className="loom-btn-primary w-full text-xs mb-2"
-            title="Scan live feeds for something chartable"
-          >
-            Find something fun to chart
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => requestDiscoverScan()}
+          className="loom-btn-primary w-full text-xs mb-2"
+          title="Scan live feeds for something chartable"
+        >
+          Find something fun to chart
+        </button>
         <button
           type="button"
           onClick={onOpenDataRegion}
@@ -161,6 +159,30 @@ export function FilesView({
                 >
                   Link a folder
                 </button>
+              )}
+              {linkedAccessBlocked && onReconnectLinkedFolder && (
+                <button
+                  type="button"
+                  onClick={onReconnectLinkedFolder}
+                  className="loom-btn-primary w-full text-xs mt-1.5 min-h-9"
+                >
+                  Reconnect linked folder
+                </button>
+              )}
+              {folderScan && isScanning && (
+                <p className="text-2xs text-loom-muted mt-1.5" role="status">
+                  Scanning… {folderScan.filesFound} file{folderScan.filesFound === 1 ? "" : "s"}
+                  {folderScan.capped ? " (limit reached)" : ""}
+                  {onCancelFolderScan && (
+                    <button
+                      type="button"
+                      className="ml-2 text-loom-accent underline"
+                      onClick={onCancelFolderScan}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </p>
               )}
               {onResyncLinkedFolder && (
                 <button

@@ -72,10 +72,17 @@ export function CommunitySettings() {
             type="button"
             className="text-2xs text-loom-muted hover:text-loom-text underline underline-offset-2"
             onClick={() => {
-              if (!window.confirm("Start fresh as a new device? Your past votes and comments stay, but this device won’t be linked to them any more.")) return;
-              reset();
-              setDraft("");
-              setToast("You’re starting fresh in the community");
+              useLoomStore.getState().setPromptDialog({
+                title: "Start fresh as a new device?",
+                message: "Your past votes and comments stay, but this device won’t be linked to them any more.",
+                confirmLabel: "Start fresh",
+                onConfirm: (val) => {
+                  if (val === null) return;
+                  reset();
+                  setDraft("");
+                  setToast("You’re starting fresh in the community");
+                },
+              });
             }}
           >
             Start fresh with a new device ID

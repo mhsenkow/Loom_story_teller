@@ -638,14 +638,22 @@ function AddViewDropdown({
               role="menuitem"
               className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text"
               onClick={() => {
-                const value = window.prompt("KPI value", "—") ?? "";
-                const label = window.prompt("KPI label (optional)", "") ?? "";
-                addDashboardSlot(dashboardId, "kpi", `kpi-${Date.now()}`, {
-                  kpiValue: value || "—",
-                  kpiLabel: label || undefined,
-                  label: label || "KPI",
-                });
                 closeMenu();
+                useLoomStore.getState().setPromptDialog({
+                  title: "Add KPI",
+                  defaultValue: "—",
+                  secondaryField: { label: "Label (optional)", defaultValue: "", placeholder: "e.g. Monthly revenue" },
+                  confirmLabel: "Add KPI",
+                  onConfirm: (value, label) => {
+                    if (value === null) return;
+                    const trimmedLabel = (label ?? "").trim();
+                    addDashboardSlot(dashboardId, "kpi", `kpi-${Date.now()}`, {
+                      kpiValue: value.trim() || "—",
+                      kpiLabel: trimmedLabel || undefined,
+                      label: trimmedLabel || "KPI",
+                    });
+                  },
+                });
               }}
             >
               KPI
@@ -655,16 +663,19 @@ function AddViewDropdown({
               role="menuitem"
               className="w-full text-left text-xs px-2.5 min-h-9 py-2 hover:bg-loom-elevated text-loom-text"
               onClick={() => {
-                const body = window.prompt("Note", "") ?? "";
-                if (!body.trim()) {
-                  closeMenu();
-                  return;
-                }
-                addDashboardSlot(dashboardId, "note", `note-${Date.now()}`, {
-                  noteBody: body.trim(),
-                  label: "Note",
-                });
                 closeMenu();
+                useLoomStore.getState().setPromptDialog({
+                  title: "Add note",
+                  defaultValue: "",
+                  confirmLabel: "Add note",
+                  onConfirm: (body) => {
+                    if (body === null || !body.trim()) return;
+                    addDashboardSlot(dashboardId, "note", `note-${Date.now()}`, {
+                      noteBody: body.trim(),
+                      label: "Note",
+                    });
+                  },
+                });
               }}
             >
               Note

@@ -167,9 +167,11 @@ export type PromptDialogConfig = {
   defaultValue?: string;
   message?: string;
   confirmLabel?: string;
+  /** Optional second text input (e.g. KPI label alongside KPI value). */
+  secondaryField?: { label: string; defaultValue?: string; placeholder?: string };
   /** Optional second confirm (e.g. “Save and go to Dashboards”). */
   secondaryConfirmLabel?: string;
-  onConfirm: (val: string | null) => void | Promise<void>;
+  onConfirm: (val: string | null, secondaryVal?: string) => void | Promise<void>;
   onSecondaryConfirm?: (val: string) => void | Promise<void>;
 };
 
@@ -358,6 +360,8 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   chartFocus: boolean;
   whatsNewOpen: boolean;
   discoverReturnPath: string | null;
+  /** Non-null while WebSessionResume is reconnecting to a prior live feed. */
+  reconnectingLabel: string | null;
 
   promptDialog: PromptDialogConfig | null;
 
@@ -575,6 +579,7 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   setShareSheetOpen: (v: boolean) => void;
   setChartFocus: (v: boolean) => void;
   setDiscoverReturnPath: (path: string | null) => void;
+  setReconnectingLabel: (label: string | null) => void;
   setWhatsNewOpen: (v: boolean) => void;
   applyQuerySnapshot: (id: string) => void;
   setPromptDialog: (config: PromptDialogConfig | null) => void;

@@ -31,10 +31,43 @@ export function StartHere({
   icon?: ReactNode;
 }) {
   const setToast = useLoomStore((s) => s.setToast);
+  const reconnectingLabel = useLoomStore((s) => s.reconnectingLabel);
   const titleId = useId();
   // Desktop-only copy is decided after mount so SSR and first paint match.
   const [desktop, setDesktop] = useState(false);
   useEffect(() => setDesktop(isDesktop()), []);
+
+  if (reconnectingLabel) {
+    return (
+      <div
+        className="flex flex-col items-center justify-center h-full gap-4 px-6 py-8 animate-enter"
+        role="status"
+        aria-live="polite"
+        data-testid="reconnecting-state"
+      >
+        <span
+          className="inline-block w-7 h-7 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin"
+          aria-hidden
+        />
+        <div className="text-center max-w-sm space-y-1">
+          <h2 className="text-sm font-semibold text-loom-text tracking-tight">
+            Reconnecting to {reconnectingLabel}…
+          </h2>
+          <p className="text-xs text-loom-muted">Restoring your previous live feed.</p>
+        </div>
+        <button
+          type="button"
+          className="loom-btn-ghost min-h-10 px-4 text-xs border border-loom-border rounded-lg"
+          onClick={() => {
+            window.dispatchEvent(new Event("loom:cancel-reconnect"));
+            useLoomStore.getState().setReconnectingLabel(null);
+          }}
+        >
+          Start fresh
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -73,11 +106,11 @@ export function StartHere({
           Browse open data &amp; demos
         </button>
       </div>
-      {desktop && (
-        <p className="text-2xs text-loom-muted text-center max-w-xs">
-          Or mount a folder of .csv / .parquet files from the sidebar.
-        </p>
-      )}
+      <p className="text-2xs text-loom-muted text-center max-w-xs">
+        {desktop
+          ? "Or drop a file anywhere, or mount a folder of .csv / .parquet files from the sidebar."
+          : "Or drop a CSV, TSV, JSON, Parquet, or Excel file anywhere on this window."}
+      </p>
     </div>
   );
 }

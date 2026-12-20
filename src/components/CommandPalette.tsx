@@ -192,6 +192,26 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         onClose();
         return;
       }
+      if (id === "chrome:discover") {
+        void import("@/lib/discoverStories").then(({ requestDiscoverScan }) => requestDiscoverScan());
+        onClose();
+        return;
+      }
+      if (id === "chrome:library" || id === "chrome:collections" || id === "chrome:combinations") {
+        const section = id === "chrome:collections" ? "saved" : id === "chrome:combinations" ? "combinations" : "mine";
+        store.setLibrarySection(section);
+        if (!store.sidebarOpen) store.toggleSidebar();
+        store.setDataRegionOpen(true);
+        store.setDataSourcesExpanded(true);
+        onClose();
+        return;
+      }
+      if (id === "chrome:dashboards") {
+        store.setPanelTab("dashboards");
+        store.setPanelOpen(true);
+        onClose();
+        return;
+      }
       if (id === "chrome:settings") {
         store.setPanelTab("settings");
         store.setPanelOpen(true);
