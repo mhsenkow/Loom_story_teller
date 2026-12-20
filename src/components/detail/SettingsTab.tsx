@@ -17,7 +17,8 @@ import { THEME_CHART, THEME_UI } from "@/lib/chartPalettes";
 import { THEMES, THEME_LABEL, UI_CHROMES, UI_CHROME_LABEL, normalizeTheme, type UiChrome, type AppFont } from "@/lib/lookSystem";
 import { FONT_CHOICES, chartFontStack, resolveChartFontFamily } from "@/lib/fontCatalog";
 import { FontPicker } from "@/components/FontPicker";
-import { requestDiscoverScan, getDiscoverScanSummary } from "@/lib/discoverStories";
+import { getDiscoverScanSummary, requestDiscoverScan } from "@/lib/discoverStories";
+import { clearCachedSources, isDesktop } from "@/lib/tauri";
 import { LATEST_RELEASE_DATE, requestHelp, requestWhatsNew } from "@/lib/appEvents";
 import {
   AI_PROVIDER_LABELS,
@@ -242,6 +243,20 @@ export default function SettingsTab() {
             Reset preferences
           </Button>
           <WorkspaceBackupControls />
+          {isDesktop() && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-center"
+              onClick={() => {
+                void clearCachedSources()
+                  .then((n) => setToast(`Cleared ${n} cached feed table${n === 1 ? "" : "s"}`))
+                  .catch((err) => setToast(err instanceof Error ? err.message : "Couldn’t clear feed cache"));
+              }}
+            >
+              Clear cached feed tables
+            </Button>
+          )}
           <StorageUsageManager />
           <Button variant="danger" size="sm" className="w-full justify-center min-h-11" onClick={() => {
             useLoomStore.getState().setPromptDialog({

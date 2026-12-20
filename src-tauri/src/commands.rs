@@ -1274,6 +1274,28 @@ pub async fn source_clear(kind: String, db: State<'_, Arc<LoomDb>>) -> Result<()
         .map_err(|e| format!("Clear task: {}", e))?
 }
 
+/// Clear `wiki_stream` and every registry poll-feed table in the persistent DuckDB file.
+#[tauri::command]
+pub async fn clear_cached_sources(db: State<'_, Arc<LoomDb>>) -> Result<usize, String> {
+    let db = Arc::clone(&*db);
+    tokio::task::spawn_blocking(move || {
+        let mut cleared = 0usize;
+        if let Err(e) = crate::stream::stream_clear(&db) {
+            log::debug!("clear wiki_stream skipped: {e}");
+        } else {
+            cleared += 1;
+        }
+        for spec in crate::sources::SOURCE_SPECS {
+            if crate::sources::source_clear(&db, spec.kind).is_ok() {
+                cleared += 1;
+            }
+        }
+        Ok(cleared)
+    })
+    .await
+    .map_err(|e| format!("Clear cached sources task: {}", e))?
+}
+
 #[cfg(test)]
 mod command_helper_tests {
     use super::*;

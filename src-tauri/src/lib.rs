@@ -61,7 +61,12 @@ pub fn run() {
             .setup(|app| {
                 use tauri_plugin_dialog::DialogExt;
                 let handle = app.handle().clone();
-                let db = match db::LoomDb::new() {
+                let db_path = app
+                    .path()
+                    .app_data_dir()
+                    .ok()
+                    .map(|d| d.join("loom.duckdb"));
+                let db = match db::LoomDb::open_or_memory(db_path.as_deref()) {
                     Ok(db) => db,
                     Err(e) => {
                         let msg = format!(
@@ -135,6 +140,7 @@ pub fn run() {
                 commands::source_query,
                 commands::source_snapshot,
                 commands::source_clear,
+                commands::clear_cached_sources,
             ])
             .run(tauri::generate_context!())
             .expect("error while running Loom");

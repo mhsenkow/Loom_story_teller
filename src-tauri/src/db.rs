@@ -178,13 +178,33 @@ impl LoomDb {
         f(&conn)
     }
 
-    pub fn new() -> Result<Self, duckdb::Error> {
-        let conn = Connection::open_in_memory()?;
-        // Bundled libduckdb defaults AUTOINSTALL/AUTOLOAD on. On macOS that downloads
-        // ad-hoc–signed *.duckdb_extension files into ~/.duckdb; Gatekeeper then blocks
-        // dlopen (parquet/json/excel "Not Opened" dialogs). Never INSTALL from the network.
-        // CSV is built-in; parquet/json/xlsx need a future signed-bundle or static link.
-        disable_extension_auto_fetch(&conn)?;
+    pub fn open_or_memory(path: Option<&Path>) -> Result<Self, duckdb::Error> {
+        let conn = if let Some(p) = path {
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match Connection::open(p) {
+                Ok(c) => {
+                    disable_extension_auto_fetch(&c)?;
+                    log::info!(target: "loom", "Opened persistent DuckDB at {}", p.display());
+                    c
+                }
+                Err(e) => {
+                    log::warn!(
+                        target: "loom",
+                        "Failed to open persistent DuckDB at {}: {e}; falling back to in-memory",
+                        p.display()
+                    );
+                    let c = Connection::open_in_memory()?;
+                    disable_extension_auto_fetch(&c)?;
+                    c
+                }
+            }
+        } else {
+            let c = Connection::open_in_memory()?;
+            disable_extension_auto_fetch(&c)?;
+            c
+        };
         // Bound DuckDB RAM and spill large sorts/joins to temp_directory safely.
         let temp_dir = std::env::temp_dir().join("loom-duckdb");
         let _ = std::fs::create_dir_all(&temp_dir);
@@ -198,6 +218,11 @@ impl LoomDb {
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    #[cfg(test)]
+    pub fn new() -> Result<Self, duckdb::Error> {
+        Self::open_or_memory(None)
     }
 
     const MAX_SCAN_DEPTH: usize = 8;
@@ -772,6 +797,26 @@ mod tests {
     fn loom_db_new_succeeds() {
         let db = LoomDb::new().unwrap();
         drop(db.conn.lock().unwrap());
+    }
+
+    #[test]
+    fn open_or_memory_persists_tables_across_reopen() {
+        let dir = std::env::temp_dir().join(format!("loom-persist-{}", std::process::id()));
+        let db_path = dir.join("nested/loom.duckdb");
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let db = LoomDb::open_or_memory(Some(&db_path)).unwrap();
+            db.lock_connection()
+                .execute_batch("CREATE TABLE persist_check (n INTEGER); INSERT INTO persist_check VALUES (42);")
+                .unwrap();
+        }
+        let reopened = LoomDb::open_or_memory(Some(&db_path)).unwrap();
+        let val: i64 = reopened
+            .lock_connection()
+            .query_row("SELECT n FROM persist_check", [], |r| r.get(0))
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(val, 42);
     }
 
     #[test]

@@ -13,6 +13,22 @@
   "observability": {
     "enabled": true
   },
+  "routes": [
+    {
+      "pattern": "mcp.loom.ibm.io",
+      "custom_domain": true
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "MCP_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
   // LOOM-509: upload maps to Cloudflare observability (never into the Worker bundle's public surface).
   "upload_source_maps": true
 }

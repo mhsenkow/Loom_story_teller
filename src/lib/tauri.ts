@@ -442,3 +442,9 @@ export async function saveBinaryAndReveal(blob: Blob, defaultName: string): Prom
   await saveOrShareBlob(blob, filename, { title: "Loom export" });
   return null;
 }
+
+/** Clear cached feed tables (`wiki_stream` + all registry poll tables) on Desktop DuckDB. */
+export async function clearCachedSources(): Promise<number> {
+  if (!isDesktop()) return 0;
+  return invoke<number>("clear_cached_sources");
+}

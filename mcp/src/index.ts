@@ -3,10 +3,11 @@
 // =================================================================
 
 import type { ExportedHandler } from "@cloudflare/workers-types";
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { CHART_KIND_OPTIONS, chartKindDataSupport } from "../../src/lib/recs/mcpEntry";
+import { SOURCE_DEFS, type SourceGeo, type SourceTopic } from "../../src/lib/sourceRegistry";
 import {
   LOOM_URL,
   CHART_KIND_VALUES,
@@ -14,7 +15,14 @@ import {
   profileToolError,
   recommendChartsResult,
   buildChartResult,
+  buildStatefulChartUrl,
 } from "./tools";
+import {
+  listLiveFeedsResult,
+  queryLiveFeedResult,
+  searchOpenDataResult,
+  whatsInterestingResult,
+} from "./feeds";
 import widgetHtmlRaw from "./widget.html";
 import demoHtml from "./demo.html";
 import demoChatHtml from "./demo-chat.html";
@@ -249,6 +257,7 @@ function createServer() {
           .optional()
           .describe("Omit to let bubble/dumbbell pick a size column; null to clear"),
         fileName: z.string().optional(),
+        sourceKind: z.string().optional().describe("Optional live source kind for stateful #chart= links"),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -256,28 +265,152 @@ function createServer() {
   );
 
   server.registerTool(
+    "list_live_feeds",
+    {
+      title: "List live feeds",
+      description: "Browse Loom's 64 live and polled open-data feeds (filterable by topic, geography, or natural-language query).",
+      inputSchema: z.object({
+        topic: z.string().optional(),
+        geo: z.string().optional(),
+        query: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      listLiveFeedsResult({
+        topic: args.topic as SourceTopic | undefined,
+        geo: args.geo as SourceGeo | undefined,
+        query: args.query,
+        limit: args.limit,
+      }),
+  );
+
+  server.registerTool(
+    "query_live_feed",
+    {
+      title: "Query live feed",
+      description: "Fetch rows from any of Loom's 64 live feeds via /api/source/<kind> with optional filter, sort, limit, and a stateful Loom #chart= link.",
+      inputSchema: z.object({
+        kind: z.string().describe("Live feed kind from list_live_feeds"),
+        filterColumn: z.string().optional(),
+        filterValue: z.string().optional(),
+        sortColumn: z.string().optional(),
+        sortDir: z.enum(["asc", "desc"]).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async (args) => queryLiveFeedResult(args),
+  );
+
+  server.registerTool(
+    "search_open_data",
+    {
+      title: "Search open data catalog",
+      description: "Search Loom's curated open-data packs and 64 live feeds using semantic synonyms and topic facets.",
+      inputSchema: z.object({
+        query: z.string().optional(),
+        topic: z.string().optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      searchOpenDataResult({
+        query: args.query,
+        topic: args.topic as SourceTopic | undefined,
+        limit: args.limit,
+      }),
+  );
+
+  server.registerTool(
+    "whats_interesting",
+    {
+      title: "What's interesting right now",
+      description: "Surface top signal-scored findings across healthy live feeds with grounded headlines and Loom #chart= deep links.",
+      inputSchema: z.object({
+        topic: z.string().optional(),
+        limit: z.number().int().min(1).max(10).optional(),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async (args) =>
+      whatsInterestingResult({
+        topic: args.topic as SourceTopic | undefined,
+        limit: args.limit,
+      }),
+  );
+
+  server.registerResource(
+    "live-feed",
+    new ResourceTemplate("loom://feeds/{kind}", {
+      list: async () => ({
+        resources: SOURCE_DEFS.map((d) => ({
+          uri: `loom://feeds/${d.kind}`,
+          name: d.label,
+          description: d.description,
+          mimeType: "application/json",
+        })),
+      }),
+    }),
+    { mimeType: "application/json", description: "Snapshot of a Loom live feed" },
+    async (uri, vars) => {
+      const kind = String(vars.kind ?? "");
+      const res = await queryLiveFeedResult({ kind, limit: 25 });
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify("structuredContent" in res ? res.structuredContent : { error: kind }),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
     "open_loom",
     {
       title: "Open Loom",
       description:
-        "Return a deep link to the Loom data storyteller at loom.ibm.io for full local/web exploration " +
-        "(DuckDB, WebGPU charts, live sources). Use when the user wants the full app.",
+        "Return a deep link to the Loom data storyteller at loom.ibm.io (including stateful #chart= links when chart/feed params are provided).",
       inputSchema: z.object({
+        sourceKind: z.string().optional().describe("Optional live feed kind"),
+        chartKind: z.enum(CHART_KIND_VALUES).optional().describe("Optional chart kind"),
+        xField: z.string().optional(),
+        yField: z.string().nullable().optional(),
+        colorField: z.string().nullable().optional(),
+        title: z.string().optional(),
         note: z.string().optional().describe("Optional short note to include in the reply"),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
-    async ({ note }) => {
+    async ({ sourceKind, chartKind, xField, yField, colorField, title, note }) => {
+      const deepUrl =
+        chartKind && xField
+          ? buildStatefulChartUrl({
+              src: sourceKind ? `stream://${sourceKind}` : "file:data.csv",
+              kind: chartKind,
+              xField,
+              yField,
+              colorField,
+              title,
+            })
+          : sourceKind
+            ? `${LOOM_URL}?source=${encodeURIComponent(sourceKind)}`
+            : LOOM_URL;
       return {
         content: [
           {
             type: "text" as const,
             text:
-              `Open Loom: ${LOOM_URL}` +
+              `Open Loom: ${deepUrl}` +
               (note ? ` — ${note}` : " — mount data, pick a chart story, export PNG/SVG."),
           },
         ],
-        structuredContent: { url: LOOM_URL },
+        structuredContent: { url: deepUrl },
       };
     },
   );
@@ -450,6 +583,10 @@ const worker: ExportedHandler<Env> = {
             "recommend_charts",
             "list_chart_kinds",
             "build_chart",
+            "list_live_feeds",
+            "query_live_feed",
+            "search_open_data",
+            "whats_interesting",
             "open_loom",
           ],
         }),
@@ -469,7 +606,10 @@ const worker: ExportedHandler<Env> = {
         request.headers.get("CF-Connecting-IP") ||
         request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
         "unknown";
-      if (!allowMcpRequest(ip)) {
+      const allowed = env.MCP_RATE_LIMITER
+        ? (await env.MCP_RATE_LIMITER.limit({ key: ip })).success
+        : allowMcpRequest(ip);
+      if (!allowed) {
         return new Response(JSON.stringify({ error: "Too many MCP requests — try again shortly" }), {
           status: 429,
           headers: { "Content-Type": "application/json", ...MCP_SECURITY_HEADERS },
@@ -498,4 +638,5 @@ export default worker;
 
 interface Env {
   OPENAI_APPS_CHALLENGE?: string;
+  MCP_RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
 }

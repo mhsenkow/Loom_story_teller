@@ -5,8 +5,10 @@ Remote MCP for [loom.ibm.io](https://loom.ibm.io/) — chart profiling and recom
 **Entry point (connect here):**
 
 ```
-https://loom-mcp.mhsenkow.workers.dev/mcp
+https://mcp.loom.ibm.io/mcp
 ```
+
+(Legacy alias: `https://loom-mcp.mhsenkow.workers.dev/mcp`.) Rate limited at the edge via Cloudflare `MCP_RATE_LIMITER` binding (60 req / min / IP).
 
 ChatGPT Developer Mode, Claude connectors, and Cursor `mcp-remote` all use that `/mcp` URL. Directory listing copy and domain verification: [SUBMISSION.md](./SUBMISSION.md).
 
@@ -15,7 +17,8 @@ ChatGPT Developer Mode, Claude connectors, and Cursor `mcp-remote` all use that 
 | Path | Role |
 |------|------|
 | `src/index.ts` | Worker fetch router + MCP tool registration |
-| `src/tools.ts` / `src/profile.ts` | Tool handlers + CSV/JSON profiling |
+| `src/tools.ts` / `src/profile.ts` | Tool handlers + CSV/JSON profiling + compact SVG previews |
+| `src/feeds.ts` | 64 live feeds (`list_live_feeds`, `query_live_feed`), catalog search & signal discovery |
 | `src/widget.html` | ChatGPT Apps SDK chart widget |
 | `src/demo.html`, `src/demo-chat.html` | Public demos (`/demo`, `/demo/chat`) |
 | `src/privacy.html`, `src/terms.html` | `/privacy`, `/terms` for submission |
@@ -31,8 +34,12 @@ Shared chart logic: [`../src/lib/recs/mcpEntry.ts`](../src/lib/recs/mcpEntry.ts)
 | `profile_data` | Infer columns / types from CSV or JSON |
 | `recommend_charts` | Ranked chart ideas with field encodings (+ ChatGPT widget) |
 | `list_chart_kinds` | Which Loom chart kinds this schema can support |
-| `build_chart` | One Vega-Lite chart for kind + encodings (sample rows inlined) |
-| `open_loom` | Deep link to the full Loom app |
+| `build_chart` | One Vega-Lite chart + standalone SVG preview + stateful `#chart=` deep link |
+| `list_live_feeds` | Browse Loom's 64 live and polled open-data feeds (with semantic search) |
+| `query_live_feed` | Fetch, filter, sort, and deep-link any live feed (`loom://feeds/{kind}` resource) |
+| `search_open_data` | Search curated open-data packs and live feeds |
+| `whats_interesting` | Surface top signal-scored findings from healthy live feeds |
+| `open_loom` | Stateful deep link (`#chart=...` or `?source=...`) to the full Loom app |
 
 CSV/JSON is processed in memory for the request only (capped ~500 rows / 400 KB) — nothing is stored.
 

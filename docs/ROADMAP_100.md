@@ -257,7 +257,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Upgrade `duckdb` crate to enable static `parquet`/`json` extensions (or add Rust `parquet`/`calamine`/`serde_json` loaders streaming via DuckDB `Appender`, with an immediate frontend `webIngest` fallback when DuckDB reports `NEEDS_HELPER_MSG`).
   - **Done when:** Opening `.parquet`, `.json`, `.ndjson`, and `.xlsx` files on Desktop works seamlessly instead of failing with "Open a CSV for now".
 
-- [ ] **3.03** `[P1 | S | Rust/DuckDB]` **Persist Desktop DuckDB (`loom.duckdb`) across app restarts**
+- [x] **3.03** `[P1 | S | Rust/DuckDB]` **Persist Desktop DuckDB (`loom.duckdb`) across app restarts**
   - **Files:** [db.rs](../src-tauri/src/db.rs#L173-L195), [lib.rs](../src-tauri/src/lib.rs)
   - **Fix:** Open a file-backed DuckDB in `app.path().app_data_dir()/loom.duckdb` (falling back to in-memory only on disk error), run schema-drift repair on startup, and expose a "Clear cached feed tables" action in Settings.
   - **Done when:** Collected `wiki_stream` and poll-feed histories survive macOS app restarts.
@@ -397,27 +397,27 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add a `"Write formula from description"` trigger in the derived-column editor (validated against `parseDiveExpr` + previewed on 3 rows) and automatic join-key rationale hints in `DataCombinationBuilder`.
   - **Done when:** Users can type `"ratio of debt to income in percent"` and get a syntax-verified `diveExpr` formula with live preview.
 
-- [ ] **4.10** `[P1 | M | MCP]` **Expose Loom's 64 Live Feeds as MCP tools & resources**
+- [x] **4.10** `[P1 | M | MCP]` **Expose Loom's 64 Live Feeds as MCP tools & resources**
   - **Files:** [mcp/src/index.ts](../mcp/src/index.ts#L127-L291), [mcp/src/tools.ts](../mcp/src/tools.ts)
   - **Fix:** Add `list_live_feeds` (filterable by topic/geo), `query_live_feed` (fetches `/api/source/<kind>`, supports filter/sort/top-N/summary), and MCP Resource template `loom://feeds/<kind>`.
   - **Done when:** Claude, ChatGPT, and Cursor agents can inspect and chart live earthquakes, flights, weather, and USAFacts feeds directly through Loom MCP.
 
-- [ ] **4.11** `[P2 | M | MCP]` **Expose Open Data Catalog Search (`search_open_data`) in MCP**
+- [x] **4.11** `[P2 | M | MCP]` **Expose Open Data Catalog Search (`search_open_data`) in MCP**
   - **Files:** [mcp/src/index.ts](../mcp/src/index.ts), [publicCatalogs.ts](../src/lib/publicCatalogs.ts), [curatedPacks.ts](../src/lib/curatedPacks.ts)
   - **Fix:** Add a `search_open_data` tool querying curated packs, TidyTuesday, Socrata, and Data.gov/UK (with dataset metadata and direct Loom open URLs).
   - **Done when:** AI agents can search public datasets and hand users a direct Loom chart link.
 
-- [ ] **4.12** `[P1 | M | MCP]` **Upgrade MCP `build_chart` & `open_loom` to return rendered SVG + stateful `#chart=` deep links**
+- [x] **4.12** `[P1 | M | MCP]` **Upgrade MCP `build_chart` & `open_loom` to return rendered SVG + stateful `#chart=` deep links**
   - **Files:** [mcp/src/tools.ts](../mcp/src/tools.ts#L196-L232), [mcp/src/index.ts](../mcp/src/index.ts#L261-L289)
   - **Fix:** Compile portable specs to SVG (or publish a preview via `/api/stories`) returning an MCP visual output block alongside a stateful `#chart=...` deep link that opens Loom pre-loaded with the exact chart and encoding instead of bare `https://loom.ibm.io/`.
   - **Done when:** Non-ChatGPT MCP clients (Claude Desktop, Cursor) receive both a viewable chart artifact and a 1-click stateful Loom URL.
 
-- [ ] **4.13** `[P2 | S | MCP]` **Add `whats_interesting` MCP tool surfacing top live-feed signals**
+- [x] **4.13** `[P2 | S | MCP]` **Add `whats_interesting` MCP tool surfacing top live-feed signals**
   - **Files:** [mcp/src/index.ts](../mcp/src/index.ts), [discoverHooks.ts](../src/lib/discoverHooks.ts)
   - **Fix:** Expose a read-only MCP tool that pulls healthy cached feeds (or a pre-computed Worker summary) and returns top signal-scored findings with Loom chart links.
   - **Done when:** Agents can answer "What's interesting in global live data right now?" with grounded Loom charts.
 
-- [ ] **4.14** `[P1 | S | MCP Ops]` **Bind custom domain `mcp.loom.ibm.io` & replace in-memory `mcpRateBuckets` with Cloudflare Rate Limiting**
+- [x] **4.14** `[P1 | S | MCP Ops]` **Bind custom domain `mcp.loom.ibm.io` & replace in-memory `mcpRateBuckets` with Cloudflare Rate Limiting**
   - **Files:** [mcp/wrangler.jsonc](../mcp/wrangler.jsonc#L1-L18), [mcp/src/index.ts](../mcp/src/index.ts#L295-L364), [mcp/README.md](../mcp/README.md#L6-L8)
   - **Fix:** Add custom domain route `mcp.loom.ibm.io` before external plugin directories lock in `mhsenkow.workers.dev`; replace isolate-local `mcpRateBuckets` `Map` with Cloudflare's native Rate Limiting binding.
   - **Done when:** MCP serves on `mcp.loom.ibm.io/mcp` with distributed edge rate limiting.
