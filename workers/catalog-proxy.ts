@@ -6,6 +6,7 @@
 // and `/api/feedback` (GitHub issues). Outcomes flow through sourceHealth.ts.
 // =================================================================
 
+import { timingSafeBearerEqual } from "./authTiming";
 import {
   CLOUD_MAX_MONITORS,
   BUNDLE_TTL_SECS,
@@ -287,18 +288,6 @@ function renderStructuredStoryHtml(
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — Loom</title><meta name="description" content="${desc}"><meta property="og:type" content="article"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="__LOOM_PAGE_URL__"><meta property="og:image" content="__LOOM_OG_IMG__"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${desc}"><meta name="twitter:image" content="__LOOM_OG_IMG__"><link rel="canonical" href="__LOOM_PAGE_URL__"><link rel="alternate" type="application/json+oembed" href="__LOOM_OEMBED_URL__" title="${title}"><style>body{margin:0;background:#0a0a0c;color:#f4f4f6;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px;box-sizing:border-box}main{max-width:960px;width:100%;display:grid;gap:16px}h1{margin:0;font-size:clamp(20px,3vw,30px);line-height:1.2}p{margin:0;color:#b4b4c0;font-size:15px}figure{margin:0;background:#121216;border:1px solid #26262e;border-radius:12px;overflow:hidden}img{display:block;width:100%;height:auto}footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:#9b9ba8}a{display:inline-block;padding:10px 16px;border-radius:8px;background:#6a5ce0;color:#fff;text-decoration:none;font-weight:600}</style></head><body><main><header><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</header><figure><img src="__LOOM_SHARE_IMG__" alt="${alt}"></figure><footer><span>${footnote || "Shared from Loom"}</span><a data-loom-open="1" href="${openUrl}" target="_blank" rel="noopener noreferrer">Open this chart in Loom</a></footer></main></body></html>`;
 }
 
-/** Strip dangerous executable/phishing tags and attributes from legacy client-submitted story HTML. */
-function sanitizeStoryHtml(raw: string): string {
-  return raw
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<(?:iframe|object|embed|applet|base)\b[^>]*>[\s\S]*?<\/(?:iframe|object|embed|applet|base)>/gi, "")
-    .replace(/<(?:iframe|object|embed|applet|base|form|input|textarea|select|button)\b[^>]*\/?>/gi, "")
-    .replace(/<\/(?:form|textarea|select|button)>/gi, "")
-    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(href|src|action)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2/gi, '$1="#"');
-}
-
 /** Browser cache short; edge can hold a bit longer and purge on DELETE. */
 const STORY_BROWSER_MAX_AGE = 300;
 const STORY_EDGE_S_MAXAGE = 3600;
@@ -318,9 +307,9 @@ const NATIVE_SHELL_ORIGINS = new Set([
   "http://localhost",
 ]);
 
-export function storyMutationAuthorized(request: Request, env: Env): boolean {
+export async function storyMutationAuthorized(request: Request, env: Env): Promise<boolean> {
   const token = bearerToken(request);
-  if (token && env.STORY_ADMIN_TOKEN && token === env.STORY_ADMIN_TOKEN) {
+  if (token && env.STORY_ADMIN_TOKEN && (await timingSafeBearerEqual(token, env.STORY_ADMIN_TOKEN))) {
     return true;
   }
   const requestOrigin = request.headers.get("Origin");
@@ -2173,7 +2162,7 @@ async function handleCatalogSearch(
 }
 
 async function handleFeedback(request: Request, env: Env): Promise<Response> {
-  if (!storyMutationAuthorized(request, env)) {
+  if (!(await storyMutationAuthorized(request, env))) {
     return json({ error: "Forbidden origin" }, 403);
   }
 
@@ -2365,7 +2354,7 @@ function storyFileFromPath(pathname: string): string | null {
 export async function handlePublishStory(request: Request, env: Env): Promise<Response> {
   // Publishing is intentionally anonymous for approved Loom web origins, but
   // Origin (or STORY_ADMIN_TOKEN) is required — a missing Origin is not auth.
-  if (!storyMutationAuthorized(request, env)) {
+  if (!(await storyMutationAuthorized(request, env))) {
     return json(
       {
         error:
@@ -2412,7 +2401,16 @@ export async function handlePublishStory(request: Request, env: Env): Promise<Re
     if (!rawHtml.includes("<html") && !rawHtml.includes("<HTML")) {
       return json({ error: "Expected an HTML document" }, 400);
     }
-    html = sanitizeStoryHtml(rawHtml);
+    const titleMatch = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const openHrefMatch = rawHtml.match(/data-loom-open=["']1["'][^>]*href=["']([^"']+)["']/i) ??
+      rawHtml.match(/href=["']([^"']+)["'][^>]*data-loom-open=["']1["']/i);
+    html = renderStructuredStoryHtml(
+      {
+        title: (payload.title || titleMatch?.[1]?.trim() || "Loom chart").slice(0, 140),
+        openUrl: openHrefMatch?.[1],
+      },
+      origin,
+    );
   }
 
   const kv = env.LOOM_STORIES;
@@ -2921,7 +2919,14 @@ const catalogProxyWorker = {
     if (!env.LOOM_STORIES) return;
     const kv = env.LOOM_STORIES;
     ctx.waitUntil(
-      runMonitorCron(kv, Date.now(), (kind) => cronSourceBody(kind, ctx, kv), parseSourceRows, makeNotifier(vapidFromEnv(env))).then((r) => {
+      runMonitorCron(
+        kv,
+        Date.now(),
+        (kind) => cronSourceBody(kind, ctx, kv),
+        parseSourceRows,
+        makeNotifier(vapidFromEnv(env)),
+        { waitUntil: (p) => ctx.waitUntil(p) },
+      ).then((r) => {
         console.log(JSON.stringify({ event: "monitor_cron", ...r }));
       }),
     );

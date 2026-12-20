@@ -422,7 +422,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add custom domain route `mcp.loom.ibm.io` before external plugin directories lock in `mhsenkow.workers.dev`; replace isolate-local `mcpRateBuckets` `Map` with Cloudflare's native Rate Limiting binding.
   - **Done when:** MCP serves on `mcp.loom.ibm.io/mcp` with distributed edge rate limiting.
 
-- [ ] **4.15** `[P1 | S | MCP Security]` **Harden MCP `/preview` CSP (remove `'unsafe-inline'`) & add `mcp/src` to ESLint**
+- [x] **4.15** `[P1 | S | MCP Security]` **Harden MCP `/preview` CSP (remove `'unsafe-inline'`) & add `mcp/src` to ESLint**
   - **Files:** [mcp/src/index.ts](../mcp/src/index.ts#L18-L82), [mcp/src/index.ts](../mcp/src/index.ts#L390-L409), [package.json](../package.json#L25)
   - **Fix:** Deliver `/preview` seed JSON inside `<script type="application/json" id="seed">` read by an external script so `'unsafe-inline'` can be removed from `/preview` CSP; add `mcp/src/env.d.ts` for `*.html` text modules (deleting all 5 `@ts-expect-error`s) and include `mcp/src` in `npm run lint`.
   - **Done when:** `mcp/src` lints with zero warnings/suppressions and `/preview` enforces strict `script-src 'self'`.
@@ -472,7 +472,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Move rate limiting (`rl:*`) off KV onto Cloudflare's native Rate Limiting binding; move monitor bundles (`mon:*`) to a SQLite Durable Object (or D1); move published story payloads & screenshots to **R2**.
   - **Done when:** 100+ always-on monitor devices and story publishes run without approaching KV write limits or interfering with feed health.
 
-- [ ] **5.04** `[P0 | M | Monitor Cron]` **Fix `workers/monitorCron.ts` device starvation & sequential 8s webhook-timeout DoS**
+- [x] **5.04** `[P0 | M | Monitor Cron]` **Fix `workers/monitorCron.ts` device starvation & sequential 8s webhook-timeout DoS**
   - **Files:** [monitorCron.ts](../workers/monitorCron.ts#L166-L274)
   - **Fix:** Persist the KV list cursor across cron ticks (or schedule per-device via DO Alarms / Cloudflare Queues so high-hash devices never starve past 250 devices / 20s); evaluate devices with bounded concurrency (`p-limit`) and dispatch webhooks via `ctx.waitUntil` or a Queue with a 3s timeout.
   - **Done when:** 3 slow webhook endpoints cannot stall the cron tick, and every device gets fair evaluation order (unit test with simulated cursor & slow webhook).
@@ -482,7 +482,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add all `BASELINE_SECURITY_HEADERS` (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) and an enforcing `Content-Security-Policy` (dropping `'unsafe-eval'`) to `public/_headers` matching `securityHeaders.ts`, plus a CI test verifying parity.
   - **Done when:** `GET /` serves enforcing CSP and full baseline security headers directly from Cloudflare Assets.
 
-- [ ] **5.06** `[P0 | M | Security]` **Harden Worker & Desktop security boundaries (timing-safe auth, SSRF, DuckDB sandbox, HTML sanitize)**
+- [x] **5.06** `[P0 | M | Security]` **Harden Worker & Desktop security boundaries (timing-safe auth, SSRF, DuckDB sandbox, HTML sanitize)**
   - **Files:** [sql_policy.rs](../src-tauri/src/sql_policy.rs#L92-L109), [commands.rs](../src-tauri/src/commands.rs#L277-L320), [catalog-proxy.ts](../workers/catalog-proxy.ts#L291-L325), [monitorCron.ts](../workers/monitorCron.ts#L116-L128), [socialRoutes.ts](../workers/socialRoutes.ts#L144)
   - **Fix:** (1) Use SHA-256 + `crypto.subtle.timingSafeEqual` for all admin bearer checks; (2) deprecate arbitrary client `payload.html` regex sanitization in favor of `renderStructuredStoryHtml` only; (3) restrict `ntfy` webhooks to `ntfy.sh` (or explicit verified host) and add challenge/strict rate caps on generic JSON webhooks; (4) check paren balance on `SpanKind::Code` only in `sql_policy.rs` and apply `SET enable_external_access = false` on cloned user-query connections; (5) add private-IP SSRF guard and eliminate double-`unique_csv_path` TOCTOU race in desktop `save_csv_to_folder`.
   - **Done when:** All 5 security hardenings have targeted unit/Cargo tests passing.

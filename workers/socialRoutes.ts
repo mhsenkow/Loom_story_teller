@@ -20,6 +20,7 @@
 // column names, enumerated settings) and must hash to the item's key.
 // =================================================================
 
+import { timingSafeBearerEqual } from "./authTiming";
 import {
   canonicalLink,
   checkComment,
@@ -147,7 +148,7 @@ export async function handleSocial(request: Request, url: URL, deps: SocialRoute
   // Admin moderation route uses Bearer auth (no browser Origin required).
   if (path === "/api/social/moderate") {
     const auth = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
-    if (!deps.adminToken || !auth || auth !== deps.adminToken) {
+    if (!deps.adminToken || !(await timingSafeBearerEqual(auth, deps.adminToken))) {
       return reply({ error: "Unauthorized" }, 401);
     }
     const modBody = await readJson(request);

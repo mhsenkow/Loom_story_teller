@@ -567,7 +567,7 @@ describe("storyMutationAuthorized", () => {
       method: "POST",
       headers: { Authorization: "Bearer test-admin-token" },
     });
-    expect(storyMutationAuthorized(req, makeEnv())).toBe(true);
+    expect(await storyMutationAuthorized(req, makeEnv())).toBe(true);
   });
 
   it("allows approved origin with Sec-Fetch-Site", async () => {
@@ -576,7 +576,7 @@ describe("storyMutationAuthorized", () => {
       method: "POST",
       headers: { Origin: "https://loom.ibm.io", "Sec-Fetch-Site": "same-origin" },
     });
-    expect(storyMutationAuthorized(req, makeEnv())).toBe(true);
+    expect(await storyMutationAuthorized(req, makeEnv())).toBe(true);
   });
 
   it("rejects approved origin without Sec-Fetch-Site", async () => {
@@ -585,7 +585,7 @@ describe("storyMutationAuthorized", () => {
       method: "POST",
       headers: { Origin: "https://loom.ibm.io" },
     });
-    expect(storyMutationAuthorized(req, makeEnv())).toBe(false);
+    expect(await storyMutationAuthorized(req, makeEnv())).toBe(false);
   });
 
   it("rejects wrong token and wrong origin", async () => {
@@ -598,7 +598,7 @@ describe("storyMutationAuthorized", () => {
         "Sec-Fetch-Site": "cross-site",
       },
     });
-    expect(storyMutationAuthorized(req, makeEnv())).toBe(false);
+    expect(await storyMutationAuthorized(req, makeEnv())).toBe(false);
   });
 });
 

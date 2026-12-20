@@ -172,6 +172,65 @@ fn normalize_folder_path(s: &str) -> String {
     }
 }
 
+fn is_private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (seg0 & 0xfe00) == 0xfc00 // fc00::/7 unique local
+                || (seg0 & 0xffc0) == 0xfe80 // fe80::/10 link-local
+        }
+    }
+}
+
+async fn validate_public_download_url(raw: &str) -> Result<reqwest::Url, String> {
+    let parsed = reqwest::Url::parse(raw).map_err(|_| "Invalid download URL".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("URL must start with http:// or https://".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL must include a host".to_string())?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
+        return Err("Refusing to download from a private/local host".to_string());
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if is_private_ip(ip) {
+            return Err("Refusing to download from a private IP address".to_string());
+        }
+        return Ok(parsed);
+    }
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    let addrs = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|e| format!("Failed to resolve host: {}", e))?;
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if is_private_ip(addr.ip()) {
+            return Err("Refusing to download from a host resolving to a private IP".to_string());
+        }
+    }
+    if !saw_any {
+        return Err("Host resolved to no addresses".to_string());
+    }
+    Ok(parsed)
+}
+
 /// Download a CSV from a URL and save it to the mounted folder.
 /// Only allows writing under the folder last successfully scanned.
 #[tauri::command]
@@ -194,9 +253,7 @@ pub async fn save_csv_to_folder(
             "Folder is not the currently mounted folder — pick the folder again".to_string(),
         );
     }
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err("URL must start with http:// or https://".to_string());
-    }
+    let validated_url = validate_public_download_url(&url).await?;
     if filename.trim().is_empty() {
         return Err("Filename is empty".to_string());
     }
@@ -229,7 +286,7 @@ pub async fn save_csv_to_folder(
 
     let client = http.client();
     let response = client
-        .get(&url)
+        .get(validated_url)
         .timeout(DOWNLOAD_TIMEOUT)
         .send()
         .await
@@ -278,7 +335,8 @@ pub async fn save_csv_to_folder(
     f.sync_all().map_err(|e| format!("Write failed: {}", e))?;
     drop(f);
 
-    let file_path = unique_csv_path(path, &filename_owned);
+    // Move atomically to the reserved target path without a second TOCTOU lookup.
+    let file_path = target;
     std::fs::rename(part.path(), &file_path).map_err(|e| format!("Write failed: {}", e))?;
     part.disarm();
 
@@ -1230,5 +1288,37 @@ mod command_helper_tests {
     fn sanitize_ckan_q_rejects_newlines() {
         assert_eq!(sanitize_ckan_q(Some("hello".into())), Some("hello".into()));
         assert_eq!(sanitize_ckan_q(Some("bad\nline".into())), None);
+    }
+
+    #[test]
+    fn is_private_ip_blocks_local_and_private_ranges() {
+        use std::net::IpAddr;
+        assert!(is_private_ip("127.0.0.1".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("10.0.0.5".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("169.254.169.254".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("192.168.1.1".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("::1".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("fc00::1".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("fe80::1".parse::<IpAddr>().unwrap()));
+        assert!(is_private_ip("::ffff:127.0.0.1".parse::<IpAddr>().unwrap()));
+        assert!(!is_private_ip("93.184.216.34".parse::<IpAddr>().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn validate_public_download_url_rejects_ssrf_targets() {
+        assert!(validate_public_download_url("http://127.0.0.1/data.csv")
+            .await
+            .is_err());
+        assert!(validate_public_download_url("http://localhost:8080/a.csv")
+            .await
+            .is_err());
+        assert!(
+            validate_public_download_url("http://169.254.169.254/latest/meta-data")
+                .await
+                .is_err()
+        );
+        assert!(validate_public_download_url("file:///etc/passwd")
+            .await
+            .is_err());
     }
 }

@@ -111,7 +111,7 @@ export async function deviceKey(secret: string | null): Promise<string | null> {
 }
 
 const WEBHOOK_HOSTS: Record<CloudWebhook["kind"], (h: string) => boolean> = {
-  ntfy: () => true,
+  ntfy: (h) => h === "ntfy.sh" || h.endsWith(".ntfy.sh"),
   slack: (h) => h === "hooks.slack.com",
   discord: (h) => h === "discord.com" || h === "discordapp.com",
   json: () => true,
@@ -179,7 +179,7 @@ export function webhookRequest(hook: CloudWebhook, m: Pick<Monitor, "name" | "de
 
 async function postWebhook(hook: CloudWebhook, m: Monitor, reason: string): Promise<boolean> {
   try {
-    const res = await fetch(hook.url, { ...webhookRequest(hook, m, reason), redirect: "manual", signal: AbortSignal.timeout(8000) });
+    const res = await fetch(hook.url, { ...webhookRequest(hook, m, reason), redirect: "manual", signal: AbortSignal.timeout(3000) });
     return res.ok;
   } catch {
     return false;
@@ -243,23 +243,39 @@ export async function evaluateBundle(
 
 export const DEFAULT_CRON_MAX_DEVICES = 250;
 export const DEFAULT_CRON_MAX_MS = 20_000;
+export const DEFAULT_CRON_CONCURRENCY = 8;
+const CURSOR_KEY = "monmeta:cursor";
 
-/** Cron entry: walk due device bundles (paged, bounded by device & wall-clock budgets), evaluate, write back what changed. */
+/** Cron entry: walk due device bundles with a persistent cursor, bounded concurrency & wall-clock budgets. */
 export async function runMonitorCron(
   kv: MonitorKv,
   now: number,
   fetchSource: SourceFetch,
   parse: SourceParse,
   notify: Notifier = makeNotifier(),
-  opts: { maxDevices?: number; maxDurationMs?: number } = {},
+  opts: {
+    maxDevices?: number;
+    maxDurationMs?: number;
+    concurrency?: number;
+    waitUntil?: (p: Promise<unknown>) => void;
+  } = {},
 ): Promise<{ devices: number; evaluated: number; truncated: boolean }> {
   const maxDevices = opts.maxDevices ?? DEFAULT_CRON_MAX_DEVICES;
   const maxDurationMs = opts.maxDurationMs ?? DEFAULT_CRON_MAX_MS;
+  const concurrency = Math.max(1, Math.min(16, Math.floor(opts.concurrency ?? DEFAULT_CRON_CONCURRENCY)));
   const startedAt = Date.now();
-  let cursor: string | undefined;
+  const savedCursor = (await kv.get(CURSOR_KEY, "json").catch(() => null)) as { cursor?: unknown } | null;
+  let cursor: string | undefined = typeof savedCursor?.cursor === "string" && savedCursor.cursor ? savedCursor.cursor : undefined;
   let devices = 0;
   let evaluated = 0;
   let truncated = false;
+  let resumeCursor: string | undefined;
+  const effectiveNotify: Notifier = opts.waitUntil
+    ? (bundle, m, reason, moment) => {
+        opts.waitUntil!(Promise.resolve(notify(bundle, m, reason, moment)).catch(() => {}));
+        return Promise.resolve();
+      }
+    : notify;
   // Each device's monitors share upstream snapshots within one cron run.
   const shared = new Map<SourceKind, Promise<unknown>>();
   const cachedFetch: SourceFetch = (kind) => {
@@ -268,39 +284,68 @@ export async function runMonitorCron(
     return p;
   };
   do {
+    const pageCursor = cursor;
     const page = await kv.list({ prefix: PREFIX, cursor, limit: 500 });
+    const candidates: string[] = [];
     for (const { name, metadata } of page.keys) {
+      if (name === CURSOR_KEY) continue;
       const dueLater = typeof metadata?.nextDue === "number" && metadata.nextDue > now;
       const expired = typeof metadata?.exp === "number" && now >= metadata.exp * 1000;
       if (dueLater && !expired) continue;
-      if (devices >= maxDevices || Date.now() - startedAt >= maxDurationMs) {
+      if (devices + candidates.length >= maxDevices) {
         truncated = true;
+        // Revisit the current page if we skipped entries on it (when pageCursor exists);
+        // otherwise continue at the next page cursor.
+        resumeCursor = pageCursor ?? (page.list_complete ? undefined : page.cursor);
         break;
       }
-      devices++;
-      const bundle = (await kv.get(name, "json")) as CloudBundle | null;
-      if (!bundle) continue;
-      // A device that stopped syncing (cleared data, uninstalled) stops being alerted.
-      if (now >= bundleExpiry(bundle) * 1000) {
-        await kv.delete(name);
-        if (bundle.public) await kv.delete(`monpub:${bundle.public.id}`);
-        continue;
+      candidates.push(name);
+    }
+
+    let idx = 0;
+    const worker = async () => {
+      while (idx < candidates.length) {
+        if (Date.now() - startedAt >= maxDurationMs) {
+          truncated = true;
+          resumeCursor = pageCursor ?? (page.list_complete ? undefined : page.cursor);
+          break;
+        }
+        const name = candidates[idx++]!;
+        devices++;
+        const bundle = (await kv.get(name, "json")) as CloudBundle | null;
+        if (!bundle) continue;
+        // A device that stopped syncing (cleared data, uninstalled) stops being alerted.
+        if (now >= bundleExpiry(bundle) * 1000) {
+          await kv.delete(name);
+          if (bundle.public) await kv.delete(`monpub:${bundle.public.id}`);
+          continue;
+        }
+        if (!bundle.monitors?.length) continue;
+        const pushBefore = new Set((bundle.push ?? []).map((p) => p.endpoint));
+        const { changed } = await evaluateBundle(bundle, now, cachedFetch, parse, effectiveNotify);
+        if (changed) {
+          evaluated++;
+          // KV has no compare-and-swap: if the device wrote meanwhile, fold our results into its copy.
+          const fresh = (await kv.get(name, "json")) as CloudBundle | null;
+          const out = fresh && (fresh.rev ?? 0) !== (bundle.rev ?? 0) ? foldCronResults(fresh, bundle, pushBefore) : bundle;
+          if (!fresh) continue; // deleted by the device mid-run
+          await kv.put(name, JSON.stringify(out), { expiration: bundleExpiry(out), metadata: bundleListMeta(out) });
+        }
       }
-      if (!bundle.monitors?.length) continue;
-      const pushBefore = new Set((bundle.push ?? []).map((p) => p.endpoint));
-      const { changed } = await evaluateBundle(bundle, now, cachedFetch, parse, notify);
-      if (changed) {
-        evaluated++;
-        // KV has no compare-and-swap: if the device wrote meanwhile, fold our results into its copy.
-        const fresh = (await kv.get(name, "json")) as CloudBundle | null;
-        const out = fresh && (fresh.rev ?? 0) !== (bundle.rev ?? 0) ? foldCronResults(fresh, bundle, pushBefore) : bundle;
-        if (!fresh) continue; // deleted by the device mid-run
-        await kv.put(name, JSON.stringify(out), { expiration: bundleExpiry(out), metadata: bundleListMeta(out) });
-      }
+    };
+    const pool = Math.min(concurrency, candidates.length);
+    if (pool > 0) {
+      await Promise.all(Array.from({ length: pool }, () => worker()));
     }
     if (truncated) break;
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
+
+  if (truncated && resumeCursor) {
+    await kv.put(CURSOR_KEY, JSON.stringify({ cursor: resumeCursor }), { expirationTtl: 3600 });
+  } else if (!truncated && savedCursor?.cursor) {
+    await kv.delete(CURSOR_KEY);
+  }
   return { devices, evaluated, truncated };
 }
 

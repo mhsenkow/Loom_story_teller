@@ -508,7 +508,9 @@ describe("stories", () => {
     expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
     expect(res.headers.get("X-Loom-Story-Title")).toBe("T");
     expect(res.headers.get("X-Robots-Tag")).toContain("max-image-preview:large");
-    expect(await res.text()).toBe(HTML);
+    const body = await res.text();
+    expect(body).toContain("<h1>T</h1>");
+    expect(body).not.toContain("<script>");
   });
 
   it("GET serves .img and .data companions with their own content types", async () => {

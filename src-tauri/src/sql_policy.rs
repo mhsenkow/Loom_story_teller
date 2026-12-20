@@ -121,16 +121,22 @@ pub fn validate_user_sql(sql: &str) -> Result<(), String> {
 
 fn check_balanced_parens(sql: &str) -> Result<(), String> {
     let mut depth = 0i32;
-    for ch in sql.chars() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err("Unmatched ')' in query".into());
+    let bytes = sql.as_bytes();
+    for (kind, range) in lex(sql) {
+        if kind != SpanKind::Code {
+            continue;
+        }
+        for &b in &bytes[range] {
+            match b {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return Err("Unmatched ')' in query".into());
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
     if depth != 0 {
@@ -557,5 +563,12 @@ mod tests {
     fn rejects_unbalanced_parens() {
         validate_user_sql("SELECT (1").unwrap_err();
         validate_user_sql("SELECT 1)").unwrap_err();
+    }
+
+    #[test]
+    fn parens_in_literals_and_comments_are_ignored() {
+        validate_user_sql("SELECT 'open (paren' AS note FROM loom_active").unwrap();
+        validate_user_sql("SELECT 1 -- unmatched ( in comment\nFROM loom_active").unwrap();
+        validate_user_sql("SELECT * FROM loom_active WHERE name = 'a)b'").unwrap();
     }
 }

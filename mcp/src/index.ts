@@ -15,21 +15,20 @@ import {
   recommendChartsResult,
   buildChartResult,
 } from "./tools";
-// @ts-expect-error wrangler Text module rule
 import widgetHtmlRaw from "./widget.html";
-// @ts-expect-error wrangler Text module rule
 import demoHtml from "./demo.html";
-// @ts-expect-error wrangler Text module rule
 import demoChatHtml from "./demo-chat.html";
-// @ts-expect-error wrangler Text module rule
 import privacyHtml from "./privacy.html";
-// @ts-expect-error wrangler Text module rule
 import termsHtml from "./terms.html";
 
 const WIDGET_URI = "ui://widget/loom-charts-v1.html";
 const WIDGET_MIME = "text/html+skybridge";
 
 const widgetHtml = String(widgetHtmlRaw);
+const widgetInlineScript = widgetHtml.match(/<script>([\s\S]*?)<\/script>/i)?.[1] ?? "";
+const previewWidgetJs =
+  "(function(){try{var el=document.getElementById('loom-seed');if(el&&el.textContent){var s=JSON.parse(el.textContent);window.openai={toolInput:s,toolOutput:s};}}catch(e){}})();\n" +
+  widgetInlineScript;
 
 /** Escape JSON for safe embedding inside a `<script>` element. */
 function jsonForScript(value: unknown): string {
@@ -56,20 +55,16 @@ function sanitizePreviewSeed(seed: Record<string, unknown>): Record<string, unkn
 }
 
 function widgetDocument(seed?: Record<string, unknown>) {
-  let seedScript = "";
+  let seedBlock = "";
   if (seed) {
     const safe = sanitizePreviewSeed(seed);
     const escaped = jsonForScript(safe);
-    seedScript =
-      "<script>window.openai={toolInput:" +
-      escaped +
-      ",toolOutput:" +
-      escaped +
-      "};<\/script>";
+    seedBlock = `<script type="application/json" id="loom-seed">${escaped}</script>`;
   }
-  // Strip outer HTML shell if present — inject into body
+  // Strip outer HTML shell & inline script so /preview enforces strict script-src 'self'.
   const bodyMatch = widgetHtml.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  const inner = bodyMatch ? bodyMatch[1] : widgetHtml;
+  const rawInner = bodyMatch ? bodyMatch[1] : widgetHtml;
+  const inner = rawInner.replace(/<script>[\s\S]*?<\/script>/gi, "");
   const styleMatch = widgetHtml.match(/<style>([\s\S]*?)<\/style>/i);
   const style = styleMatch ? "<style>" + styleMatch[1] + "</style>" : "";
   return (
@@ -78,8 +73,9 @@ function widgetDocument(seed?: Record<string, unknown>) {
     "<title>Loom chart recommendations</title>" +
     style +
     "</head><body>" +
-    seedScript +
+    seedBlock +
     inner +
+    `<script src="/preview-widget.js"></script>` +
     "</body></html>"
   );
 }
@@ -391,6 +387,15 @@ const worker: ExportedHandler<Env> = {
     if (url.pathname === "/demo/chat") {
       return htmlResponse(demoChatHtml);
     }
+    if (url.pathname === "/preview-widget.js") {
+      return new Response(previewWidgetJs, {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     if (url.pathname === "/preview") {
       let seed: Record<string, unknown> | undefined;
       const raw = url.searchParams.get("seed");
@@ -406,7 +411,7 @@ const worker: ExportedHandler<Env> = {
       }
       return htmlResponse(
         widgetDocument(seed),
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; base-uri 'none'; object-src 'none'",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; base-uri 'none'; object-src 'none'",
       );
     }
     if (url.pathname === "/privacy") {

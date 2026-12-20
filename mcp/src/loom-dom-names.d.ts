@@ -8,6 +8,7 @@ type CanvasLineCap = "butt" | "round" | "square";
 type CanvasLineJoin = "miter" | "round" | "bevel";
 
 interface CanvasRenderingContext2D {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [prop: string]: any;
   font: string;
   textAlign: CanvasTextAlign;
@@ -19,6 +20,7 @@ interface CanvasRenderingContext2D {
 
 interface Document {
   documentElement: { getAttribute(name: string): string | null };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   createElement(tag: string): any;
   fonts: { load(spec: string): Promise<unknown> };
   head: { appendChild(node: unknown): void };

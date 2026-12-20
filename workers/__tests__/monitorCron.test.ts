@@ -108,7 +108,7 @@ describe("monitorCron", () => {
       }),
     };
     const r = await runMonitorCron(kv, NOW, async () => ({ mags: [6] }), parse);
-    expect(gets).toEqual([]);
+    expect(gets.filter((k) => k.startsWith("mon:"))).toEqual([]);
     expect(r).toEqual({ devices: 0, evaluated: 0, truncated: false });
   });
 

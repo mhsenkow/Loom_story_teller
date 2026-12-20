@@ -477,11 +477,25 @@ impl LoomDb {
         Self::ensure_sqlite_attached(conn, file_path)?;
         let table_expr = Self::table_expr(file_path);
 
-        conn.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP VIEW loom_active AS SELECT * FROM {}",
-            table_expr
-        ))
-        .map_err(|e| map_duckdb_file_err(e, file_path))?;
+        let file_size = std::fs::metadata(file_path).map(|m| m.len()).unwrap_or(0);
+        let materialize = !file_path.contains('|') && file_size <= 100 * 1024 * 1024;
+        let create_sql = if materialize {
+            format!(
+                "DROP VIEW IF EXISTS loom_active; CREATE OR REPLACE TEMP TABLE loom_active AS SELECT * FROM {}",
+                table_expr
+            )
+        } else {
+            format!(
+                "DROP TABLE IF EXISTS loom_active; CREATE OR REPLACE TEMP VIEW loom_active AS SELECT * FROM {}",
+                table_expr
+            )
+        };
+        conn.execute_batch(&create_sql)
+            .map_err(|e| map_duckdb_file_err(e, file_path))?;
+        if materialize {
+            // Lock down external file/network access on materialized user-query connections.
+            let _ = conn.execute_batch("SET enable_external_access = false;");
+        }
 
         crate::query_engine::run_user_query(
             conn,
