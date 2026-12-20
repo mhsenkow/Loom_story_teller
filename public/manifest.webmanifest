@@ -27,6 +27,39 @@
       "purpose": "maskable"
     }
   ],
+  "shortcuts": [
+    {
+      "name": "Discover",
+      "short_name": "Discover",
+      "description": "Browse live data stories",
+      "url": "/#view=discover"
+    },
+    {
+      "name": "Dive",
+      "short_name": "Dive",
+      "description": "Slice and filter rows",
+      "url": "/#view=dive"
+    },
+    {
+      "name": "Monitor",
+      "short_name": "Monitor",
+      "description": "Check watched feeds and alerts",
+      "url": "/#view=monitor"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "text/csv": [".csv"],
+        "text/tab-separated-values": [".tsv"],
+        "application/json": [".json"],
+        "application/x-ndjson": [".ndjson"],
+        "application/vnd.apache.parquet": [".parquet"],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]
+      }
+    }
+  ],
   "share_target": {
     "action": "/share-target",
     "method": "POST",
@@ -35,7 +68,21 @@
       "files": [
         {
           "name": "file",
-          "accept": ["text/csv", ".csv", "application/json", ".json", "text/plain"]
+          "accept": [
+            "text/csv",
+            ".csv",
+            "text/tab-separated-values",
+            ".tsv",
+            "application/json",
+            ".json",
+            "application/x-ndjson",
+            ".ndjson",
+            "application/vnd.apache.parquet",
+            ".parquet",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".xlsx",
+            "text/plain"
+          ]
         }
       ]
     }

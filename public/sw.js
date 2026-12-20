@@ -8,6 +8,8 @@ const STATIC = `loom-static-${BUILD_ID}`;
 const SHELL_PATHS = ["/", "/index.html"];
 const SOURCE_MAX_ENTRIES = 80;
 const SOURCE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const SHARE_MAX_ENTRIES = 10;
+const SHARE_MAX_BYTES = 50 * 1024 * 1024;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -20,6 +22,19 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  }
+  if (event.data && event.data.type === "CLEAR_SHARE_CACHE") {
+    event.waitUntil(
+      caches.open(SHARE).then(async (cache) => {
+        const token = event.data.token;
+        if (typeof token === "string" && token) {
+          await cache.delete(`/share-ingest/${token}`);
+        } else {
+          const keys = await cache.keys();
+          await Promise.all(keys.map((k) => cache.delete(k)));
+        }
+      }),
+    );
   }
 });
 
@@ -114,7 +129,14 @@ self.addEventListener("fetch", (event) => {
       );
       return;
     }
-    if (event.request.mode === "navigate" && url.pathname === "/") {
+    const isExcludedSpaPath =
+      url.pathname.startsWith("/api/") ||
+      url.pathname.startsWith("/s/") ||
+      url.pathname.startsWith("/plot/") ||
+      url.pathname.startsWith("/w/") ||
+      url.pathname.startsWith("/share-target") ||
+      url.pathname.startsWith("/_next/");
+    if (event.request.mode === "navigate" && !isExcludedSpaPath) {
       event.respondWith(
         (async () => {
           const cache = await caches.open(SHELL);
@@ -141,11 +163,20 @@ self.addEventListener("fetch", (event) => {
         if (!(file instanceof File)) {
           return Response.redirect("/?share=unsupported", 303);
         }
+        const buf = await file.arrayBuffer();
+        if (buf.byteLength > SHARE_MAX_BYTES) {
+          return Response.redirect("/?share=too-large", 303);
+        }
         const cache = await caches.open(SHARE);
+        const existingKeys = await cache.keys();
+        if (existingKeys.length >= SHARE_MAX_ENTRIES) {
+          const drop = existingKeys.length - SHARE_MAX_ENTRIES + 1;
+          await Promise.all(existingKeys.slice(0, drop).map((k) => cache.delete(k)));
+        }
         const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         await cache.put(
           `/share-ingest/${token}`,
-          new Response(await file.arrayBuffer(), {
+          new Response(buf, {
             headers: {
               "content-type": file.type || "application/octet-stream",
               "x-loom-share-name": file.name,

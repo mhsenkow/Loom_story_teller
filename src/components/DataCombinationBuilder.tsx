@@ -11,6 +11,7 @@ import {
 } from "@/lib/dataLibrary";
 import { loadLibraryAsset } from "@/lib/dataLibraryRuntime";
 import { detectBestCanonicalRole } from "@/lib/joinKeys";
+import { suggestJoinKeys } from "@/lib/diveExprNl";
 import { combinationGrainOverlap } from "@/lib/metrics";
 import type { JoinRole } from "@/lib/sourceRegistry";
 import type { InspectResult } from "@/lib/tauri";
@@ -275,6 +276,40 @@ export function DataCombinationBuilder({
               </label>
             ))}
           </div>
+          {(() => {
+            const suggestions = suggestJoinKeys(loaded.left.sample.columns, loaded.right.sample.columns);
+            if (!suggestions.length) return null;
+            return (
+              <div className="flex flex-wrap gap-1.5 items-center text-2xs">
+                <span className="text-loom-muted">Suggested:</span>
+                {suggestions.map((sug) => (
+                  <button
+                    key={`${sug.left}:${sug.right}`}
+                    type="button"
+                    className="px-2 py-0.5 rounded-full border border-loom-border hover:border-loom-accent text-loom-text"
+                    title={sug.reason}
+                    onClick={() => {
+                      setLeftKey(sug.left);
+                      setRightKey(sug.right);
+                      const li = loaded.left.sample.columns.indexOf(sug.left);
+                      const ri = loaded.right.sample.columns.indexOf(sug.right);
+                      if (li >= 0 && ri >= 0) {
+                        setCanonicalRole(
+                          detectBestCanonicalRole(
+                            loaded.left.sample.rows.map((r) => r[li]),
+                            loaded.right.sample.rows.map((r) => r[ri]),
+                          ),
+                        );
+                      }
+                      setPreview(null);
+                    }}
+                  >
+                    {sug.left} = {sug.right}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="space-y-2 text-xs font-medium">
               <span>Match mode (canonical keys)</span>

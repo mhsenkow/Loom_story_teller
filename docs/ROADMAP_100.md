@@ -387,12 +387,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Surface a lightweight prompt input (`"Show revenue vs margin by region as a bubble chart"`) that feeds the configured AI provider (or local column-matching fallback) to generate and apply a `ChartRecommendation` as one undoable step.
   - **Done when:** Users can describe a chart in natural language and see it applied immediately with `⌘Z` undo.
 
-- [ ] **4.08** `[P2 | S | AI Monitor]` **Add AI Monitor Rule Assistant in `QuickWatch`**
+- [x] **4.08** `[P2 | S | AI Monitor]` **Add AI Monitor Rule Assistant in `QuickWatch`**
   - **Files:** [QuickWatch.tsx](../src/components/monitor/QuickWatch.tsx), [MonitorEditor.tsx](../src/components/monitor/MonitorEditor.tsx)
   - **Fix:** Let users describe an alert in plain English (`"Notify me when magnitude > 6 in California so I check USGS"`), translating it into a validated `MonitorDraft` (feed, metric, filter, rule, decision text) previewed immediately on `MonitorPreviewChart`.
   - **Done when:** Plain-English monitor descriptions pre-fill QuickWatch with live simulated alert markers.
 
-- [ ] **4.09** `[P2 | S | AI Data Prep]` **Add AI Derived-Column (`diveExpr`) & Join-Key Suggester**
+- [x] **4.09** `[P2 | S | AI Data Prep]` **Add AI Derived-Column (`diveExpr`) & Join-Key Suggester**
   - **Files:** [DiveView.tsx](../src/components/DiveView.tsx#L1076-L1126), [ExplorerView.tsx](../src/components/ExplorerView.tsx#L1029-L1062), [DataCombinationBuilder.tsx](../src/components/DataCombinationBuilder.tsx)
   - **Fix:** Add a `"Write formula from description"` trigger in the derived-column editor (validated against `parseDiveExpr` + previewed on 3 rows) and automatic join-key rationale hints in `DataCombinationBuilder`.
   - **Done when:** Users can type `"ratio of debt to income in percent"` and get a syntax-verified `diveExpr` formula with live preview.
@@ -537,12 +537,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Wire slices with Zustand's standard `StateCreator<LoomState, [], [], Slice>` without `as unknown as LoomState` / `undefined as never`; co-locate slice types with each slice file; move module-level mutable tokens/maps (`deepScanGeneration`, `voteFlow`, `summaryInflight`) into store-scoped controller state so tests stay isolated.
   - **Done when:** Zero `as never` casts remain in `store/index.ts` and parallel tests cannot leak `socialSlice`/`chartSlice` state.
 
-- [ ] **5.17** `[P1 | S | Platform Hygiene]` **Resolve conflicting iOS shell ownership, clean desktop CSP & sync stale docs (`70` → `82` chart kinds)**
+- [x] **5.17** `[P1 | S | Platform Hygiene]` **Resolve conflicting iOS shell ownership, clean desktop CSP & sync stale docs (`70` → `82` chart kinds)**
   - **Files:** [AGENTS.md](../AGENTS.md#L62), [NEXT_STEPS.md](./NEXT_STEPS.md#L20), [tauri.conf.json](../src-tauri/tauri.conf.json#L25), [README.md](../README.md)
   - **Fix:** Officially retire the unused iOS shell (aligning `AGENTS.md`, `NEXT_STEPS.md`, and `MOBILE_IOS.md` on one App Store owner), strip personal dev origin `bruh.mhsenkow.workers.dev` from `tauri.conf.json` CSP, add a CI guard verifying `keystore.properties`/`*.mobileprovision` stay gitignored, and update docs reflecting all 82 chart kinds.
   - **Done when:** One canonical iOS build path is documented, desktop CSP contains only production origins, and docs match the 82-kind catalog.
 
-- [ ] **5.18** `[P2 | S | PWA & Deep Links]` **Complete PWA offline routing, cap `loom-share-v1`, expand `manifest.webmanifest` & add Universal/App Links**
+- [x] **5.18** `[P2 | S | PWA & Deep Links]` **Complete PWA offline routing, cap `loom-share-v1`, expand `manifest.webmanifest` & add Universal/App Links**
   - **Files:** [sw.js](../public/sw.js#L110-L149), [manifest.webmanifest](../public/manifest.webmanifest#L31-L41)
   - **Fix:** Serve cached `/` for all offline SPA routes (excluding `/api/`, `/s/`, `/plot/`, `/w/`); enforce size cap + post-ingest cleanup on `loom-share-v1`; expand `share_target.accept` to include `.tsv`, `.parquet`, `.xlsx`, `.ndjson` and add PWA `shortcuts` + `file_handlers`; add `public/.well-known/apple-app-site-association` and `assetlinks.json` for native deep links.
   - **Done when:** Offline reloads work on any SPA path, OS Share Sheets accept all 6 Loom formats, and mobile links open the installed native app.
@@ -552,7 +552,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Log structured `{ event: "worker_error", requestId, path, err, stack }` in `catalog-proxy.ts:2865` instead of discarding the caught error; add an opt-in, privacy-safe crash beacon in `ErrorBoundary` (no dataset rows); add an automatic GitHub issue create/update step when nightly `feed-health.yml` fails.
   - **Done when:** Every 502 `requestId` maps to a real stack trace in Cloudflare logs, and broken feeds trigger automatic triage notifications.
 
-- [ ] **5.20** `[P1 | M | CI & Releases]` **Raise coverage floor (30% → 60%), expand Playwright matrix & sign/notarize universal macOS releases**
+- [x] **5.20** `[P1 | M | CI & Releases]` **Raise coverage floor (30% → 60%), expand Playwright matrix & sign/notarize universal macOS releases**
   - **Files:** [vitest.config.ts](../vitest.config.ts#L13-L19), [ci.yml](../.github/workflows/ci.yml#L98-L154), [release-tauri.yml](../.github/workflows/release-tauri.yml#L19-L64)
   - **Fix:** Raise Vitest coverage thresholds incrementally (30% → 55% → 65%) and include `src/components/**` + `mcp/src/**`; add Chromium and `test:mobile` Playwright jobs to `ci.yml`; configure Apple Developer ID signing + notarization secrets and universal (`universal-apple-darwin`) build in `release-tauri.yml`.
   - **Done when:** CI catches component/Chromium/mobile regressions automatically and tagged macOS releases open without Gatekeeper "Open Anyway" warnings.

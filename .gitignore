@@ -40,6 +40,7 @@ discover-audit.json
 android/keystore.properties
 android/*.jks
 android/*.keystore
+*.mobileprovision
 
 # Playwright run artifacts
 test-results/

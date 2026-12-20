@@ -18,4 +18,8 @@ describe("Tauri CSP connect-src", () => {
   it("allows the production Worker origin", () => {
     expect(connect).toContain("https://loom.ibm.io");
   });
+
+  it("does not include personal dev origins in desktop CSP", () => {
+    expect(connect).not.toContain("bruh.mhsenkow.workers.dev");
+  });
 });

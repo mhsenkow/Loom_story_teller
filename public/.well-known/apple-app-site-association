@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["WC44W2QVE4.com.loom.storyteller"],
+        "components": [
+          { "/": "/s/*", "comment": "Shared Loom chart snapshots" },
+          { "/": "/plot/*", "comment": "Published Loom chart pages" },
+          { "/": "/w/*", "comment": "Shared Loom monitor pages" }
+        ]
+      }
+    ]
+  }
+}

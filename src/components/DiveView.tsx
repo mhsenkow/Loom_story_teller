@@ -22,6 +22,7 @@ import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { monitorDraftFromDive } from "@/lib/monitoring/fromDive";
 import { chartLinkFromState } from "@/lib/chartLink";
 import { generateDiveFromAi } from "@/lib/diveNl";
+import { suggestDiveExprFromNl } from "@/lib/diveExprNl";
 import {
   DIVE_AGGS,
   DIVE_BUCKETS,
@@ -873,6 +874,7 @@ export function DiveView() {
                 <DerivedRow
                   key={i}
                   def={d}
+                  columns={data?.columns ?? []}
                   error={derivedErrors[i] ?? null}
                   onChange={(next) => update((q) => ({ ...q, derived: (q.derived ?? []).map((x, j) => (j === i ? next : x)) }))}
                   onRemove={() => update((q) => ({ ...q, derived: (q.derived ?? []).filter((_, j) => j !== i) }))}
@@ -1129,9 +1131,10 @@ function TimeBound({ label, value, onCommit }: { label: string; value: string; o
 }
 
 /** One derived column: name + expression, evaluated after a short pause in typing. */
-function DerivedRow({ def, error, onChange, onRemove }: { def: DiveDerived; error: string | null; onChange: (d: DiveDerived) => void; onRemove: () => void }) {
+function DerivedRow({ def, columns, error, onChange, onRemove }: { def: DiveDerived; columns: string[]; error: string | null; onChange: (d: DiveDerived) => void; onRemove: () => void }) {
   const [name, setName] = useState(def.name);
   const [expr, setExpr] = useState(def.expr);
+  const [nlPrompt, setNlPrompt] = useState("");
   useEffect(() => setName(def.name), [def.name]);
   useEffect(() => setExpr(def.expr), [def.expr]);
   const latest = useRef(def);
@@ -1156,6 +1159,32 @@ function DerivedRow({ def, error, onChange, onRemove }: { def: DiveDerived; erro
         <input className={`${selectCls} flex-1 font-mono`} value={name} onChange={(e) => setName(e.target.value.replace(/\s+/g, "_"))} placeholder="name" aria-label="Derived column name" spellCheck={false} />
         <button type="button" className={xBtn} onClick={onRemove} aria-label="Remove derived column">
           ×
+        </button>
+      </div>
+      <div className="flex gap-1 items-center">
+        <input
+          className={`${selectCls} flex-1 min-w-0`}
+          value={nlPrompt}
+          onChange={(e) => setNlPrompt(e.target.value)}
+          placeholder="Describe formula (e.g. ratio of debt to income in percent)"
+          aria-label="Describe derived column formula"
+        />
+        <button
+          type="button"
+          className="loom-btn-ghost text-2xs px-1.5 py-0.5 shrink-0 border border-loom-border"
+          onClick={() => {
+            const text = nlPrompt.trim();
+            if (!text) return;
+            void suggestDiveExprFromNl(text, columns).then((res) => {
+              if (!res) return;
+              setName(res.name);
+              setExpr(res.expr);
+              setNlPrompt("");
+              onChange({ ...latest.current, name: res.name, expr: res.expr });
+            });
+          }}
+        >
+          Write
         </button>
       </div>
       <textarea

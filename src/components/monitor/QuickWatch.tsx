@@ -14,6 +14,7 @@ import { metricSeries, simulate, spanLabel } from "@/lib/monitoring/backfill";
 import { requestNotificationPermission } from "@/lib/monitoring/notify";
 import { currentPushSubscription, loadWebhook } from "@/lib/monitoring/cloudSync";
 import { draftForFeed, feedMeasures, type MonitorDraft } from "@/lib/monitoring/templates";
+import { generateMonitorDraftFromNl } from "@/lib/monitoring/monitorNl";
 import type { MonitorAgg, MonitorRule } from "@/lib/monitoring/types";
 import { MonitorPreviewChart } from "./MonitorPreviewChart";
 import { useFeedSample } from "./useFeedSample";
@@ -124,6 +125,36 @@ export function QuickWatch() {
 
   return (
     <Dialog open onClose={close} ariaLabel="Quick Watch" zIndex={110} panelClassName="sm:max-w-xl max-h-[92vh] overflow-y-auto p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3">
+        <form
+          className="flex gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = e.currentTarget.elements.namedItem("monitor-nl") as HTMLInputElement | null;
+            const ask = input?.value.trim() ?? "";
+            if (!ask) return;
+            void generateMonitorDraftFromNl(ask, d.metric.source).then((res) => {
+              if (!res) {
+                setToast("Couldn’t match a rule — try e.g. “magnitude > 6 in California”");
+                return;
+              }
+              setD(res.draft);
+              if (res.draft.decision) setPlan(res.draft.decision);
+              if (input) input.value = "";
+              setToast(res.source === "ai" ? "Filled alert rule from AI" : "Filled alert rule from description");
+            });
+          }}
+        >
+          <input
+            name="monitor-nl"
+            type="search"
+            placeholder="Describe an alert (e.g. magnitude > 6 in California so I check USGS)…"
+            aria-label="Describe alert rule in plain English"
+            className="loom-input flex-1 min-w-0 text-xs"
+          />
+          <button type="submit" className="loom-btn-ghost text-xs px-2.5 shrink-0 border border-loom-border">
+            Draft
+          </button>
+        </form>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-2xs uppercase tracking-wide text-loom-label flex items-center gap-1">

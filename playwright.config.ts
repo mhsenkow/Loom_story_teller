@@ -13,7 +13,10 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
   },
-  projects: [{ name: "iphone", use: { ...devices["iPhone 14"] } }],
+  projects: [
+    { name: "iphone", use: { ...devices["iPhone 14"] } },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+  ],
   webServer: process.env.LOOM_E2E
     ? {
         command: "npm run preview",
