@@ -86,9 +86,9 @@ export default function SmartTab() {
   return (
     <div className="p-3 space-y-4">
       <ChartAnalysisCard key={`${activeChart.id}:${activeChart.kind}`} />
-      {activeChart.kind === "line" && (
+      {["line", "area", "bar", "scatter"].includes(activeChart.kind) && (
         <details>
-          <summary className="text-sm font-medium cursor-pointer">Line forecast overlays and events</summary>
+          <summary className="text-sm font-medium cursor-pointer">Forecast overlays and events</summary>
           <AnalysisCards key={activeChart.id} />
         </details>
       )}

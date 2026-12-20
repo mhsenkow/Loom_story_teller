@@ -222,7 +222,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Render live lightweight canvases (with hover tooltips and optional `dashboardCrossFilter`) inside `DashboardCanvas` slots (keeping PNG snapshots as instant fallback), allow inline editing of both `kpiLabel` and `kpiValue`, support flexible card height (`auto` for KPI/Note instead of rigid `aspect-[4/3]`), add Move ←/→ / Remove / Rename buttons for touch & keyboard, and add a `Share board` button in the header.
   - **Done when:** Users can hover values on dashboard cards, reorder/edit KPIs on touchscreens, and share a dashboard straight from the board header.
 
-- [ ] **2.17** `[P2 | M | Video Export]` **Composite all stage layers & animate Short Video (Reel) exports**
+- [x] **2.17** `[P2 | M | Video Export]` **Composite all stage layers & animate Short Video (Reel) exports**
   - **Files:** [ExportTab.tsx](../src/components/detail/ExportTab.tsx#L407-L441), [socialExport.ts](../src/lib/socialExport.ts#L540-L581)
   - **Fix:** Composite `canvas2D`, WebGPU `canvasRef`, `axesOverlay`, `focusLayer`, annotations, and burn-in onto an offscreen recording canvas per frame, driving a 6-second entrance reveal for 2D charts or smooth 360° yaw orbit for 3D scenes/cubes/globes.
   - **Done when:** Video exports include WebGPU marks, axes, and titles and produce animated reels instead of 6 static seconds.
@@ -232,7 +232,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Show a 4-color swatch strip + font badge on each look row with Copy/Import look JSON (or `#look=` share link); add a one-tap `"Save chart to collection"` action in `DiscoverStoryCard`'s `⋯` menu.
   - **Done when:** Saved looks are visually scannable and shareable individually, and Discover charts can be collected in one tap.
 
-- [ ] **2.19** `[P2 | M | Export]` **Add "True visual SVG" path for stand-in/annotated charts + enrich native Vega SVG**
+- [x] **2.19** `[P2 | M | Export]` **Add "True visual SVG" path for stand-in/annotated charts + enrich native Vega SVG**
   - **Files:** [useChartExport.ts](../src/components/chartView/useChartExport.ts#L253-L334), [ExportTab.tsx](../src/components/detail/ExportTab.tsx)
   - **Fix:** Add an SVG-backed Canvas 2D recording context option (`True visual SVG`) so all 82 chart kinds (including odd charts, annotations, and arrangements) export crisp vector SVGs matching the screen, while injecting custom reference lines & annotations into native Vega-Lite SVG exports.
   - **Done when:** Users exporting SVG from waterfall, treemap, word cloud, or annotated bar charts get an accurate vector SVG matching the canvas.
@@ -317,12 +317,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Replace `.slice(0, 3)` in `DataCollections` with a searchable chart picker; warn/block instead of silently dropping the 25th piece; add a grace/restore banner for expiring collections; record unsupported files in `batchSummary.skipped` and display a dismissible multi-file import outcomes panel listing every loaded, skipped, and failed file with reasons.
   - **Done when:** Any saved chart can be added to a collection, no items drop silently, and mixed batch uploads clearly report every file's outcome.
 
-- [ ] **3.15** `[P1 | M | Analytics]` **Consolidate the 3 fragmented analysis UIs & persist analysis configs in links/views**
+- [x] **3.15** `[P1 | M | Analytics]` **Consolidate the 3 fragmented analysis UIs & persist analysis configs in links/views**
   - **Files:** [SmartTab.tsx](../src/components/detail/SmartTab.tsx#L89-L343), [ChartAnalysisCard.tsx](../src/components/detail/ChartAnalysisCard.tsx#L160), [chartLink.ts](../src/lib/chartLink.ts#L285-L293)
   - **Fix:** Consolidate legacy `SmartTab` cards into `ChartAnalysisCard`/`AnalysisCards`, serialize `chartAnomaly`, `trend`, and `clusters` into `chartLink.ts` and `ChartViewItem`, and update UI footers so persistence claims match reality.
   - **Done when:** One unified Analyze UI governs anomaly/forecast/trend/clusters and shared links preserve active anomaly rings & trend lines.
 
-- [ ] **3.16** `[P1 | M | Analytics]` **Upgrade forecasting & benchmarking: regularize irregular dates, plot on area/bar/scatter, scatter `R²` & calendar YoY/MoM**
+- [x] **3.16** `[P1 | M | Analytics]` **Upgrade forecasting & benchmarking: regularize irregular dates, plot on area/bar/scatter, scatter `R²` & calendar YoY/MoM**
   - **Files:** [chartAnalysis.ts](../src/lib/chartAnalysis.ts#L230-L255), [ChartAnalysisCard.tsx](../src/components/detail/ChartAnalysisCard.tsx#L142-L159), [SmartTab.tsx](../src/components/detail/SmartTab.tsx#L55-L183), [ChartPanelEncoding.tsx](../src/components/detail/chartPanel/ChartPanelEncoding.tsx#L842-L856)
   - **Fix:** Add an optional resample/regularize step (`daily | weekly | monthly`) in `chartForecast` so market/sensor gaps don't fail forecasting; allow plotting forecasts on `area`/`bar`/`scatter`; display `r`/`R²`/slope on `scatter` charts (not just `line`) with optional per-series regression; extend `comparePrevious` to `"off" | "half" | "yoy" | "mom" | "wow"`.
   - **Done when:** Weekday-only financial series forecast cleanly, scatter trends show `R²`, and temporal charts support true YoY/MoM overlays.

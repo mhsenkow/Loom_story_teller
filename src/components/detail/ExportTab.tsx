@@ -31,7 +31,7 @@ import {
   copyTextToClipboard,
   slugifyFilename,
   publishStoryToWorker,
-  recordCanvasVideo,
+  recordCompositeReel,
 } from "@/lib/socialExport";
 import { buildZip, downloadBlob } from "@/lib/zipStore";
 import { resolveDataProvenance } from "@/lib/dataProvenance";
@@ -413,15 +413,16 @@ export default function ExportTab() {
         beginShareReadyAspect(nextPreset.aspectId ?? undefined);
       }
       await new Promise((r) => setTimeout(r, 600));
-      const canvas =
-        document.querySelector<HTMLCanvasElement>("[data-loom-chart-canvas2d]") ||
-        document.querySelector<HTMLCanvasElement>("main canvas");
-      if (!canvas) {
+      const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>("main canvas")).filter(
+        (c) => c.width > 0 && c.height > 0 && getComputedStyle(c).visibility !== "hidden",
+      );
+      if (!canvases.length) {
         setCopyError("Chart canvas not ready.");
         setSocialExportTarget(null);
         return;
       }
-      const blob = await recordCanvasVideo(canvas, { durationMs: 6000, fps: 30 });
+      const bgColor = getComputedStyle(document.body).backgroundColor || undefined;
+      const blob = await recordCompositeReel(canvases, { durationMs: 6000, fps: 30, bgColor, animateReveal: true });
       setSocialExportTarget(null);
       if (!blob) {
         setCopyError("Video export not supported in this browser.");

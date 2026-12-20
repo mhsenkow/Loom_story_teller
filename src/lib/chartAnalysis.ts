@@ -227,18 +227,81 @@ export function analyzeChart(chart: ChartRecommendation, rows: unknown[][], colu
   return report;
 }
 
+export type ForecastRegularize = "none" | "daily" | "weekly" | "monthly";
+
+const DAY_MS = 86_400_000;
+
+function regularizeTimeBucket(ts: number, cadence: Exclude<ForecastRegularize, "none">): number {
+  const d = new Date(ts);
+  if (cadence === "daily") {
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  }
+  if (cadence === "weekly") {
+    // ISO week starting Monday (UTC).
+    const day = d.getUTCDay() || 7;
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (day - 1));
+  }
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+}
+
+function advanceBucket(ts: number, cadence: Exclude<ForecastRegularize, "none">): number {
+  if (cadence === "daily") return ts + DAY_MS;
+  if (cadence === "weekly") return ts + 7 * DAY_MS;
+  const d = new Date(ts);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
+function regularizeSeries(
+  points: { x: number; y: number }[],
+  cadence: Exclude<ForecastRegularize, "none">,
+  maxPoints = 2000,
+): { x: number; y: number }[] {
+  if (points.length < 2) return points;
+  const out: { x: number; y: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const cur = points[i]!;
+    out.push(cur);
+    if (i === points.length - 1) break;
+    const next = points[i + 1]!;
+    let cursor = advanceBucket(cur.x, cadence);
+    if (cursor >= next.x) continue;
+    const span = next.x - cur.x;
+    while (cursor < next.x && out.length < maxPoints) {
+      const t = span > 0 ? (cursor - cur.x) / span : 0;
+      out.push({ x: cursor, y: cur.y + (next.y - cur.y) * t });
+      cursor = advanceBucket(cursor, cadence);
+    }
+    if (out.length >= maxPoints) break;
+  }
+  return out;
+}
+
 /** Universal forecast preview: explicit ordered source + measure, never category positions. */
-export function chartForecast(rows: unknown[][], columns: string[], xField: string, yField: string, agg: YAggregateOption, horizon: number, method: ForecastMethod, season: number, time = false) {
+export function chartForecast(
+  rows: unknown[][],
+  columns: string[],
+  xField: string,
+  yField: string,
+  agg: YAggregateOption,
+  horizon: number,
+  method: ForecastMethod,
+  season: number,
+  time = false,
+  regularize: ForecastRegularize = "none",
+) {
   const xi = columns.indexOf(xField), yi = columns.indexOf(yField);
   const groups = new Map<number, number[]>();
+  const activeCadence = time && regularize !== "none" ? regularize : null;
   for (const row of rows) {
     const raw = row[xi];
-    const x = time && typeof raw === "string" && raw.trim() ? Date.parse(raw) : chartNumber(raw);
+    const parsed = time && typeof raw === "string" && raw.trim() ? Date.parse(raw) : chartNumber(raw);
+    const x = Number.isFinite(parsed) && activeCadence ? regularizeTimeBucket(parsed, activeCadence) : parsed;
     const y = agg === "count" ? 1 : chartNumber(row[yi]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     if (!groups.has(x)) groups.set(x, []); groups.get(x)!.push(y);
   }
-  const points = [...groups].sort((a, b) => a[0] - b[0]).map(([x, values]) => ({ x, y: aggregateValues(values, agg) }));
+  const rawPoints = [...groups].sort((a, b) => a[0] - b[0]).map(([x, values]) => ({ x, y: aggregateValues(values, agg) }));
+  const points = activeCadence ? regularizeSeries(rawPoints, activeCadence) : rawPoints;
   let reason: string | null = points.length < 8 ? "Need at least 8 distinct ordered values with a finite measure." : null;
   if (!reason) {
     const gaps = points.slice(1).map((p, i) => p.x - points[i].x), step = median(gaps);

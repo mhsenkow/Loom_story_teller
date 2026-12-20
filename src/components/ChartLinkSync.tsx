@@ -23,6 +23,7 @@ import {
 } from "@/lib/chartLink";
 import { sanitizeChartVisualOverrides } from "@/lib/chartVisualSanitize";
 import { analysisScope } from "@/lib/timeSeriesAnalysis";
+import { chartAnalysisScope } from "@/lib/chartAnalysis";
 import { storyIdFromSharedPath } from "@/lib/shareLineage";
 import { publicLoomWebOrigin } from "@/lib/publicOrigin";
 
@@ -131,7 +132,22 @@ export function ChartLinkSync() {
         ? { ...s.chartAnnotations, [rec.id]: chartLink.annotations }
         : s.chartAnnotations,
       smartResults: chartLink.analysis
-        ? { ...s.smartResults, analysis: { scope: analysisScope(rec), ...chartLink.analysis } }
+        ? {
+            ...s.smartResults,
+            ...(chartLink.analysis.forecast || chartLink.analysis.anomaly || chartLink.analysis.events?.length
+              ? {
+                  analysis: {
+                    scope: analysisScope(rec),
+                    ...(chartLink.analysis.forecast ? { forecast: chartLink.analysis.forecast } : {}),
+                    ...(chartLink.analysis.anomaly ? { anomaly: chartLink.analysis.anomaly } : {}),
+                    ...(chartLink.analysis.events?.length ? { events: chartLink.analysis.events } : {}),
+                  },
+                }
+              : {}),
+            ...(chartLink.analysis.chartAnomaly
+              ? { chartAnomaly: { ...chartLink.analysis.chartAnomaly, scope: chartAnalysisScope(rec) } }
+              : {}),
+          }
         : s.smartResults,
     });
     // Snapshot reopen already toasted in WebSessionResume — don't stack a second one.

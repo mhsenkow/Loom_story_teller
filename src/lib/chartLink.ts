@@ -26,6 +26,7 @@ import { packChannelInvert, unpackChannelInvert } from "./channelInvert";
 import { parseChartEmojiMap, type ChartEmojiMap } from "./chartEmoji";
 import { clampGroupInto } from "./channelGroups";
 import { analysisScope, type TimeSeriesAnalysis } from "./timeSeriesAnalysis";
+import { chartAnalysisScope, type ChartAnomalyConfig, type ChartAnomalyMethod } from "./chartAnalysis";
 
 export const CHART_LINK_VERSION = 1;
 
@@ -119,8 +120,10 @@ export interface ChartLink {
   refLines?: { axis: "x" | "y"; value: number; value2?: number; label?: string }[];
   /** Canvas note positions (normalized 0–1). */
   annotations?: ChartLinkAnnotation[];
-  /** Line analysis overlay config + optional timeline events. */
-  analysis?: Pick<TimeSeriesAnalysis, "forecast" | "anomaly" | "events">;
+  /** Line/chart analysis overlay config + optional timeline events. */
+  analysis?: Pick<TimeSeriesAnalysis, "forecast" | "anomaly" | "events"> & {
+    chartAnomaly?: ChartAnomalyConfig;
+  };
 }
 
 export interface ChartLinkPin {
@@ -150,7 +153,7 @@ export interface ChartLinkState {
   focusedSeries?: string | null;
   customRefLines?: Record<string, { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[]>;
   chartAnnotations?: Record<string, ChartLinkAnnotation[]>;
-  smartResults?: { analysis?: TimeSeriesAnalysis | null } | null;
+  smartResults?: { analysis?: TimeSeriesAnalysis | null; chartAnomaly?: ChartAnomalyConfig | null } | null;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -333,11 +336,23 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
     })(),
     analysis: (() => {
       const a = s.smartResults?.analysis;
-      if (!a || a.scope !== analysisScope(rec)) return undefined;
+      const ca = s.smartResults?.chartAnomaly;
       const out: NonNullable<ChartLink["analysis"]> = {};
-      if (a.forecast) out.forecast = a.forecast;
-      if (a.anomaly) out.anomaly = a.anomaly;
-      if (a.events?.length) out.events = a.events.slice(0, 12).map((e) => ({ ...e, label: e.label.slice(0, 80) }));
+      if (a && a.scope === analysisScope(rec)) {
+        if (a.forecast) out.forecast = a.forecast;
+        if (a.anomaly) out.anomaly = a.anomaly;
+        if (a.events?.length) out.events = a.events.slice(0, 12).map((e) => ({ ...e, label: e.label.slice(0, 80) }));
+      }
+      if (ca && ca.scope === chartAnalysisScope(rec)) {
+        out.chartAnomaly = {
+          scope: ca.scope,
+          enabled: !!ca.enabled,
+          method: ca.method,
+          threshold: ca.threshold,
+          window: ca.window,
+          ...(ca.field ? { field: ca.field.slice(0, 80) } : {}),
+        };
+      }
       return Object.keys(out).length ? out : undefined;
     })(),
   };
@@ -626,6 +641,34 @@ export function decodeChartLink(hash: string): ChartLink | null {
         .filter((e): e is { id: string; label: string; start: string; end: string; visible: boolean } =>
           !!e && typeof e === "object" && typeof (e as { id?: string }).id === "string")
         .slice(0, 12);
+    }
+    if (ax.chartAnomaly && typeof ax.chartAnomaly === "object" && !Array.isArray(ax.chartAnomaly)) {
+      const ca = ax.chartAnomaly as Record<string, unknown>;
+      const validMethod =
+        ca.method === "mad" || ca.method === "iqr" || ca.method === "z-score" || ca.method === "trailing"
+          ? (ca.method as ChartAnomalyMethod)
+          : null;
+      if (
+        validMethod &&
+        typeof ca.enabled === "boolean" &&
+        typeof ca.threshold === "number" &&
+        Number.isFinite(ca.threshold) &&
+        ca.threshold >= 1 &&
+        ca.threshold <= 6 &&
+        typeof ca.window === "number" &&
+        Number.isInteger(ca.window) &&
+        ca.window >= 5 &&
+        ca.window <= 50
+      ) {
+        analysis.chartAnomaly = {
+          scope: typeof ca.scope === "string" ? ca.scope.slice(0, 200) : "",
+          enabled: ca.enabled,
+          method: validMethod,
+          threshold: ca.threshold,
+          window: ca.window,
+          ...(typeof ca.field === "string" && ca.field.trim() ? { field: ca.field.trim().slice(0, 80) } : {}),
+        };
+      }
     }
     if (Object.keys(analysis).length) link.analysis = analysis;
   }

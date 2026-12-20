@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLoomStore } from "@/lib/store";
 import { chartDefinition } from "@/lib/chartDefinitions";
-import { analyzeChart, chartAnalysisScope, chartForecast, type ChartAnomalyConfig, type ChartAnomalyMethod } from "@/lib/chartAnalysis";
+import { analyzeChart, chartAnalysisScope, chartForecast, type ChartAnomalyConfig, type ChartAnomalyMethod, type ForecastRegularize } from "@/lib/chartAnalysis";
 import { applyExplorerViewToRows } from "@/lib/explorerViewRows";
 import { applyChartTimeWindow, resolveEffectiveTimeRec } from "@/lib/chartTime";
 import { chartNumber } from "@/lib/chartNumbers";
@@ -44,11 +44,13 @@ export default function ChartAnalysisCard() {
   const [forecastY, setForecastY] = useState(chart?.yField ?? "");
   const [aggregate, setAggregate] = useState<YAggregateOption>("mean");
   const [forecastMethod, setForecastMethod] = useState<ForecastMethod>("line");
+  const [regularize, setRegularize] = useState<ForecastRegularize>("none");
   const [horizon, setHorizon] = useState(7);
   const [season, setSeason] = useState(12);
   const [preview, setPreview] = useState(false);
   const report = useMemo(() => chart ? analyzeChart(chart, view.rows, view.columns, config ?? { scope: chartAnalysisScope(chart), enabled: true, method, threshold, window, field: field || undefined }) : null, [chart, view, config, method, threshold, window, field]);
-  const forecast = useMemo(() => preview ? chartForecast(view.rows, view.columns, forecastX, forecastY, aggregate, horizon, forecastMethod, season, !numeric.includes(forecastX)) : null, [preview, view, forecastX, forecastY, aggregate, horizon, forecastMethod, season, numeric]);
+  const forecastIsTime = !numeric.includes(forecastX);
+  const forecast = useMemo(() => preview ? chartForecast(view.rows, view.columns, forecastX, forecastY, aggregate, horizon, forecastMethod, season, forecastIsTime, regularize) : null, [preview, view, forecastX, forecastY, aggregate, horizon, forecastMethod, season, forecastIsTime, regularize]);
   if (!chart || !report) return null;
   const policy = chartDefinition(chart.kind).analysis;
   const run = () => setResults(prev => ({ ...prev, chartAnomaly: { scope: chartAnalysisScope(chart), enabled: true, method, threshold, window, field: field || undefined } }));
@@ -146,6 +148,12 @@ export default function ChartAnalysisCard() {
       <label className="block text-xs text-loom-muted">Measure<select aria-label="Forecast measure" className="loom-input w-full mt-1" value={numeric.includes(forecastY) ? forecastY : ""} onChange={e => { setForecastY(e.target.value); setPreview(false); }}><option value="">Choose measure…</option>{numeric.map(f => <option key={f}>{f}</option>)}</select></label>
       <label className="block text-xs text-loom-muted">Aggregate<select aria-label="Forecast aggregate" className="loom-input w-full mt-1" value={aggregate} onChange={e => setAggregate(e.target.value as YAggregateOption)}>{(["mean", "sum", "min", "max", "count"] as const).map(f => <option key={f}>{f}</option>)}</select></label>
       <label className="block text-xs text-loom-muted">Method<select aria-label="Forecast preview method" className="loom-input w-full mt-1" value={forecastMethod} onChange={e => setForecastMethod(e.target.value as ForecastMethod)}>{Object.entries(FORECAST_METHOD_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      {forecastIsTime && ordered.includes(forecastX) && <label className="block text-xs text-loom-muted">Regularize intervals<select aria-label="Regularize forecast intervals" className="loom-input w-full mt-1" value={regularize} onChange={e => setRegularize(e.target.value as ForecastRegularize)}>
+        <option value="none">Off (require regular spacing)</option>
+        <option value="daily">Daily (interpolate gaps)</option>
+        <option value="weekly">Weekly (interpolate gaps)</option>
+        <option value="monthly">Monthly (interpolate gaps)</option>
+      </select></label>}
       {forecastMethod === "seasonal" && <label className="block text-xs text-loom-muted">Cycle length<AnalysisNumberInput label="Forecast cycle length" value={season} min={2} max={24} step={1} onCommit={setSeason} /></label>}
       <label className="block text-xs text-loom-muted">Future intervals<AnalysisNumberInput label="Forecast preview intervals" value={horizon} min={1} max={50} step={1} onCommit={setHorizon} /></label>
       <button type="button" className="loom-btn-primary w-full text-xs" disabled={!ordered.includes(forecastX) || (aggregate !== "count" && !numeric.includes(forecastY))} onClick={() => setPreview(true)}>Preview extrapolation</button>
@@ -157,6 +165,6 @@ export default function ChartAnalysisCard() {
         rows={forecast.forecast.points.map(p => [forecast.time ? new Date(p.x).toISOString() : number(p.x), number(p.y), number(p.lower), number(p.upper)])} />}
       <details className="text-xs text-loom-muted"><summary className="cursor-pointer select-none">Forecast assumptions and calculation</summary><p className="mt-2">At least 8 regularly spaced observations; repeating cycles need two complete cycles. Numeric order must represent meaningful progression. Estimates can be negative and are not constrained to physical limits. Ranges depend on the model assumptions and are not guaranteed coverage.</p><pre className="mt-2 max-h-64 overflow-auto text-2xs" tabIndex={0}><code>{FORECAST_SOURCES[forecastMethod]}</code></pre><a className="underline" href="https://otexts.com/fpp3/prediction-intervals.html" target="_blank" rel="noopener noreferrer">Forecasting reference</a></details>
     </section>
-    <p className="text-2xs text-loom-muted">Analysis uses the loaded, filtered sample. Detection outlines appear in PNG captures. Preview tables and analysis settings are session-only; saved views, shared links and SVG do not include them.</p>
+    <p className="text-2xs text-loom-muted">Analysis uses the loaded, filtered sample. Detection outlines appear in PNG captures and visual SVG snapshots. Analysis settings persist in saved views and shared links.</p>
   </div>;
 }

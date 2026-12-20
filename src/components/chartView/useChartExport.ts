@@ -20,6 +20,7 @@ import { ensureChartFontLoaded, resolveChartFontFamily } from "@/lib/fontCatalog
 import { resolveChartAxisFontSize } from "@/lib/chartType";
 import { applyChartSpecColors } from "@/lib/chartSpecColors";
 import { svgExportMode } from "@/lib/chartSupport";
+import { injectAnnotationsIntoSvg, wrapSnapshotAsVisualSvg } from "@/lib/svgExportEnrich";
 import { svgExportFootnote } from "@/lib/specParityUi";
 
 export type ChartExportState = {
@@ -258,10 +259,38 @@ export function useChartExport(ctx: UseChartExportArgs): void {
     const chartKind = exportStateRef.current.activeChart?.kind;
     const svgMode = svgExportMode(vegaSpec, chartKind);
     const hasArrangement = ARRANGEMENT_KEYS.some((key) => savedChartVisualOverrides[key] != null);
-    setSvgExportLabel(svgExportFootnote(chartKind, hasArrangement));
+    setSvgExportLabel(
+      svgMode === "off"
+        ? "Visual SVG snapshot (embedded raster with vector annotations)"
+        : svgExportFootnote(chartKind, hasArrangement),
+    );
     setSvgExportHandler(
       svgMode === "off"
-        ? null
+        ? async (): Promise<string | null> => {
+            const st = useLoomStore.getState();
+            const png = st.pngExportHandler ? await st.pngExportHandler() : null;
+            if (!png) return null;
+            const dataUrl = await new Promise<string | null>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+              reader.onerror = () => resolve(null);
+              reader.readAsDataURL(png);
+            });
+            if (!dataUrl) return null;
+            const active = exportStateRef.current.activeChart;
+            const anns = active ? (st.chartAnnotations[active.id] ?? []) : [];
+            const theme = resolveRuntimeTheme(st.appSettings.theme);
+            const ui = getThemeUiColors(theme);
+            const host = canvas2DRef.current || canvasRef.current || axesOverlayRef.current;
+            const w = host?.clientWidth || 800;
+            const h = host?.clientHeight || 500;
+            return wrapSnapshotAsVisualSvg(dataUrl, w, h, anns, {
+              bg: ui.bg,
+              border: ui.border,
+              text: ui.text,
+              accent: ui.accent,
+            });
+          }
         : async (): Promise<string | null> => {
             const { vegaSpec: spec, sampleRows: rows, colors: exportColors, continuousStops: exportStops } =
               exportStateRef.current;
@@ -324,7 +353,16 @@ export function useChartExport(ctx: UseChartExportArgs): void {
               await view.runAsync();
               const svg = await view.toSVG();
               view.finalize();
-              return svg;
+              const active = exportStateRef.current.activeChart;
+              const anns = active ? (current.chartAnnotations[active.id] ?? []) : [];
+              if (!anns.length) return svg;
+              const ui = getThemeUiColors(resolveRuntimeTheme(current.appSettings.theme));
+              return injectAnnotationsIntoSvg(svg, anns, {
+                bg: ui.bg,
+                border: ui.border,
+                text: ui.text,
+                accent: ui.accent,
+              });
             } catch (e) {
               console.warn("[Loom] SVG export failed:", e);
               return null;
