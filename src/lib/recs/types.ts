@@ -53,6 +53,17 @@ export const Y_AGGREGATE_OPTIONS: { value: YAggregateOption; label: string }[] =
   { value: "max", label: "Max" },
 ];
 
+export type ChartSortOrder = "auto" | "value-desc" | "value-asc" | "label-asc" | "label-desc" | "source";
+
+export const CHART_SORT_ORDERS: { value: ChartSortOrder; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "value-desc", label: "Value ↓" },
+  { value: "value-asc", label: "Value ↑" },
+  { value: "label-asc", label: "Label A–Z" },
+  { value: "label-desc", label: "Label Z–A" },
+  { value: "source", label: "Source order" },
+];
+
 /** Display options for chart-type selector (dot/line/rect/pie etc). */
 export const CHART_KIND_OPTIONS: { value: ChartKind; label: string }[] = CHART_DEFINITION_LIST.map(({kind, label}) => ({value: kind, label}));
 
@@ -127,8 +138,10 @@ export interface ChartRecommendation {
   deltaDisplay?: "off" | "diff" | "pct" | null;
   /** Timestamp column used to slice rows (independent of X). */
   timeWindowField?: string | null;
-  /** Keep rows in this window, counted back from the newest value. */
-  timeWindow?: "all" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "1y" | null;
+  /** Keep rows in this window, counted back from the newest value, or a custom YYYY-MM-DD..YYYY-MM-DD range. */
+  timeWindow?: import("../chartTime").ChartTimeRange | null;
+  /** Category sort order for bar, lollipop, pareto, funnel, pyramid. */
+  sortOrder?: ChartSortOrder | null;
   /** Explicit tooltip column names; when unset, encoding fields are used. */
   tooltipFields?: string[] | null;
   /** Identity column for cross-chart tooltip link / lock (L key). */

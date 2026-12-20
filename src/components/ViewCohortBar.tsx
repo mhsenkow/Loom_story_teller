@@ -7,10 +7,13 @@
 
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLoomStore } from "@/lib/store";
 import {
   CHART_TIME_RANGES,
+  formatCustomTimeRange,
+  isCustomTimeRange,
+  parseCustomTimeRange,
   pickDefaultTimeField,
   resolveEffectiveTimeRec,
   temporalColumnNames,
@@ -51,6 +54,9 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
   const diveQuery = useLoomStore((s) => s.diveQuery);
   const sampleRows = useLoomStore((s) => s.sampleRows);
   const sampleTruncated = sampleRows?.truncated || (sampleRows?.total_rows != null && sampleRows.rows.length < sampleRows.total_rows);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
 
   function applySharedTime(field: string | null, range: ChartTimeRange) {
     setViewTimeWindow(field, range);
@@ -86,6 +92,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
       pyramidScaleMode: chart.pyramidScaleMode,
       deltaDisplay: chart.deltaDisplay,
       layoutDirection: chart.layoutDirection,
+      sortOrder: chart.sortOrder,
       tooltipFields: chart.tooltipFields,
       tooltipKeyField: chart.tooltipKeyField,
       timeWindowField: range === "all" ? null : field,
@@ -253,6 +260,7 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
                     setToast("No time column to window");
                     return;
                   }
+                  setCustomOpen(false);
                   applySharedTime(defaultTime, r.value);
                 }}
               >
@@ -260,6 +268,55 @@ export function ViewCohortBar({ surface }: { surface: "explorer" | "chart" | "di
               </button>
             );
           })}
+          <button
+            type="button"
+            title="Custom date range"
+            aria-pressed={customOpen || isCustomTimeRange(effectiveTime.timeWindow)}
+            className={`px-1.5 py-0.5 rounded text-2xs font-mono transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent ${
+              customOpen || isCustomTimeRange(effectiveTime.timeWindow)
+                ? "bg-loom-accent/25 text-loom-text border border-loom-accent/45"
+                : "text-loom-muted border border-transparent hover:border-loom-border hover:text-loom-text"
+            }`}
+            onClick={() => {
+              const cur = parseCustomTimeRange(effectiveTime.timeWindow);
+              if (cur) {
+                setCustomStart(cur.start);
+                setCustomEnd(cur.end);
+              }
+              setCustomOpen((v) => !v);
+            }}
+          >
+            Custom
+          </button>
+          {(customOpen || isCustomTimeRange(effectiveTime.timeWindow)) && (
+            <span className="inline-flex items-center gap-1 ml-1">
+              <input
+                type="date"
+                aria-label="Start date"
+                value={customStart}
+                onChange={(e) => {
+                  const s = e.target.value;
+                  setCustomStart(s);
+                  const next = formatCustomTimeRange(s, customEnd);
+                  if (next && defaultTime) applySharedTime(defaultTime, next);
+                }}
+                className="loom-input text-2xs py-0.5 px-1"
+              />
+              <span className="text-2xs text-loom-muted" aria-hidden>–</span>
+              <input
+                type="date"
+                aria-label="End date"
+                value={customEnd}
+                onChange={(e) => {
+                  const end = e.target.value;
+                  setCustomEnd(end);
+                  const next = formatCustomTimeRange(customStart, end);
+                  if (next && defaultTime) applySharedTime(defaultTime, next);
+                }}
+                className="loom-input text-2xs py-0.5 px-1"
+              />
+            </span>
+          )}
         </div>
       )}
 

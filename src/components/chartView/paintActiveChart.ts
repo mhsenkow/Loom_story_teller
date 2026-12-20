@@ -598,6 +598,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       const hits: HitTarget[] = [];
       const ropts: ChartRenderOpts = {
         ...opts,
+        sortOrder: activeChart.sortOrder ?? undefined,
         hits,
         analysis: !analysisUnavailable(activeChart) && smartResults?.analysis?.scope === analysisScope(activeChart) ? smartResults.analysis : undefined,
         fieldNames: cols,
@@ -639,7 +640,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         if (barColorIdx >= 0) {
           barFacetPayload = buildBarFacetGrid(rows, xIdx, yIdx, barColorIdx, barAgg, opts.barStackMode ?? "grouped", topN) ?? undefined;
         }
-        if (!barFacetPayload) barModel = computeBarModel(rows, xIdx, yIdx, barAgg, topN);
+        if (!barFacetPayload) barModel = computeBarModel(rows, xIdx, yIdx, barAgg, topN, activeChart.sortOrder);
       }
       const autoBarHoriz = !!barModel && barsShouldBeHorizontal(ctx, barModel, w, h, pad, opts);
       const barLayout = resolveLayoutDirection(activeChart.layoutDirection, autoBarHoriz);
@@ -779,7 +780,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
             if (barColorIdx >= 0) {
               bf = buildBarFacetGrid(panel.rows, xIdx, yIdx, barColorIdx, barAgg, opts.barStackMode ?? "grouped", topN) ?? undefined;
             }
-            if (!bf) bm = computeBarModel(panel.rows, xIdx, yIdx, barAgg, topN);
+            if (!bf) bm = computeBarModel(panel.rows, xIdx, yIdx, barAgg, topN, activeChart.sortOrder);
             const autoH = !!bm && barsShouldBeHorizontal(ctx, bm, cw, ch, miniPad, cellOpts);
             const lay = resolveLayoutDirection(activeChart.layoutDirection, autoH);
             renderFullBar(ctx, panel.rows, xIdx, yIdx, barColorIdx, cw, ch, miniPad, cellOpts, bf, lay.horizontal, bm, cIdx >= 0 && cIdx === xIdx, lay.reverse);

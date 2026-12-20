@@ -167,22 +167,22 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Re-invoke `drawChartSourceFootnote` inside the WebGPU `dataCube` hover fast path after `octx.clearRect`, and replace the 512-item first-seen truncation in `Acc.add` with reservoir sampling or full-cell median within sample caps.
   - **Done when:** Hovering voxels keeps the credit/ramp band visible and median voxel values aren't biased toward the first 512 rows.
 
-- [ ] **2.06** `[P1 | S | Chart Editor]` **Add category sort order control (`auto | value-desc | value-asc | label-asc | label-desc | source`)**
+- [x] **2.06** `[P1 | S | Chart Editor]` **Add category sort order control (`auto | value-desc | value-asc | label-asc | label-desc | source`)**
   - **Files:** [recs/types.ts](../src/lib/recs/types.ts#L55-L147), [bar.ts](../src/lib/canvasCharts/bar.ts#L25-L48), [ChartPanelEncoding.tsx](../src/components/detail/chartPanel/ChartPanelEncoding.tsx), [chartLink.ts](../src/lib/chartLink.ts)
   - **Fix:** Add `sortOrder` to `ChartRecommendation` + `chartLink.ts`, expose a Sort control in `ChartPanelEncoding` for categorical kinds (`bar`, `lollipop`, `pareto`, `funnel`, `pyramid`), and honor it in `computeBarModel` and sibling renderers.
   - **Done when:** Users can sort categorical charts ascending, descending, alphabetically, or by source order and share the sorted link.
 
-- [ ] **2.07** `[P1 | S | Chart Editor]` **Add custom date range picker (`start..end`) to Time Window & `ViewCohortBar`**
+- [x] **2.07** `[P1 | S | Chart Editor]` **Add custom date range picker (`start..end`) to Time Window & `ViewCohortBar`**
   - **Files:** [chartTime.ts](../src/lib/chartTime.ts#L14-L25), [ChartPanelEncoding.tsx](../src/components/detail/chartPanel/ChartPanelEncoding.tsx#L878-L924), [ViewCohortBar.tsx](../src/components/ViewCohortBar.tsx)
   - **Fix:** Extend `ChartTimeRange` to accept custom ISO date bounds (`custom:YYYY-MM-DD..YYYY-MM-DD`), add two compact `<input type="date">` inputs when Custom is chosen, and serialize custom ranges in `chartLink.ts`.
   - **Done when:** Users can isolate any historical quarter/incident window directly from Chart or Explorer without writing SQL.
 
-- [ ] **2.08** `[P1 | S | Chart Editor]` **Persist `encodingLocks` & `visualLocks` in Zustand and unify `lockedColorField`**
+- [x] **2.08** `[P1 | S | Chart Editor]` **Persist `encodingLocks` & `visualLocks` in Zustand and unify `lockedColorField`**
   - **Files:** [ChartPanelTab.tsx](../src/components/detail/ChartPanelTab.tsx#L186-L194), [chartSlice.ts](../src/lib/store/chartSlice.ts#L102), [chartPanelControls.tsx](../src/components/detail/chartPanel/chartPanelControls.tsx)
   - **Fix:** Move `encodingLocks` and `visualLocks` into `chartSlice` (persisted across chart switches on the same dataset, pruned only when a locked column disappears on dataset switch) and expose an explicit lock button on `EncodingSlot` unified with `lockedColorField`.
   - **Done when:** Clicking another chart suggestion preserves active locks and users can lock/unlock Color directly on the Color slot.
 
-- [ ] **2.09** `[P1 | S | History]` **Complete Chart Undo/Redo snapshots & add action labels (50-step stack)**
+- [x] **2.09** `[P1 | S | History]` **Complete Chart Undo/Redo snapshots & add action labels (50-step stack)**
   - **Files:** [chartEditHistory.ts](../src/lib/chartEditHistory.ts#L4-L18), [chartSlice.ts](../src/lib/store/chartSlice.ts#L91-L128), [chartSlice.ts](../src/lib/store/chartSlice.ts#L416)
   - **Fix:** Add `pinnedTooltips`, `focusedSeries`, and `smartResults` (`analysis`/`chartAnomaly`) to `ChartEditSnapshot`; push undo snapshots in `setActiveChart` (same dataset), `setVegaSpec`, and `swipeViz` instead of wiping history; raise limit to 50 with a short `label` displayed in Undo/Redo tooltips.
   - **Done when:** Picking a suggestion, pinning marks, or tweaking analysis is cleanly undoable/redoable with descriptive labels.
@@ -227,7 +227,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Composite `canvas2D`, WebGPU `canvasRef`, `axesOverlay`, `focusLayer`, annotations, and burn-in onto an offscreen recording canvas per frame, driving a 6-second entrance reveal for 2D charts or smooth 360° yaw orbit for 3D scenes/cubes/globes.
   - **Done when:** Video exports include WebGPU marks, axes, and titles and produce animated reels instead of 6 static seconds.
 
-- [ ] **2.18** `[P2 | S | Personalization]` **Add swatches + single-look export/share to `ChartLookLibrary` & "Save chart to collection" in Discover**
+- [x] **2.18** `[P2 | S | Personalization]` **Add swatches + single-look export/share to `ChartLookLibrary` & "Save chart to collection" in Discover**
   - **Files:** [ChartLookLibrary.tsx](../src/components/ChartLookLibrary.tsx#L1-L96), [DiscoverStoryCard.tsx](../src/components/DiscoverStoryCard.tsx#L284-L290)
   - **Fix:** Show a 4-color swatch strip + font badge on each look row with Copy/Import look JSON (or `#look=` share link); add a one-tap `"Save chart to collection"` action in `DiscoverStoryCard`'s `⋯` menu.
   - **Done when:** Saved looks are visually scannable and shareable individually, and Discover charts can be collected in one tap.

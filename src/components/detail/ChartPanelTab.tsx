@@ -54,7 +54,7 @@ import {
 import { isNumericColumnType } from "@/lib/dataCubeSchema";
 import { chartKindLabel } from "@/lib/chartKindSearch";
 import { formatVegaSpecJson } from "@/lib/vegaSpecDisplay";
-import { type VisualShuffleLocks, type VisualShuffleSection } from "@/lib/lookSystem";
+import { type VisualShuffleSection } from "@/lib/lookSystem";
 import { resolveChartFontFamily } from "@/lib/fontCatalog";
 import { DRAG_TYPE_COLUMN, type EncodingOption } from "./chartPanel/chartPanelControls";
 import ChartPanelEncoding from "./chartPanel/ChartPanelEncoding";
@@ -107,6 +107,10 @@ export default function ChartPanelTab() {
     pushChartEditUndo,
     lockedColorField,
     setLockedColorField,
+    encodingLocks,
+    setEncodingLocks,
+    visualLocks,
+    setVisualLocks,
   } = useLoomStore(
     useShallow((s) => ({
       activeChart: s.activeChart,
@@ -142,6 +146,10 @@ export default function ChartPanelTab() {
       pushChartEditUndo: s.pushChartEditUndo,
       lockedColorField: s.lockedColorField,
       setLockedColorField: s.setLockedColorField,
+      encodingLocks: s.encodingLocks,
+      setEncodingLocks: s.setEncodingLocks,
+      visualLocks: s.visualLocks,
+      setVisualLocks: s.setVisualLocks,
     })),
   );
   const previewTitle = useLoomStore((s) => s.activeChart ? s.chartTitleOverrides[s.activeChart.id] ?? s.activeChart.title : "Your chart title");
@@ -216,14 +224,7 @@ export default function ChartPanelTab() {
     }, 80);
     return () => window.clearTimeout(t);
   }, [chartChromeFocus, appSettings.reducedMotion]);
-  const [encodingLocks, setEncodingLocks] = useState<EncodingShuffleLocks>({});
-  const [visualLocks, setVisualLocks] = useState<VisualShuffleLocks>({});
   const [lazySectionsMounted, setLazySectionsMounted] = useState(() => new Set<string>());
-
-  useEffect(() => {
-    setEncodingLocks({});
-    setVisualLocks({});
-  }, [activeChart?.id, selectedFile?.path]);
 
   useEffect(() => {
     setLazySectionsMounted((prev) => {
@@ -235,12 +236,16 @@ export default function ChartPanelTab() {
   }, [chartPanelSection]);
 
   const toggleEncodingLock = useCallback((key: keyof EncodingShuffleLocks) => {
-    setEncodingLocks((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
+    const nextOn = !encodingLocks[key];
+    setEncodingLocks((prev) => ({ ...prev, [key]: nextOn }));
+    if (key === "color") {
+      setLockedColorField(nextOn ? (activeChart?.colorField ?? null) : null);
+    }
+  }, [encodingLocks, setEncodingLocks, setLockedColorField, activeChart?.colorField]);
 
   const toggleVisualLock = useCallback((key: VisualShuffleSection) => {
     setVisualLocks((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
+  }, [setVisualLocks]);
 
   const tableName = selectedFile?.name?.replace(/\.\w+$/, "") ?? "";
 
@@ -278,6 +283,7 @@ export default function ChartPanelTab() {
       tooltipFields: activeChart?.tooltipFields,
       tooltipKeyField: activeChart?.tooltipKeyField ?? null,
       layoutDirection: activeChart?.layoutDirection ?? null,
+      sortOrder: activeChart?.sortOrder ?? null,
       barStackMode,
     }),
     [
@@ -313,6 +319,7 @@ export default function ChartPanelTab() {
       activeChart?.tooltipFields,
       activeChart?.tooltipKeyField,
       activeChart?.layoutDirection,
+      activeChart?.sortOrder,
       barStackMode,
     ],
   );

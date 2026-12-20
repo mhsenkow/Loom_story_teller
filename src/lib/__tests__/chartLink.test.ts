@@ -386,4 +386,31 @@ describe("chart links", () => {
     })!;
     expect(decodeChartLink(encodeChartLink(corrLink))!.chart.corrMethod).toBe("spearman");
   });
+
+  it("round-trips sortOrder and custom YYYY-MM-DD..YYYY-MM-DD timeWindow", () => {
+    const barRec: ChartRecommendation = {
+      id: "b1",
+      kind: "bar",
+      title: "Sorted",
+      subtitle: "",
+      score: 1,
+      spec: {},
+      xField: "region",
+      yField: "revenue",
+      colorField: null,
+      sortOrder: "label-asc",
+      timeWindowField: "date",
+      timeWindow: "custom:2024-01-01..2024-03-31",
+    };
+    const link = chartLinkFromState({
+      selectedFile: { path: "mock://sales.csv", name: "sales.csv" },
+      activeChart: barRec,
+    })!;
+    const decoded = decodeChartLink(encodeChartLink(link))!;
+    expect(decoded.chart.sortOrder).toBe("label-asc");
+    expect(decoded.chart.timeWindow).toBe("custom:2024-01-01..2024-03-31");
+    const restored = restoreChartRec(decoded, columns, [], "sales")!;
+    expect(restored.sortOrder).toBe("label-asc");
+    expect(restored.timeWindow).toBe("custom:2024-01-01..2024-03-31");
+  });
 });

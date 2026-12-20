@@ -8,11 +8,13 @@ import { yFieldSupportsLogScale } from "@/lib/recs/columns";
 import { ChartKindPicker } from "@/components/ChartKindPicker";
 import { EncodingInfoTip } from "@/components/EncodingInfoTip";
 import {
+  CHART_SORT_ORDERS,
   createChartRec,
   Y_AGGREGATE_OPTIONS,
   chartKindDataSupport,
   type ChartKind,
   type ChartRecommendation,
+  type ChartSortOrder,
   type YAggregateOption,
   type EncodingShuffleLocks,
 } from "@/lib/recommendations";
@@ -37,6 +39,9 @@ import { GROUP_INTO_CHOICES } from "@/lib/channelGroups";
 import {
   CHART_TIME_RANGES,
   applyChartTimeWindow,
+  formatCustomTimeRange,
+  isCustomTimeRange,
+  parseCustomTimeRange,
   type ChartTimeRange,
 } from "@/lib/chartTime";
 import { chartNumber } from "@/lib/chartNumbers";
@@ -317,6 +322,19 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
     removeCustomRefLine,
     setToast: _setToast,
   } = p;
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const [showCustomDates, setShowCustomDates] = useState(false);
+  const parsedCustom = parseCustomTimeRange(timeWindowActive);
+  useEffect(() => {
+    if (parsedCustom) {
+      setCustomStart(parsedCustom.start);
+      setCustomEnd(parsedCustom.end);
+      setShowCustomDates(true);
+    }
+  }, [parsedCustom?.start, parsedCustom?.end]); // eslint-disable-line react-hooks/exhaustive-deps -- sync only when bounds change
+  const canSortCategories = ["bar", "lollipop", "pareto", "funnel", "pyramid"].includes(activeChart.kind);
+  const colorLocked = Boolean(encodingLocks.color || lockedColorField);
 
   const showTrailEntity =
     chartSupportsTrailId(activeChart.kind) &&
@@ -563,8 +581,13 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   onDrop={handleDrop("color")}
                   onChange={(v) => {
                     applyEncoding("color", v === "" ? "__none__" : v);
-                    if (v && lockedColorField) setLockedColorField(v);
+                    if (v && (lockedColorField || encodingLocks.color)) setLockedColorField(v);
                   }}
+                  lock={activeChart.colorField ? {
+                    on: colorLocked,
+                    hint: colorLocked ? "Unlock color field" : "Lock color field across chart switches",
+                    onToggle: () => toggleEncodingLock("color"),
+                  } : null}
                   chromeTarget="color"
                   chromeActive={chartChromeFocus?.target === "color"}
                   onChromeEnter={focusChromeFromPanel}
@@ -738,6 +761,29 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   </div>
                 </div>
               )}
+              {canSortCategories && (
+                <div className="flex items-center gap-2 pl-0.5">
+                  <label className="text-2xs text-loom-muted shrink-0" htmlFor="loom-sort-order">
+                    Sort
+                  </label>
+                  <select
+                    id="loom-sort-order"
+                    value={activeChart.sortOrder ?? "auto"}
+                    onChange={(e) => {
+                      const val = e.target.value as ChartSortOrder;
+                      patchChartExtra({ sortOrder: val === "auto" ? null : val });
+                    }}
+                    className="loom-input loom-panel-select flex-1"
+                    title="Order categories by value, label, or source order"
+                  >
+                    {CHART_SORT_ORDERS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {caps.layoutDirection && (
                 // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover highlights chart chrome; controls inside are buttons
                 <div
@@ -901,19 +947,19 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
                     <span className="text-2xs text-loom-muted shrink-0">Window</span>
                     <div className="flex gap-1 flex-wrap">
-                      {(timeRangeChoices.includes(timeWindowActive)
-                        ? timeRangeChoices
-                        : [timeWindowActive, ...timeRangeChoices.filter((r) => r !== timeWindowActive)]
-                      ).map((r) => {
+                      {timeRangeChoices.filter((r) => !isCustomTimeRange(r)).map((r) => {
                         const spec = CHART_TIME_RANGES.find((x) => x.value === r);
-                        const on = timeWindowActive === r;
+                        const on = timeWindowActive === r && !showCustomDates;
                         return (
                           <button
                             key={r}
                             type="button"
                             aria-pressed={on}
                             disabled={!timeFieldActive && r !== "all"}
-                            onClick={() => applyTimeWindow({ field: timeFieldActive, range: r })}
+                            onClick={() => {
+                              setShowCustomDates(false);
+                              applyTimeWindow({ field: timeFieldActive, range: r });
+                            }}
                             className="loom-inspector-choice"
                             title={spec?.label ?? r}
                           >
@@ -921,8 +967,53 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        aria-pressed={showCustomDates || isCustomTimeRange(timeWindowActive)}
+                        disabled={!timeFieldActive}
+                        onClick={() => setShowCustomDates((v) => !v)}
+                        className="loom-inspector-choice"
+                        title="Custom date range"
+                      >
+                        Custom
+                      </button>
                     </div>
                   </div>
+                  {(showCustomDates || isCustomTimeRange(timeWindowActive)) && timeFieldActive && (
+                    <div className="flex items-center gap-1.5 pl-0.5 flex-wrap">
+                      <label className="text-2xs text-loom-muted flex items-center gap-1">
+                        <span className="sr-only">Start date</span>
+                        <input
+                          type="date"
+                          aria-label="Start date"
+                          value={customStart}
+                          onChange={(e) => {
+                            const s = e.target.value;
+                            setCustomStart(s);
+                            const next = formatCustomTimeRange(s, customEnd);
+                            if (next) applyTimeWindow({ field: timeFieldActive, range: next });
+                          }}
+                          className="loom-input text-2xs py-0.5 px-1.5"
+                        />
+                      </label>
+                      <span className="text-2xs text-loom-muted" aria-hidden>–</span>
+                      <label className="text-2xs text-loom-muted flex items-center gap-1">
+                        <span className="sr-only">End date</span>
+                        <input
+                          type="date"
+                          aria-label="End date"
+                          value={customEnd}
+                          onChange={(e) => {
+                            const end = e.target.value;
+                            setCustomEnd(end);
+                            const next = formatCustomTimeRange(customStart, end);
+                            if (next) applyTimeWindow({ field: timeFieldActive, range: next });
+                          }}
+                          className="loom-input text-2xs py-0.5 px-1.5"
+                        />
+                      </label>
+                    </div>
+                  )}
                   {!timeFieldActive && (
                     <p className="text-2xs text-loom-muted pl-0.5">
                       Pick a Time column above to enable window chips (Last 24h, 7d, …).

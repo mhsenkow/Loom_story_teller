@@ -24,6 +24,7 @@ import { VoteControl } from "./VoteControl";
 import { useLoomStore } from "@/lib/store";
 import { socialKey, socialLinkFor } from "@/lib/socialKey";
 import { formatSocialAgo } from "@/lib/socialRank";
+import { collectionAlive } from "@/lib/collections";
 
 const SETTINGS_VISIBLE = 2;
 
@@ -298,6 +299,27 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
               {story.fileName}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              const st = useLoomStore.getState();
+              const piece = { kind: "chart" as const, id: story.id, name: story.hook };
+              const living = st.dataLibrary.collections.filter((c) => collectionAlive(c));
+              const latest = [...living].sort((a, b) => b.touchedAt - a.touchedAt)[0];
+              if (latest) {
+                st.addCollectionPiece(latest.id, piece);
+                st.setToast(`Saved chart to “${latest.intent}”`);
+              } else {
+                st.createCollection({ intent: story.hook.slice(0, 60), span: 3, pieces: [piece] });
+                st.setToast(`Saved chart to a new collection`);
+              }
+            }}
+            disabled={disabled}
+            title="Save this chart to a collection"
+            aria-label={`Save chart to collection: ${story.hook}`}
+          >
+            Save chart
+          </button>
           <button
             type="button"
             onClick={() => onInspect(story)}

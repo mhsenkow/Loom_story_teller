@@ -24,6 +24,8 @@ export type ChartSlice = Pick<
   | "setActiveChart"
   | "editActiveChart"
   | "setChartVisualOverrides"
+  | "setEncodingLocks"
+  | "setVisualLocks"
   | "setAISuggestionReason"
   | "setChartTitleOverride"
   | "setSmartResults"
@@ -55,6 +57,8 @@ export function chartInitialState() {
     chartRecs: [] as ChartRecommendation[],
     activeChart: null as ChartRecommendation | null,
     chartVisualOverrides: {} as ChartVisualOverrides,
+    encodingLocks: {} as LoomState["encodingLocks"],
+    visualLocks: {} as LoomState["visualLocks"],
     aiSuggestionReason: null as string | null,
     chartTitleOverrides: {} as Record<string, string>,
     smartResults: null as LoomState["smartResults"],
@@ -95,8 +99,7 @@ export function createChartSliceFactory(
   return (set, get) => ({
     setVegaSpec: (spec) =>
       set((s) => ({
-        chartEditRedoStack: [],
-        chartEditGroup: null,
+        ...(s.activeChart ? chartHistoryCheckpoint(s, "Edit spec") : { chartEditRedoStack: [], chartEditGroup: null }),
         vegaSpec: spec,
         activeChart: s.activeChart
           ? { ...s.activeChart, spec: (spec ?? {}) as object }
@@ -110,8 +113,9 @@ export function createChartSliceFactory(
     setActiveChart: (chart, opts) =>
       set((s) => ({
         ...analysisPresetPatch(s.smartResults, chart),
-        chartEditRedoStack: [],
-        chartEditGroup: null,
+        ...(s.activeChart && chart && s.activeChart.id !== chart.id
+          ? chartHistoryCheckpoint(s, "Change chart")
+          : { chartEditRedoStack: [], chartEditGroup: null }),
         activeChart: chart,
         vegaSpec: chart?.spec ?? null,
         aiSuggestionReason: opts?.fromAI ? (opts.aiReason ?? null) : null,
@@ -127,6 +131,14 @@ export function createChartSliceFactory(
         chartEditGroup: null,
         chartVisualOverrides:
           typeof overrides === "function" ? overrides(s.chartVisualOverrides) : overrides,
+      })),
+    setEncodingLocks: (locks) =>
+      set((s) => ({
+        encodingLocks: typeof locks === "function" ? locks(s.encodingLocks) : locks,
+      })),
+    setVisualLocks: (locks) =>
+      set((s) => ({
+        visualLocks: typeof locks === "function" ? locks(s.visualLocks) : locks,
       })),
     editActiveChart: (chart) =>
       set((s) => {
@@ -198,8 +210,8 @@ export function createChartSliceFactory(
         return {
           ...restoreChartEdit(snap),
           chartEditUndoStack: rest,
-          chartEditRedoStack: [chartEditSnapshot(s), ...s.chartEditRedoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
-          toastMessage: "Undid chart change",
+          chartEditRedoStack: [chartEditSnapshot(s, snap.label), ...s.chartEditRedoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
+          toastMessage: snap.label ? `Undid: ${snap.label}` : "Undid chart change",
           toastShowUndo: false,
         };
       }),
@@ -210,8 +222,8 @@ export function createChartSliceFactory(
         return {
           ...restoreChartEdit(snap),
           chartEditRedoStack: rest,
-          chartEditUndoStack: [chartEditSnapshot(s), ...s.chartEditUndoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
-          toastMessage: "Redid chart change",
+          chartEditUndoStack: [chartEditSnapshot(s, snap.label), ...s.chartEditUndoStack].slice(0, CHART_EDIT_HISTORY_LIMIT),
+          toastMessage: snap.label ? `Redid: ${snap.label}` : "Redid chart change",
           toastShowUndo: false,
         };
       }),
@@ -412,11 +424,7 @@ export function createChartSliceFactory(
       };
 
       if (direction === "right") {
-        Object.assign(patch, chartActivationPatch(rec, s.smartResults), {
-          chartEditUndoStack: [],
-          chartEditRedoStack: [],
-          chartEditGroup: null,
-        });
+        Object.assign(patch, chartActivationPatch(rec, s.smartResults), chartHistoryCheckpoint(s, "Swipe chart"));
         const rest = s.chartRecs.filter((r) => r.id !== rec.id);
         patch.chartRecs = [rec, ...rest];
       }

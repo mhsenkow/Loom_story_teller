@@ -86,4 +86,11 @@ describe("editor and renderer connections", () => {
     expect(store.getState().chartTitleOverrides[next.id]).toBe("My headline");
     store.getState().reset();
   });
+  it("honors explicit sortOrder values in computeBarModel", () => {
+    const rows = [["B", 20], ["A", 10], ["C", 30]];
+    expect(computeBarModel(rows, 0, 1, "sum", 10, "value-asc").entries).toEqual([["A", 10], ["B", 20], ["C", 30]]);
+    expect(computeBarModel(rows, 0, 1, "sum", 10, "label-asc").entries).toEqual([["A", 10], ["B", 20], ["C", 30]]);
+    expect(computeBarModel(rows, 0, 1, "sum", 10, "label-desc").entries).toEqual([["C", 30], ["B", 20], ["A", 10]]);
+    expect(computeBarModel(rows, 0, 1, "sum", 10, "source").entries).toEqual([["B", 20], ["A", 10], ["C", 30]]);
+  });
 });

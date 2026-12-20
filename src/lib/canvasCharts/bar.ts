@@ -13,7 +13,7 @@ import { chartNumber } from "../chartNumbers";
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { type BarFacetHitPayload, formatTooltipNumber } from "../chartTooltip";
 import { chartTypeRamp } from "../chartType";
-import { type YAggregateOption } from "../recommendations";
+import { type ChartSortOrder, type YAggregateOption } from "../recommendations";
 import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
 import { canvasThemeMuted } from "./chartTheme";
@@ -22,8 +22,39 @@ import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } f
 import { DEFAULT_COLORS } from "./shared";
 export type BarModel = { entries: [string, number][]; rowCounts: Map<string, number>; ordered: boolean };
 
+/** Sort categorical items according to the user's explicit sort order (leaving "auto" to caller default). */
+export function sortCategoryEntries<T>(
+  items: T[],
+  sortOrder: ChartSortOrder | null | undefined,
+  getLabel: (item: T) => string,
+  getValue: (item: T) => number,
+): T[] {
+  const out = [...items];
+  switch (sortOrder) {
+    case "value-asc":
+      return out.sort((a, b) => getValue(a) - getValue(b));
+    case "value-desc":
+      return out.sort((a, b) => getValue(b) - getValue(a));
+    case "label-asc":
+      return out.sort((a, b) => getLabel(a).localeCompare(getLabel(b), undefined, { numeric: true }));
+    case "label-desc":
+      return out.sort((a, b) => getLabel(b).localeCompare(getLabel(a), undefined, { numeric: true }));
+    case "source":
+      return out;
+    default:
+      return out.sort((a, b) => getValue(b) - getValue(a));
+  }
+}
+
 /** Aggregate simple bars. Ordered keys (numbers, dates) keep their order; categories rank by value (Top N). */
-export function computeBarModel(rows: unknown[][], xi: number, yi: number, agg: YAggregateOption, topN = DEFAULT_TOP_N): BarModel {
+export function computeBarModel(
+  rows: unknown[][],
+  xi: number,
+  yi: number,
+  agg: YAggregateOption,
+  topN = DEFAULT_TOP_N,
+  sortOrder?: ChartSortOrder | null,
+): BarModel {
   const limit = clampTopN(topN, DEFAULT_TOP_N);
   const groups = new Map<string, number[]>();
   const rowCounts = new Map<string, number>();
@@ -38,6 +69,10 @@ export function computeBarModel(rows: unknown[][], xi: number, yi: number, agg: 
     }
   }
   const all = [...groups.entries()].filter(([, vals]) => vals.length > 0).map(([label, vals]) => [label, aggregateValues(vals, agg)] as [string, number]);
+  if (sortOrder && sortOrder !== "auto") {
+    const sorted = sortCategoryEntries(all, sortOrder, (e) => e[0], (e) => e[1]).slice(0, limit);
+    return { entries: sorted, rowCounts, ordered: sortOrder === "label-asc" || sortOrder === "label-desc" || sortOrder === "source" };
+  }
   const cls = classifyKeys(all.map((e) => e[0]));
   if (cls.kind !== "band" && cls.sorted.length >= 3 && cls.sorted.length <= Math.max(40, limit)) {
     const byKey = new Map(all);

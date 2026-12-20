@@ -14,6 +14,7 @@ import { type ChartRenderOpts } from "../chartRenderTypes";
 import { resolveLayoutDirection } from "../chartSupport";
 import { formatTooltipNumber } from "../chartTooltip";
 import { type YAggregateOption } from "../recommendations";
+import { sortCategoryEntries } from "./bar";
 import { fillMaterialPath } from "./material";
 import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
 import { groupedDistributions } from "./distributions";
@@ -451,9 +452,9 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
       ctx.fill();
     }
   };
-  const entries = [...groups.entries()]
-    .map(([label, g]) => ({ label, value: aggregateValues(g.vals.filter(v => !isNaN(v)), agg), cat: g.cat, row: g.row }))
-    .sort((a, b) => b.value - a.value)
+  const rawEntries = [...groups.entries()]
+    .map(([label, g]) => ({ label, value: aggregateValues(g.vals.filter(v => !isNaN(v)), agg), cat: g.cat, row: g.row }));
+  const entries = sortCategoryEntries(rawEntries, opts?.sortOrder, (e) => e.label, (e) => e.value)
     .slice(0, opts?.topN != null ? clampTopN(opts.topN) : 20);
   if (entries.length === 0) return;
 

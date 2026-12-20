@@ -313,8 +313,9 @@ export function createChartRec(
     pyramidScaleMode?: "auto" | "shared" | "independent" | null;
     deltaDisplay?: "off" | "diff" | "pct" | null;
     timeWindowField?: string | null;
-    timeWindow?: "all" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "1y" | null;
+    timeWindow?: import("../chartTime").ChartTimeRange | null;
     layoutDirection?: "auto" | "up" | "down" | "right" | "left" | null;
+    sortOrder?: import("./types").ChartSortOrder | null;
   },
 ): ChartRecommendation | null {
   const numCols = measureColumns(columns);
@@ -360,6 +361,8 @@ export function createChartRec(
   const timeWindow = extra?.timeWindow && extra.timeWindow !== "all" ? extra.timeWindow : null;
   const layoutDirection =
     extra?.layoutDirection && extra.layoutDirection !== "auto" ? extra.layoutDirection : null;
+  const sortOrder =
+    extra?.sortOrder && extra.sortOrder !== "auto" ? extra.sortOrder : null;
   const timeBit =
     timeWindow && timeWindowField
       ? (chartTimeWindowLabel(
@@ -840,6 +843,7 @@ export function createChartRec(
           timeWindowField: timeWindowField || undefined,
           timeWindow: timeWindow || undefined,
           layoutDirection: layoutDirection || undefined,
+          sortOrder: sortOrder || undefined,
           shapeField: shapeField || undefined,
           emojiField: emojiField || undefined,
           emojiMap,
@@ -968,5 +972,6 @@ export function createChartRec(
     tooltipFields: extra?.tooltipFields,
     tooltipKeyField: extra?.tooltipKeyField,
     layoutDirection: layoutDirection || undefined,
+    sortOrder: sortOrder || undefined,
   });
 }

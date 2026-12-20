@@ -8,6 +8,7 @@ import { drawAxisFieldLabels, drawPositionedLabelsX } from "../chartLooks";
 import { dodgeLabels, inkTint, radiusFromPointSize, type SwatchEntry } from "../chartInk";
 import { toNum, agg } from "../oddChartsRec";
 
+import { sortCategoryEntries } from "./bar";
 import { resolvePyramidScaleMode } from "../pyramidScale";
 import { formatDeltaLabel } from "../deltaCompare";
 import { chartTypeRamp } from "../chartType";
@@ -48,14 +49,14 @@ export function drawPyramid(ctx: CanvasRenderingContext2D, rows: unknown[][], en
       : env.mini
         ? 8
         : 14;
-  const ranked = [...byCat.entries()]
+  const rawRanked = [...byCat.entries()]
     .map(([c, v]) => {
       const left = Math.max(0, agg(v.left, how));
       const right = Math.max(0, agg(v.right, how));
       return { c, left, right, score: Math.max(left, right), rowIndex: v.rowIndex };
     })
-    .filter((p) => p.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .filter((p) => p.score > 0);
+  const ranked = sortCategoryEntries(rawRanked, env.opts.sortOrder, (p) => p.c, (p) => p.score)
     .slice(0, catLimit);
   if (!ranked.length) return "No positive values to mirror";
   const { mini, ink } = env;

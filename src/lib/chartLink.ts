@@ -9,12 +9,14 @@
 // =================================================================
 
 import { b64urlDecode, b64urlEncode } from "./dive";
+import { isValidChartTimeRange, type ChartTimeRange } from "./chartTime";
 import {
   CHART_KIND_OPTIONS,
   Y_AGGREGATE_OPTIONS,
   createChartRec,
   type ChartKind,
   type ChartRecommendation,
+  type ChartSortOrder,
   type YAggregateOption,
 } from "./recommendations";
 import { CHART_ASPECTS, type ChartAspectId, type ChartDeviceId } from "./chartViewport";
@@ -74,11 +76,13 @@ export interface ChartLinkChart {
   pyramidScaleMode?: "auto" | "shared" | "independent";
   deltaDisplay?: "diff" | "pct";
   timeWindowField?: string;
-  timeWindow?: "all" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "1y";
+  timeWindow?: ChartTimeRange;
   tooltipFields?: string[];
   tooltipKeyField?: string;
   /** Measure grows up / down / left / right (omit = auto). */
   layoutDirection?: "up" | "down" | "right" | "left";
+  /** Category sort order for categorical charts (omit = auto). */
+  sortOrder?: ChartSortOrder;
   /** Packed invert flags (`s` size, `c` color, `o` opacity, `g` glow, `l` outline, `z` depth). */
   channelInvert?: string;
   /** The recommendation's own title / subtitle (story recs carry hand-written ones). */
@@ -208,6 +212,7 @@ const LINK_OPTION_FIELDS = [
   "wordCloudMode",
   "pyramidScaleMode",
   "deltaDisplay",
+  "sortOrder",
 ] as const;
 type LinkOptionField = (typeof LINK_OPTION_FIELDS)[number];
 
@@ -235,6 +240,14 @@ function linkChartOptions(
         ? rec.pyramidScaleMode
         : undefined,
     deltaDisplay: rec.deltaDisplay === "diff" || rec.deltaDisplay === "pct" ? rec.deltaDisplay : undefined,
+    sortOrder:
+      rec.sortOrder === "value-desc" ||
+      rec.sortOrder === "value-asc" ||
+      rec.sortOrder === "label-asc" ||
+      rec.sortOrder === "label-desc" ||
+      rec.sortOrder === "source"
+        ? rec.sortOrder
+        : undefined,
   };
 }
 
@@ -406,6 +419,7 @@ const CHART_KEYS: [keyof ChartLinkChart, string][] = [
   ["tooltipFields", "tf"],
   ["tooltipKeyField", "tk"],
   ["layoutDirection", "ld"],
+  ["sortOrder", "so"],
   ["channelInvert", "inv"],
   ["title", "ti"],
   ["subtitle", "st"],
@@ -450,7 +464,7 @@ const AGGS = new Set<string>(Y_AGGREGATE_OPTIONS.map((o) => o.value));
 const ASPECTS = new Set<string>(CHART_ASPECTS.map((a) => a.id));
 const DEVICES = new Set<string>(["auto", "mobile", "tablet", "desktop"]);
 const STACKS = new Set<string>(["grouped", "stacked", "percent"]);
-const TIME_WINDOWS = new Set<string>(["all", "1h", "6h", "24h", "7d", "30d", "90d", "1y"]);
+const SORT_ORDERS = new Set<string>(["value-desc", "value-asc", "label-asc", "label-desc", "source"]);
 const LAYOUT_DIRS = new Set<string>(["up", "down", "right", "left"]);
 
 const field = (v: unknown, max = 200): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
@@ -499,7 +513,8 @@ export function decodeChartLink(hash: string): ChartLink | null {
       f === "pyramidScaleMode" ||
       f === "deltaDisplay" ||
       f === "timeWindow" ||
-      f === "layoutDirection"
+      f === "layoutDirection" ||
+      f === "sortOrder"
     ) {
       continue;
     }
@@ -525,8 +540,11 @@ export function decodeChartLink(hash: string): ChartLink | null {
   if (cr.wm === "cloud" || cr.wm === "compare" || cr.wm === "grid") chart.wordCloudMode = cr.wm;
   if (cr.ps === "shared" || cr.ps === "independent" || cr.ps === "auto") chart.pyramidScaleMode = cr.ps;
   if (cr.dd === "diff" || cr.dd === "pct") chart.deltaDisplay = cr.dd;
-  if (typeof cr.tw === "string" && TIME_WINDOWS.has(cr.tw) && cr.tw !== "all") {
-    chart.timeWindow = cr.tw as ChartLinkChart["timeWindow"];
+  if (typeof cr.tw === "string" && isValidChartTimeRange(cr.tw) && cr.tw !== "all") {
+    chart.timeWindow = cr.tw;
+  }
+  if (typeof cr.so === "string" && SORT_ORDERS.has(cr.so)) {
+    chart.sortOrder = cr.so as ChartSortOrder;
   }
   if (typeof cr.ld === "string" && LAYOUT_DIRS.has(cr.ld)) {
     chart.layoutDirection = cr.ld as ChartLinkChart["layoutDirection"];
@@ -688,6 +706,7 @@ export function restoreChartRec(
       tooltipFields: c.tooltipFields ?? null,
       tooltipKeyField: c.tooltipKeyField ?? null,
       layoutDirection: c.layoutDirection ?? null,
+      sortOrder: c.sortOrder ?? null,
       barStackMode: link.barStackMode ?? "grouped",
     });
   }
@@ -718,6 +737,7 @@ export function restoreChartRec(
   if (c.tooltipFields) out.tooltipFields = c.tooltipFields;
   if (c.tooltipKeyField) out.tooltipKeyField = c.tooltipKeyField;
   if (c.layoutDirection) out.layoutDirection = c.layoutDirection;
+  if (c.sortOrder) out.sortOrder = c.sortOrder;
   const inverted = unpackChannelInvert(c.channelInvert);
   if (inverted) out.channelInvert = inverted;
   if (c.title) out.title = c.title;

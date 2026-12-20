@@ -6,6 +6,8 @@ import { useLoomStore } from "@/lib/store";
 export function ChartEditToolbar() {
   const undoCount = useLoomStore((s) => s.chartEditUndoStack.length);
   const redoCount = useLoomStore((s) => s.chartEditRedoStack.length);
+  const undoLabel = useLoomStore((s) => s.chartEditUndoStack[0]?.label);
+  const redoLabel = useLoomStore((s) => s.chartEditRedoStack[0]?.label);
   const undo = useLoomStore((s) => s.undoChartEdit);
   const redo = useLoomStore((s) => s.redoChartEdit);
   return (
@@ -24,9 +26,9 @@ export function ChartEditToolbar() {
           type="button"
           onClick={undo}
           disabled={!undoCount}
-          aria-label="Undo chart edit"
+          aria-label={undoLabel ? `Undo: ${undoLabel}` : "Undo chart edit"}
           aria-keyshortcuts="Meta+Z Control+Z"
-          title="Undo chart edit (⌘/Ctrl+Z)"
+          title={undoLabel ? `Undo: ${undoLabel} (⌘/Ctrl+Z)` : "Undo chart edit (⌘/Ctrl+Z)"}
           className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <span aria-hidden="true">↶</span> Undo
@@ -35,9 +37,9 @@ export function ChartEditToolbar() {
           type="button"
           onClick={redo}
           disabled={!redoCount}
-          aria-label="Redo chart edit"
+          aria-label={redoLabel ? `Redo: ${redoLabel}` : "Redo chart edit"}
           aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
-          title="Redo chart edit (⌘/Ctrl+Shift+Z)"
+          title={redoLabel ? `Redo: ${redoLabel} (⌘/Ctrl+Shift+Z)` : "Redo chart edit (⌘/Ctrl+Shift+Z)"}
           className="loom-btn-ghost min-h-9 px-2 text-2xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <span aria-hidden="true">↷</span> Redo

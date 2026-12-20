@@ -335,6 +335,8 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   toastShowUndo: boolean;
   dashboardUndoSnapshot: { dashboards: DashboardItem[]; activeDashboardId: string | null } | null;
   chartEditUndoStack: import("../chartEditHistory").ChartEditSnapshot[];
+  encodingLocks: import("../recs/random").EncodingShuffleLocks;
+  visualLocks: import("../lookSystem").VisualShuffleLocks;
   chartEditRedoStack: import("../chartEditHistory").ChartEditSnapshot[];
   chartEditGroup: { key: string; at: number } | null;
   customChartLooks: import("../customChartLooks").CustomChartLook[];
@@ -449,6 +451,8 @@ export interface LoomState extends MonitorState, SocialState, DataLibrarySlice {
   setActiveChart: (chart: ChartRecommendation | null, opts?: { fromAI?: boolean; aiReason?: string | null }) => void;
   editActiveChart: (chart: ChartRecommendation) => void;
   setChartVisualOverrides: (overrides: ChartVisualOverrides | ((prev: ChartVisualOverrides) => ChartVisualOverrides)) => void;
+  setEncodingLocks: (locks: import("../recs/random").EncodingShuffleLocks | ((prev: import("../recs/random").EncodingShuffleLocks) => import("../recs/random").EncodingShuffleLocks)) => void;
+  setVisualLocks: (locks: import("../lookSystem").VisualShuffleLocks | ((prev: import("../lookSystem").VisualShuffleLocks) => import("../lookSystem").VisualShuffleLocks)) => void;
   setAISuggestionReason: (reason: string | null) => void;
   setWebFileCache: (cache: Record<string, { stats: ColumnInfo[]; sample: QueryResult }>) => void;
   beginWebImport: () => number;

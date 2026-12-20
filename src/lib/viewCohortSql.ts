@@ -1,6 +1,6 @@
 // Approximate DuckDB SQL for the active Explorer / Chart cohort (filters, sort, time).
 
-import { CHART_TIME_RANGES, type ChartTimeRange } from "./chartTime";
+import { CHART_TIME_RANGES, parseCustomTimeRange, type ChartTimeRange } from "./chartTime";
 import { sqlIdent } from "./dive";
 import type { ColumnInfo } from "./queryTypes";
 import { QUERY_RESULT_ROW_CAP } from "./queryLimits";
@@ -51,6 +51,11 @@ function filterToSql(col: string, raw: string, stat?: ColumnInfo): string | null
 
 function timeWindowSql(field: string, range: ChartTimeRange): string | null {
   if (range === "all") return null;
+  const custom = parseCustomTimeRange(range);
+  if (custom) {
+    const id = sqlIdent(field);
+    return `${id} >= TIMESTAMP '${custom.start} 00:00:00' AND ${id} <= TIMESTAMP '${custom.end} 23:59:59'`;
+  }
   const spec = CHART_TIME_RANGES.find((r) => r.value === range);
   if (!spec || !Number.isFinite(spec.ms)) return null;
   const id = sqlIdent(field);

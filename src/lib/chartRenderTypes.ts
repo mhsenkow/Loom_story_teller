@@ -6,9 +6,11 @@
 
 import type { PlotRect } from "./chartLooks";
 import type { HitTarget } from "./chartTooltip";
-import type { YAggregateOption } from "./recommendations";
+import type { ChartSortOrder, YAggregateOption } from "./recommendations";
 
 export interface ChartRenderOpts {
+  /** Category sort order for bar, lollipop, pareto, funnel, pyramid. */
+  sortOrder?: ChartSortOrder | null;
   analysis?: import("./timeSeriesAnalysis").TimeSeriesAnalysis;
   /** Thumbnail paint uses the same marks without axis/grid chrome. */
   mini?: boolean;

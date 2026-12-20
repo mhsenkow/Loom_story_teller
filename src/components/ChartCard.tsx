@@ -296,6 +296,7 @@ export function ChartCard({
         yField: rec.yField,
         colorField: grouped.colorField,
         layoutDirection: rec.layoutDirection,
+        sortOrder: rec.sortOrder ?? null,
         pointEncoding: { ...rec, colorField: grouped.colorField, shapeField: grouped.shapeField },
         hero,
         focusedSeries: thumbFocus,
@@ -643,6 +644,7 @@ type PaintArgs = {
   yField: string | null;
   colorField: string | null;
   layoutDirection?: "auto" | "up" | "down" | "right" | "left" | null;
+  sortOrder?: import("@/lib/recs/types").ChartSortOrder | null;
   hero: boolean;
   focusedSeries?: string | null;
   entityFocus?: { fieldIdx: number; value: string } | null;
@@ -675,6 +677,7 @@ function thumbRenderOpts(a: PaintArgs, miniChrome = false): ChartRenderOpts {
     barCornerRadius: a.themeStyle.barCornerRadius,
     topN: a.topN,
     layoutDirection: a.layoutDirection,
+    sortOrder: a.sortOrder ?? undefined,
     focusedSeries: a.focusedSeries ?? undefined,
     entityFocus: a.entityFocus ?? undefined,
     corrMethod: a.pointEncoding.corrMethod ?? undefined,
@@ -731,7 +734,7 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
         ? buildBarFacetGrid(rows, xIdx, yIdx, barColorIdx, barAgg, a.barStackMode ?? "grouped", topN) ?? undefined
         : undefined;
     let barModel: BarModel | undefined;
-    if (!barFacetPayload) barModel = computeBarModel(rows, xIdx, yIdx, barAgg, topN);
+    if (!barFacetPayload) barModel = computeBarModel(rows, xIdx, yIdx, barAgg, topN, a.sortOrder);
     const autoBarHoriz = !!barModel && barsShouldBeHorizontal(ctx, barModel, w, h, pad, ropts);
     const barLayout = resolveLayoutDirection(a.layoutDirection, autoBarHoriz);
     renderFullBar(
@@ -980,6 +983,7 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
         pyramidScaleMode: a.pyramidScaleMode ?? undefined,
         deltaDisplay: a.deltaDisplay ?? undefined,
         layoutDirection: a.layoutDirection,
+    sortOrder: a.sortOrder ?? undefined,
         shapeField: a.pointEncoding.shapeField,
         emojiField: a.pointEncoding.emojiField,
         emojiMap: a.pointEncoding.emojiMap,

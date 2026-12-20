@@ -18,7 +18,7 @@
 // Implementation lives in ./recs/*; this file keeps the historical import path.
 
 export { columnNameTokens } from "./columnClassify";
-export { CHART_KIND_OPTIONS, type ChartKind, type ChartRecommendation, type YAggregateOption, Y_AGGREGATE_OPTIONS } from "./recs/types";
+export { CHART_KIND_OPTIONS, CHART_SORT_ORDERS, type ChartKind, type ChartRecommendation, type ChartSortOrder, type YAggregateOption, Y_AGGREGATE_OPTIONS } from "./recs/types";
 export { diversifyRecommendations, isMeasureColumn, stableLiveChartId } from "./recs/columns";
 export { createChartRec, createScatterRec, fitEncodingToKind, parseChartKind, PART_TO_WHOLE_KINDS } from "./recs/createChartRec";
 export { type StorySequence, getBestSuggestion, getTopSuggestions, recommend, recommendStorySequence } from "./recs/recommend";

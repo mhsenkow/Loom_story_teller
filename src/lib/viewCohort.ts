@@ -5,7 +5,7 @@
 // ViewCohortBar + resetViewCohort keep both surfaces honest.
 // =================================================================
 
-import type { ChartTimeRange } from "./chartTime";
+import { isValidChartTimeRange, type ChartTimeRange } from "./chartTime";
 import type { LoomState } from "./store/types";
 
 export type ViewCohortSnapshot = {
@@ -73,5 +73,5 @@ export function resetViewCohortPatch(): Partial<LoomState> {
 }
 
 export function isChartTimeRange(v: string): v is ChartTimeRange {
-  return ["all", "1h", "6h", "24h", "7d", "30d", "90d", "1y"].includes(v);
+  return isValidChartTimeRange(v);
 }

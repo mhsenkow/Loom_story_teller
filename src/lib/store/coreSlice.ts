@@ -93,7 +93,7 @@ export function snapshotTableState(s: LoomState) {
 const DATASET_SCOPED_KEYS = [
   "chartEditUndoStack", "chartEditRedoStack", "chartEditGroup", "barStackMode", "connectScatterTrail", "showMarginals",
   "tableFilterRowIndices", "tableColumnFilters", "tableSortColumn", "tableSortDir",
-  "viewTimeField", "viewTimeWindow", "lockedColorField", "statsFocusColumn",
+  "viewTimeField", "viewTimeWindow", "lockedColorField", "encodingLocks", "statsFocusColumn",
   "tableUndoStack", "tableRedoStack",
   "tablePrefs", "selectedRowIndices", "smartResults", "hoveredRowIndex", "tooltipLink",
   "pinnedTooltips", "crosshairPos", "rulerPins", "lassoPoints", "chartAnnotations",

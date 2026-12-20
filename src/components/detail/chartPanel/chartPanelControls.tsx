@@ -79,6 +79,7 @@ export function EncodingSlot({
   description,
   info,
   invert,
+  lock,
 }: {
   label: string;
   value: string;
@@ -103,6 +104,8 @@ export function EncodingSlot({
   info?: string;
   /** Flip high → low for this channel. Shown only when a field is chosen. */
   invert?: { on: boolean; hint: string; onToggle: () => void; always?: boolean } | null;
+  /** Optional lock toggle button right on the slot (e.g. Color field lock). */
+  lock?: { on: boolean; hint: string; onToggle: () => void } | null;
 }) {
   const droppable = Boolean(onDrop);
   const descId = useId();
@@ -200,6 +203,25 @@ export function EncodingSlot({
             }`}
           >
             ↕
+          </button>
+        ) : null}
+        {lock ? (
+          <button
+            type="button"
+            aria-pressed={lock.on}
+            title={lock.hint}
+            aria-label={lock.hint}
+            onClick={(e) => {
+              e.preventDefault();
+              lock.onToggle();
+            }}
+            className={`shrink-0 grid w-7 place-items-center border-l text-[11px] leading-none ${
+              lock.on
+                ? "border-loom-accent/40 text-loom-accent bg-loom-accent/10"
+                : "border-loom-border text-loom-muted/70 hover:text-loom-text"
+            }`}
+          >
+            {lock.on ? "🔒" : "🔓"}
           </button>
         ) : null}
       </div>

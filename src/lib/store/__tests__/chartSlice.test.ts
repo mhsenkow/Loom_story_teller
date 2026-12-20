@@ -60,8 +60,8 @@ describe("chartSlice", () => {
     getState().undoChartEdit();
     getState().editChartVisualOverrides({ colorPalette: "viridis", colorScaleKind: "sequential" });
     expect(getState().chartEditRedoStack).toHaveLength(0);
-    for (let i = 0; i < 30; i++) getState().editChartVisualOverrides({ opacity: i / 30 });
-    expect(getState().chartEditUndoStack).toHaveLength(20);
+    for (let i = 0; i < 60; i++) getState().editChartVisualOverrides({ opacity: i / 60 });
+    expect(getState().chartEditUndoStack).toHaveLength(50);
   });
 
   it("restores annotations and title changes and clears history on a different dataset", () => {
@@ -211,7 +211,7 @@ describe("chartSlice", () => {
     expect(getState().vizPreferences).toEqual(prefsBefore);
   });
 
-  it("swipeViz right clears chart edit history and unswipeViz restores the prior chart", () => {
+  it("swipeViz right pushes onto chart edit history and unswipeViz restores the prior chart", () => {
     const prior = makeRec({ id: "prior", spec: { mark: "line" } });
     const liked = makeRec({ id: "liked", spec: { mark: "bar" }, kind: "bar", barStackMode: "stacked" });
     getState().setActiveChart(prior);
@@ -227,13 +227,40 @@ describe("chartSlice", () => {
     });
     getState().swipeViz("right");
     expect(getState().activeChart?.id).toBe("liked");
-    expect(getState().chartEditUndoStack).toEqual([]);
+    expect(getState().chartEditUndoStack).toHaveLength(2);
+    expect(getState().chartEditUndoStack[0]?.label).toBe("Swipe chart");
     expect(getState().chartEditRedoStack).toEqual([]);
     getState().unswipeViz();
     expect(getState().activeChart?.id).toBe("prior");
     expect(getState().vegaSpec).toEqual(prior.spec);
     expect(getState().chartVisualOverrides).toEqual({ colorPalette: "viridis" });
     expect(getState().vizSwipeKept).toBe(0);
+  });
+
+  it("retains 50 undo steps, restores pins/focus, and persists locks across chart switches", () => {
+    const first = makeRec({ id: "c1" });
+    const second = makeRec({ id: "c2" });
+    getState().setActiveChart(first);
+    getState().setEncodingLocks({ color: true });
+    getState().setVisualLocks({ color: true });
+    getState().setFocusedSeries("North");
+    getState().togglePinnedTooltip({ chartId: "c1", ref: { fields: [["x", "1"]] }, rowIndex: 0, row: [1], columns: ["x"] });
+    for (let i = 0; i < 60; i++) {
+      getState().pushChartEditUndo();
+    }
+    expect(getState().chartEditUndoStack).toHaveLength(50);
+
+    getState().setActiveChart(second);
+    expect(getState().chartEditUndoStack[0]?.label).toBe("Change chart");
+    expect(getState().encodingLocks).toEqual({ color: true });
+    expect(getState().visualLocks).toEqual({ color: true });
+    getState().undoChartEdit();
+    expect(getState().activeChart?.id).toBe("c1");
+    expect(getState().focusedSeries).toBe("North");
+    expect(getState().pinnedTooltips).toHaveLength(1);
+    getState().setToast(null);
+    getState().resetWorkspace();
+    expect(getState().encodingLocks).toEqual({});
   });
 
   it("removeChartView cleans up dashboard slots", () => {

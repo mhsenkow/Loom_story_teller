@@ -19,6 +19,7 @@ import { formatTooltipNumber } from "../chartTooltip";
 import { DEFAULT_CORR_DIVERGING, corrCellInk, corrFillT, sampleCorrDiverging } from "../corrMatrixStyle";
 import { buildCorrMatrix, buildPareto } from "../dsTransforms";
 import { type YAggregateOption } from "../recommendations";
+import { sortCategoryEntries } from "./bar";
 import { fillMaterialPath } from "./material";
 import { axisFont, barPath, densityStops, labelGutter } from "./axisHelpers";
 import { groupedDistributions } from "./distributions";
@@ -53,7 +54,10 @@ export function renderFullPareto(
   const entries = [...byCat.entries()]
     .map(([label, vals]) => ({ label, value: aggregateValues(vals, agg) }))
     .filter((e) => e.value > 0);
-  const bins = buildPareto(entries).slice(0, topN);
+  const rawBins = buildPareto(entries).slice(0, topN);
+  const bins = opts?.sortOrder && opts.sortOrder !== "auto"
+    ? sortCategoryEntries(rawBins, opts.sortOrder, (b) => b.label, (b) => b.value)
+    : rawBins;
   if (bins.length === 0) return;
 
   const layout = resolveLayoutDirection(opts?.layoutDirection, false);
@@ -650,13 +654,16 @@ export function renderFullFunnel(
     0,
     opts?.topN != null ? clampTopN(opts.topN) : 12,
   );
-  const entries = keys
+  const rawFunnel = keys
     .map((label) => ({
       label,
       // A stage whose measures are all null/NaN has no group bucket.
       value: aggregateValues((groups.get(label) ?? []).filter((v) => !isNaN(v)), agg),
     }))
     .filter((e) => e.value > 0);
+  const entries = opts?.sortOrder && opts.sortOrder !== "auto"
+    ? sortCategoryEntries(rawFunnel, opts.sortOrder, (e) => e.label, (e) => e.value)
+    : rawFunnel;
   if (entries.length === 0) return;
 
   const maxVal = Math.max(...entries.map((e) => e.value));

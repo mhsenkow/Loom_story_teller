@@ -78,7 +78,13 @@ export function createTableSlice(set: Setter) {
           ? { activeChart: { ...s.activeChart, timeWindow: null, timeWindowField: null } }
           : {}),
       })),
-    unlockColorAndResetLocks: () => set({ lockedColorField: null }),
+    unlockColorAndResetLocks: () =>
+      set((s) => ({
+        lockedColorField: null,
+        encodingLocks: s.encodingLocks?.color
+          ? { ...s.encodingLocks, color: false }
+          : s.encodingLocks,
+      })),
     pushTableUndo: () =>
       set((s) => ({ tableUndoStack: [snapshotTableState(s), ...s.tableUndoStack].slice(0, 20), tableRedoStack: [] })),
     undoTable: () =>

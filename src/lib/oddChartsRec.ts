@@ -127,6 +127,8 @@ export const ODD_NON_CARTESIAN = new Set<string>([
 ]);
 
 export interface OddRenderOpts {
+  /** Category sort order for categorical odd charts (pyramid). */
+  sortOrder?: import("./recs/types").ChartSortOrder | null;
   axisStyle?: string;
   axisLineColor?: string;
   axisLineWidth?: number;

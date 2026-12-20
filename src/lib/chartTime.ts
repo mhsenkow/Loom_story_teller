@@ -10,9 +10,44 @@
 
 import type { ColumnInfo } from "./queryTypes";
 
-export type ChartTimeRange = "all" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "1y";
+export type ChartTimePreset = "all" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "1y";
+export type ChartTimeRange = ChartTimePreset | `custom:${string}..${string}`;
 
-export const CHART_TIME_RANGES: { value: ChartTimeRange; label: string; short: string; ms: number }[] = [
+const CUSTOM_RANGE_RE = /^custom:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
+
+export function isCustomTimeRange(range: string | null | undefined): range is `custom:${string}..${string}` {
+  return typeof range === "string" && CUSTOM_RANGE_RE.test(range);
+}
+
+export function parseCustomTimeRange(
+  range: string | null | undefined,
+): { start: string; end: string; startMs: number; endMs: number } | null {
+  if (typeof range !== "string") return null;
+  const m = CUSTOM_RANGE_RE.exec(range);
+  if (!m) return null;
+  const start = m[1]!;
+  const end = m[2]!;
+  const startMs = Date.parse(`${start}T00:00:00Z`);
+  const endMs = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs > endMs) return null;
+  return { start, end, startMs, endMs: endMs + 86_400_000 - 1 };
+}
+
+export function formatCustomTimeRange(start: string, end: string): ChartTimeRange | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
+  const s = Date.parse(`${start}T00:00:00Z`);
+  const e = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || s > e) return null;
+  return `custom:${start}..${end}`;
+}
+
+export function isValidChartTimeRange(v: unknown): v is ChartTimeRange {
+  if (typeof v !== "string") return false;
+  if (["all", "1h", "6h", "24h", "7d", "30d", "90d", "1y"].includes(v)) return true;
+  return parseCustomTimeRange(v) !== null;
+}
+
+export const CHART_TIME_RANGES: { value: ChartTimePreset; label: string; short: string; ms: number }[] = [
   { value: "all", label: "All time", short: "All", ms: Infinity },
   { value: "1h", label: "Last hour", short: "1h", ms: 3_600_000 },
   { value: "6h", label: "Last 6 hours", short: "6h", ms: 6 * 3_600_000 },
@@ -261,6 +296,8 @@ export function chartTimeWindowLabel(
   grain: ChartTimeGrain | null = null,
 ): string | null {
   if (!range || range === "all") return null;
+  const custom = parseCustomTimeRange(range);
+  if (custom) return `${custom.start} – ${custom.end}`;
   // Calendar-period data keeps whole periods counted back from the newest (see applyChartTimeWindow).
   if (grain && mode !== "forward") {
     const ms = CHART_TIME_RANGES.find((r) => r.value === range)?.ms ?? 0;
@@ -326,6 +363,21 @@ export function applyChartTimeWindow<T extends unknown[]>(
   const range = rec?.timeWindow;
   if (!field || !range || range === "all") {
     return { rows, filtered: false, kept: total, total, mode: null, sourceIndices: rows.map((_, i) => i) };
+  }
+  const custom = parseCustomTimeRange(range);
+  if (custom) {
+    const idx = columns.indexOf(field);
+    if (idx < 0) return { rows, filtered: false, kept: total, total, mode: null, sourceIndices: rows.map((_, i) => i) };
+    const next: T[] = [];
+    const sourceIndices: number[] = [];
+    rows.forEach((r, i) => {
+      const t = parseChartTime(r[idx]);
+      if (t != null && t >= custom.startMs && t <= custom.endMs) {
+        next.push(r);
+        sourceIndices.push(i);
+      }
+    });
+    return { rows: next, filtered: true, kept: next.length, total, mode: "sample", sourceIndices };
   }
   const spec = CHART_TIME_RANGES.find((r) => r.value === range);
   if (!spec || !Number.isFinite(spec.ms)) {
