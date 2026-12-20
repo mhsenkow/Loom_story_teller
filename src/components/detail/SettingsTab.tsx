@@ -19,8 +19,19 @@ import { FONT_CHOICES, chartFontStack, resolveChartFontFamily } from "@/lib/font
 import { FontPicker } from "@/components/FontPicker";
 import { requestDiscoverScan, getDiscoverScanSummary } from "@/lib/discoverStories";
 import { LATEST_RELEASE_DATE, requestHelp, requestWhatsNew } from "@/lib/appEvents";
-import { getOllamaConfig, setOllamaConfig, isOllamaConfigured, listOllamaModels } from "@/lib/ollama";
-import { useEffect, useState } from "react";
+import {
+  AI_PROVIDER_LABELS,
+  clearAiConfig,
+  defaultBaseUrlForProvider,
+  defaultModelForProvider,
+  getAiConfig,
+  isAiConfigured,
+  setAiConfig,
+  testAiConnection,
+  type AiKeyStorage,
+  type AiProviderKind,
+} from "@/lib/aiProvider";
+import { useEffect, useRef, useState } from "react";
 
 export default function SettingsTab() {
   const appSettings = useLoomStore((s) => s.appSettings);
@@ -354,32 +365,60 @@ function StorageUsageManager() {
 
 function LocalAiSettings() {
   const setToast = useLoomStore((s) => s.setToast);
-  const initial = getOllamaConfig();
+  const initial = getAiConfig();
+  const [provider, setProvider] = useState<AiProviderKind>(initial.provider);
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? "");
   const [model, setModel] = useState(initial.model ?? "");
+  const [apiKey, setApiKey] = useState(initial.apiKey ?? "");
+  const [keyStorage, setKeyStorage] = useState<AiKeyStorage>(initial.keyStorage ?? "session");
   const [models, setModels] = useState<string[]>([]);
   const [probing, setProbing] = useState(false);
+  const [testStatus, setTestStatus] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    const cfg = getOllamaConfig();
+    const cfg = getAiConfig();
+    setProvider(cfg.provider);
     setBaseUrl(cfg.baseUrl ?? "");
     setModel(cfg.model ?? "");
+    setApiKey(cfg.apiKey ?? "");
+    setKeyStorage(cfg.keyStorage ?? "session");
   }, []);
+  const needsKey = provider === "anthropic" || provider === "gemini" || provider === "openai";
   return (
     <div>
-      <h3 className="text-sm font-semibold text-loom-text mb-1">Local AI</h3>
+      <h3 className="text-sm font-semibold text-loom-text mb-1">AI Provider</h3>
       <p className="text-2xs text-loom-muted mb-2">
-        Optional Ollama endpoint for Ask AI and natural-language SQL. Runs on your machine — Loom never sends data to a cloud model.
-        {typeof window !== "undefined" && !window.location.protocol.startsWith("tauri") && baseUrl.includes("localhost") ? (
-          <> Browser pages need CORS enabled on Ollama (`OLLAMA_ORIGINS`).</>
+        Optional endpoint for Ask AI, SQL generation, SQL repair, and grounded narratives. API keys stay in this browser and are never exported in workspace backups.
+        {typeof window !== "undefined" && !window.location.protocol.startsWith("tauri") && provider === "ollama" && (baseUrl || "localhost").includes("localhost") ? (
+          <> Browser pages need CORS enabled on Ollama (<code>OLLAMA_ORIGINS</code>).</>
         ) : null}
       </p>
       <div className="space-y-2">
+        <label className="block text-2xs text-loom-muted">
+          Provider
+          <select
+            className="loom-input w-full mt-0.5 text-xs"
+            value={provider}
+            onChange={(e) => {
+              setProvider(e.target.value as AiProviderKind);
+              setModels([]);
+              setTestStatus(null);
+            }}
+            aria-label="AI provider"
+          >
+            {(Object.keys(AI_PROVIDER_LABELS) as AiProviderKind[]).map((k) => (
+              <option key={k} value={k}>
+                {AI_PROVIDER_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="block text-2xs text-loom-muted">
           Base URL
           <input
             className="loom-input w-full mt-0.5 text-xs"
             value={baseUrl}
-            placeholder="http://localhost:11434"
+            placeholder={defaultBaseUrlForProvider(provider)}
             onChange={(e) => setBaseUrl(e.target.value)}
             aria-label="Ollama base URL"
           />
@@ -389,7 +428,7 @@ function LocalAiSettings() {
           <input
             className="loom-input w-full mt-0.5 text-xs"
             value={model}
-            placeholder="llama3.2"
+            placeholder={defaultModelForProvider(provider)}
             list="loom-ollama-models"
             onChange={(e) => setModel(e.target.value)}
             aria-label="Ollama model"
@@ -400,43 +439,111 @@ function LocalAiSettings() {
             ))}
           </datalist>
         </label>
-        <div className="flex flex-wrap gap-2">
+        {needsKey && (
+          <div className="space-y-1.5">
+            <label className="block text-2xs text-loom-muted">
+              API key {provider === "openai" ? "(optional for local servers)" : "(BYOK)"}
+              <input
+                type="password"
+                autoComplete="off"
+                className="loom-input w-full mt-0.5 text-xs"
+                value={apiKey}
+                placeholder="Paste key…"
+                onChange={(e) => setApiKey(e.target.value)}
+                aria-label="AI API key"
+              />
+            </label>
+            <label className="block text-2xs text-loom-muted">
+              Key storage
+              <select
+                className="loom-input w-full mt-0.5 text-xs"
+                value={keyStorage}
+                onChange={(e) => setKeyStorage(e.target.value as AiKeyStorage)}
+                aria-label="AI key storage"
+              >
+                <option value="session">Session only (clears when tab closes)</option>
+                <option value="local">Remember on this device</option>
+              </select>
+            </label>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 items-center">
           <Button
             variant="ghost"
             size="sm"
             disabled={probing}
             onClick={async () => {
-              setOllamaConfig({ baseUrl, model });
+              const cfg = { provider, baseUrl, model, apiKey: needsKey ? apiKey : "", keyStorage };
+              setAiConfig(cfg);
+              abortRef.current?.abort();
+              const ac = new AbortController();
+              abortRef.current = ac;
               setProbing(true);
+              setTestStatus("Testing connection…");
               try {
-                const list = await listOllamaModels();
-                setModels(list.map((m) => m.name));
-                setToast(list.length ? `Connected · ${list.length} model${list.length === 1 ? "" : "s"}` : "Connected, but no models listed");
-              } catch (err) {
-                setToast(err instanceof Error ? err.message : "Couldn’t reach Ollama");
+                const res = await testAiConnection(cfg, ac.signal);
+                if (ac.signal.aborted) {
+                  setTestStatus("Cancelled");
+                  return;
+                }
+                if (res.ok) {
+                  setModels(res.models);
+                  const msg = `Connected in ${res.latencyMs} ms · ${res.models.length} model${res.models.length === 1 ? "" : "s"}`;
+                  setTestStatus(msg);
+                  setToast(msg);
+                } else {
+                  const msg = res.error ?? "Connection failed";
+                  setTestStatus(msg);
+                  setToast(msg);
+                }
               } finally {
                 setProbing(false);
+                if (abortRef.current === ac) abortRef.current = null;
               }
             }}
           >
-            {probing ? "Checking…" : "Save & check"}
+            {probing ? "Testing…" : "Test connection"}
           </Button>
+          {probing && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                abortRef.current?.abort();
+                setProbing(false);
+                setTestStatus("Cancelled");
+              }}
+            >
+              Cancel
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
+              abortRef.current?.abort();
+              setProvider("ollama");
               setBaseUrl("");
               setModel("");
-              setOllamaConfig({});
-              setToast("Local AI cleared");
+              setApiKey("");
+              setKeyStorage("session");
+              setModels([]);
+              setTestStatus(null);
+              clearAiConfig();
+              setToast("AI settings cleared");
             }}
           >
             Clear
           </Button>
-          <span className="text-2xs text-loom-muted self-center">
-            {isOllamaConfigured() ? "Configured" : "Not configured"}
+          <span className="text-2xs text-loom-muted">
+            {isAiConfigured() ? "Configured" : "Not configured"}
           </span>
         </div>
+        {testStatus && (
+          <p className="text-2xs text-loom-muted" role="status">
+            {testStatus}
+          </p>
+        )}
       </div>
     </div>
   );

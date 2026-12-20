@@ -28,7 +28,8 @@ import { formatExplorerNumber } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
 import { StartHere } from "@/components/StartHere";
 import { sourceKindFromPath, sourceTable as sourceTableName } from "@/lib/sourceRegistry";
-import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
+import { fixSqlWithAi, generateSqlWithAi, isAiConfigured } from "@/lib/aiProvider";
+import { addAiPrompt, deleteAiPrompt, loadAiPrompts, type AiPromptTemplate } from "@/lib/aiPrompts";
 import { extractMentionedColumns } from "@/lib/analysisVernacular";
 import { ViewCohortBar } from "@/components/ViewCohortBar";
 import { QUERY_RESULT_ROW_CAP } from "@/lib/queryLimits";
@@ -111,6 +112,10 @@ export function QueryView() {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [exportFormat, setExportFormat] = useState<DataExportFormat>("csv");
+  const [aiBusy, setAiBusy] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const [savedPrompts, setSavedPrompts] = useState<AiPromptTemplate[]>(() => loadAiPrompts().filter((p) => p.scope === "sql"));
+  const [showPrompts, setShowPrompts] = useState(false);
   useEffect(() => {
     if (lastPathRef.current === filePath) {
       if (filePath) draftsRef.current.set(filePath, localSql);
@@ -431,16 +436,26 @@ export function QueryView() {
                 const question = nlQueryInput.trim();
                 const stats = columnStats ?? [];
                 setNlQueryInput("");
-                if (isOllamaConfigured()) {
-                  setToast("Generating SQL with local Ollama…");
-                  void generateSqlFromOllama(question, activeTable, stats, sampleRows?.rows).then((sql) => {
-                    if (sql) {
-                      setLocalSql(sql);
-                      setToast("Generated SQL from your question — review and press Execute");
-                    } else {
-                      setToast("Ollama couldn’t reach a valid SELECT query — check Settings → Local AI");
-                    }
-                  });
+                if (isAiConfigured()) {
+                  aiAbortRef.current?.abort();
+                  const ac = new AbortController();
+                  aiAbortRef.current = ac;
+                  setAiBusy(true);
+                  setToast("Generating SQL with AI…");
+                  void generateSqlWithAi(question, activeTable, stats, sampleRows?.rows, { signal: ac.signal })
+                    .then((sql) => {
+                      if (ac.signal.aborted) return;
+                      if (sql) {
+                        setLocalSql(sql);
+                        setToast("Generated SQL from your question — review and press Execute");
+                      } else {
+                        setToast("AI couldn’t produce a valid SELECT query — check Settings → AI Provider");
+                      }
+                    })
+                    .finally(() => {
+                      if (aiAbortRef.current === ac) aiAbortRef.current = null;
+                      setAiBusy(false);
+                    });
                 } else {
                   const mentioned = extractMentionedColumns(question, stats.map((c) => c.name));
                   const topMatch = question.match(/\btop\s+(\d{1,3})\b/i);
@@ -475,6 +490,77 @@ export function QueryView() {
             aria-label="Describe a query in plain English"
             className="loom-input flex-1 min-w-0 text-2xs py-1 px-2 font-mono"
           />
+          {aiBusy && (
+            <button
+              type="button"
+              onClick={() => {
+                aiAbortRef.current?.abort();
+                setAiBusy(false);
+                setToast("Cancelled AI request");
+              }}
+              className="loom-btn-ghost text-2xs py-0.5 px-1.5 shrink-0 text-loom-error"
+            >
+              Cancel
+            </button>
+          )}
+          {nlQueryInput.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                const text = nlQueryInput.trim();
+                setSavedPrompts(addAiPrompt(text.slice(0, 48), text, "sql").filter((p) => p.scope === "sql"));
+                setToast("Saved SQL prompt");
+              }}
+              className="loom-btn-ghost text-2xs py-0.5 px-1.5 shrink-0"
+              title="Save this prompt for reuse"
+            >
+              Save
+            </button>
+          )}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowPrompts((v) => !v)}
+              className="loom-btn-ghost text-2xs py-0.5 px-1.5"
+              aria-expanded={showPrompts}
+              aria-label="Saved AI prompts"
+            >
+              Prompts{savedPrompts.length ? ` (${savedPrompts.length})` : ""}
+            </button>
+            {showPrompts && (
+              <div className="loom-menu absolute right-0 top-full mt-1 z-40 w-64 max-h-56 overflow-auto rounded border border-loom-border bg-loom-elevated shadow-lg p-1 text-2xs">
+                {savedPrompts.length === 0 ? (
+                  <p className="px-2 py-1.5 text-loom-muted">No saved SQL prompts yet.</p>
+                ) : (
+                  savedPrompts.map((p) => (
+                    <div key={p.id} className="flex items-center gap-1 rounded hover:bg-loom-surface">
+                      <button
+                        type="button"
+                        className="flex-1 min-w-0 text-left px-2 py-1 truncate text-loom-text"
+                        title={p.prompt}
+                        onClick={() => {
+                          setNlQueryInput(p.prompt);
+                          setShowPrompts(false);
+                        }}
+                      >
+                        {p.title}
+                      </button>
+                      <button
+                        type="button"
+                        className="px-1.5 py-1 text-loom-muted hover:text-loom-error"
+                        aria-label={`Delete prompt ${p.title}`}
+                        onClick={() => {
+                          setSavedPrompts(deleteAiPrompt(p.id).filter((x) => x.scope === "sql"));
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
           {queryResult && (
             <button
               type="button"
@@ -594,8 +680,39 @@ export function QueryView() {
 
       {/* Error */}
       {queryError && (
-        <div className="px-4 py-2 bg-loom-error/10 border-b border-loom-error/30">
-          <p className="text-xs font-mono text-loom-error whitespace-pre-wrap break-words" role="alert">{queryError}</p>
+        <div className="px-4 py-2 bg-loom-error/10 border-b border-loom-error/30 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-mono text-loom-error whitespace-pre-wrap break-words flex-1 min-w-0" role="alert">{queryError}</p>
+          {isAiConfigured() && (
+            <button
+              type="button"
+              disabled={aiBusy}
+              className="loom-btn-ghost text-xs border border-loom-error/40 text-loom-text shrink-0"
+              onClick={() => {
+                aiAbortRef.current?.abort();
+                const ac = new AbortController();
+                aiAbortRef.current = ac;
+                setAiBusy(true);
+                setToast("Repairing SQL with AI…");
+                void fixSqlWithAi(localSql, queryError, activeTable, columnStats ?? [], { signal: ac.signal })
+                  .then((fixed) => {
+                    if (ac.signal.aborted) return;
+                    if (fixed) {
+                      setLocalSql(fixed);
+                      setQueryError(null);
+                      setToast("Updated SQL from AI suggestion — review and press Execute");
+                    } else {
+                      setToast("AI couldn’t repair this query — check Settings → AI Provider");
+                    }
+                  })
+                  .finally(() => {
+                    if (aiAbortRef.current === ac) aiAbortRef.current = null;
+                    setAiBusy(false);
+                  });
+              }}
+            >
+              {aiBusy ? "Fixing…" : "Fix with AI"}
+            </button>
+          )}
         </div>
       )}
 

@@ -352,7 +352,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
 ## Big Idea 4 — AI-Native & Agent-Connected Loom
 *Unlock any local or cloud LLM inside Loom and evolve Loom's MCP server into a live 64-feed visual gateway for AI agents.*
 
-- [ ] **4.01** `[P1 | M | AI Core]` **Refactor `ollama.ts` into provider-agnostic `aiProvider.ts` (Ollama, OpenAI-compat, Anthropic/Gemini BYOK)**
+- [x] **4.01** `[P1 | M | AI Core]` **Refactor `ollama.ts` into provider-agnostic `aiProvider.ts` (Ollama, OpenAI-compat, Anthropic/Gemini BYOK)**
   - **Files:** [ollama.ts](../src/lib/ollama.ts#L1-L336), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx#L250-L335)
   - **Fix:** Support selectable providers: (1) Ollama native, (2) OpenAI-compatible (`/v1/chat/completions` + optional Bearer key — works with LM Studio, llama.cpp, OpenAI, OpenRouter, Groq), (3) Anthropic/Gemini BYOK (stored optionally in `sessionStorage` or `localStorage` with clear privacy note).
   - **Done when:** Web and desktop users can connect LM Studio, llama.cpp, OpenAI, Gemini, or Claude without hitting local Ollama CORS walls.
@@ -362,12 +362,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Extract shared `activeSqlTableName(filePath)` used by both `QueryView` and `CommandPalette`, and pass AI-generated SQL through `validateQuery()` before populating the editor.
   - **Done when:** Running NL-to-SQL from `⌘K` generates valid SQL referencing `loom_active`, `wiki_stream`, or the active feed table name.
 
-- [ ] **4.03** `[P1 | S | AI Core]` **Enable structured JSON mode, abortable requests & connection/model tester in AI settings**
+- [x] **4.03** `[P1 | S | AI Core]` **Enable structured JSON mode, abortable requests & connection/model tester in AI settings**
   - **Files:** [ollama.ts](../src/lib/ollama.ts#L231-L336), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx#L250-L335)
   - **Fix:** Send structured JSON mode (`format: "json"` / `response_format: { type: "json_object" }`), pass `AbortSignal` with a visible Cancel button + status indicator during generation, and add a `"Test connection"` button in Settings reporting latency and available models.
   - **Done when:** Small local models stop failing with `bad_json` on markdown fences and long AI requests can be cancelled cleanly.
 
-- [ ] **4.04** `[P1 | S | AI/SQL]` **Add one-click `"Fix SQL with AI"` recovery beside `queryError` in `QueryView`**
+- [x] **4.04** `[P1 | S | AI/SQL]` **Add one-click `"Fix SQL with AI"` recovery beside `queryError` in `QueryView`**
   - **Files:** [QueryView.tsx](../src/components/QueryView.tsx), [ollama.ts](../src/lib/ollama.ts)
   - **Fix:** When DuckDB returns an error and an AI provider is configured, offer a `"Fix with AI"` button that sends the failing SQL, exact DuckDB error message, and schema to return a corrected query preview.
   - **Done when:** Syntax or column-type errors in QueryView can be repaired in one click.
@@ -377,7 +377,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add an AI translator that maps plain English directly into a validated `DiveQuery` (time window, filters, groupBy, metrics, compare), and upgrade the non-AI local heuristic to parse equality/numeric/time filters and offer `"Open in Dive"` on web/mobile.
   - **Done when:** Asking `"top 10 cities by p95 AQI over the last 7 days"` opens a populated Dive view on web, mobile, and desktop.
 
-- [ ] **4.06** `[P1 | S | AI Storytelling]` **Add grounded AI Chart Narrator (headline, takeaway & anomaly explainer)**
+- [x] **4.06** `[P1 | S | AI Storytelling]` **Add grounded AI Chart Narrator (headline, takeaway & anomaly explainer)**
   - **Files:** [ChartReading.tsx](../src/components/ChartReading.tsx), [ShareSheet.tsx](../src/components/ShareSheet.tsx), [chartAnalysis.ts](../src/lib/chartAnalysis.ts)
   - **Fix:** Add an opt-in `"Draft headline & takeaway"` action fed strictly with exact `ChartReading` + `chartAnalysis` computed statistics (never raw guesses) to draft chart titles, ShareSheet captions, and Dashboard slot takeaways.
   - **Done when:** Authors can generate grounded, editable editorial headlines/takeaways in one click with undo.
@@ -447,7 +447,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Build a deterministic `auditChartDesign(chart, stats, visualOverrides, theme)` checker flagging truncated bar baselines, >12 color categories, low WCAG contrast custom palettes, heavy-tail skew needing log scale, or missing units — with one-click `"Fix"` buttons (and optional AI narrative polish).
   - **Done when:** Authors can run a 1-click quality/accessibility check on any chart and apply fixes with undo.
 
-- [ ] **4.20** `[P2 | XS | AI Ergonomics]` **Add reusable Saved AI Prompt Library (backed up cleanly without API keys)**
+- [x] **4.20** `[P2 | XS | AI Ergonomics]` **Add reusable Saved AI Prompt Library (backed up cleanly without API keys)**
   - **Files:** [workspaceBackup.ts](../src/lib/workspaceBackup.ts), [QueryView.tsx](../src/components/QueryView.tsx), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx)
   - **Fix:** Let users save favorite plain-English prompt templates (for SQL, Dive, chart ideas, or editorial style) locally and include them in `workspaceBackup` v2 while strictly excluding all API keys/tokens.
   - **Done when:** Prompt templates persist across reloads and backups with a unit test confirming zero secrets ever enter backup JSON.

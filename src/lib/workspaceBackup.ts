@@ -26,6 +26,7 @@ import type {
 } from "./store";
 import type { Monitor } from "./monitoring/types";
 import { parseCustomChartLooks, MAX_CUSTOM_CHART_LOOKS, type CustomChartLook } from "./customChartLooks";
+import { parseAiPrompts, MAX_AI_PROMPTS, type AiPromptTemplate } from "./aiPrompts";
 import {
   countExplicitSourcePreferences,
   emptySourcePreferences,
@@ -65,6 +66,8 @@ export interface WorkspaceBundleContent {
   monitors?: Monitor[];
   /** App appearance & accessibility settings. */
   appSettings?: Partial<AppSettings>;
+  /** Reusable plain-English AI prompt templates (never API keys or tokens). */
+  aiPrompts?: AiPromptTemplate[];
 }
 
 export interface WorkspaceManifest {
@@ -99,6 +102,7 @@ export interface WorkspaceExportScope {
   sourcePrefs?: boolean;
   monitors?: boolean;
   appSettings?: boolean;
+  aiPrompts?: boolean;
   /** Chart view PNG thumbnails — large, and may show data. */
   thumbnails: boolean;
 }
@@ -115,6 +119,7 @@ export const DEFAULT_EXPORT_SCOPE: WorkspaceExportScope = {
   sourcePrefs: true,
   monitors: true,
   appSettings: true,
+  aiPrompts: true,
   thumbnails: false,
 };
 
@@ -238,6 +243,7 @@ export function buildWorkspaceBundle(
       scope.appSettings === false
         ? undefined
         : (parsePersistedAppSettings(input.appSettings) as Partial<AppSettings> | null) ?? undefined,
+    aiPrompts: scope.aiPrompts === false ? [] : parseAiPrompts(input.aiPrompts),
   };
   const manifest: WorkspaceManifest = {
     format: WORKSPACE_BUNDLE_FORMAT,
@@ -255,6 +261,7 @@ export function buildWorkspaceBundle(
       sourcePrefs: countExplicitSourcePreferences(content.sourcePrefs),
       monitors: content.monitors?.length ?? 0,
       appSettings: content.appSettings ? 1 : 0,
+      aiPrompts: content.aiPrompts?.length ?? 0,
     },
     includesThumbnails: scope.thumbnails && content.chartViews.some((v) => !!v.snapshotImageDataUrl),
     datasetRefs: collectDatasetRefs(content),
@@ -315,6 +322,7 @@ export function parseWorkspaceBundle(text: string): WorkspaceParseResult {
     sourcePrefs: explicitOnly(parseSourcePreferences(c.sourcePrefs)),
     monitors: parseMonitorsList(c.monitors),
     appSettings: (parsePersistedAppSettings(c.appSettings) as Partial<AppSettings> | null) ?? undefined,
+    aiPrompts: parseAiPrompts(c.aiPrompts),
   };
   const total =
     (content.dataLibrary?.assets.length ?? 0) + (content.dataLibrary?.combinations.length ?? 0) +
@@ -327,7 +335,8 @@ export function parseWorkspaceBundle(text: string): WorkspaceParseResult {
     Object.keys(content.tablePrefsByPath).length +
     countExplicitSourcePreferences(content.sourcePrefs) +
     (content.monitors?.length ?? 0) +
-    (content.appSettings ? 1 : 0);
+    (content.appSettings ? 1 : 0) +
+    (content.aiPrompts?.length ?? 0);
   if (total === 0) {
     return { ok: false, code: "invalid", message: "The backup contains no valid saved work (every record failed validation). Nothing was imported." };
   }
@@ -385,6 +394,9 @@ export function mergeWorkspaceBundle(
   const assets = [...currentLibrary.assets, ...incomingLibrary.assets.filter(a => !existingRefs.has(a.ref))].slice(0, 500);
   const libraryAdded = combinations.added + collections.added + assets.length - currentLibrary.assets.length;
   const monitors = mergeById(parseMonitorsList(current.monitors), parseMonitorsList(incoming.monitors), 100);
+  const currentPrompts = parseAiPrompts(current.aiPrompts);
+  const incomingPrompts = parseAiPrompts(incoming.aiPrompts);
+  const aiPrompts = mergeById(currentPrompts, incomingPrompts, MAX_AI_PROMPTS);
   const appSettings = incoming.appSettings ? { ...current.appSettings, ...incoming.appSettings } : current.appSettings;
   const appSettingsAdded = incoming.appSettings ? 1 : 0;
   return {
@@ -405,6 +417,7 @@ export function mergeWorkspaceBundle(
       sourcePrefs: sources.merged,
       monitors: monitors.list,
       appSettings,
+      aiPrompts: aiPrompts.list,
     },
     added: {
       dataLibrary: libraryAdded,
@@ -418,6 +431,7 @@ export function mergeWorkspaceBundle(
       sourcePrefs: sources.added,
       monitors: monitors.added,
       appSettings: appSettingsAdded,
+      aiPrompts: aiPrompts.added,
     },
     skipped: {
       dataLibrary: incomingLibrary.assets.length + incomingLibrary.combinations.length - libraryAdded,
@@ -431,6 +445,7 @@ export function mergeWorkspaceBundle(
       sourcePrefs: sources.skipped,
       monitors: monitors.skipped,
       appSettings: 0,
+      aiPrompts: aiPrompts.skipped,
     },
   };
 }

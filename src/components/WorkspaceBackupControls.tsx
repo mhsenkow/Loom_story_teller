@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { useLoomStore } from "@/lib/store";
 import { getTablePrefsByPath, getTablePrefsForPath, setTablePrefsForPath } from "@/lib/persist";
 import { saveOrShareBlob } from "@/lib/nativeExport";
+import { loadAiPrompts, saveAiPrompts } from "@/lib/aiPrompts";
 import {
   buildWorkspaceBundle,
   DEFAULT_EXPORT_SCOPE,
@@ -63,6 +64,7 @@ export function WorkspaceBackupControls() {
       dataLibrary,
       monitors,
       appSettings,
+      aiPrompts: loadAiPrompts(),
     }),
     // Prefs live in localStorage; recompute alongside view lists.
     [tableViews, chartViews, queryViews, dashboards, querySnippets, customChartLooks, sourcePrefs, dataLibrary, monitors, appSettings],
@@ -121,6 +123,7 @@ export function WorkspaceBackupControls() {
               dataLibrary: st.dataLibrary,
               monitors: st.monitors,
               appSettings: st.appSettings,
+              aiPrompts: loadAiPrompts(),
             },
             pending.content,
           )
@@ -145,6 +148,9 @@ export function WorkspaceBackupControls() {
     }
     if (next.appSettings) {
       st.setAppSettings((prev) => ({ ...prev, ...next.appSettings }));
+    }
+    if (next.aiPrompts?.length || mode === "replace") {
+      saveAiPrompts(next.aiPrompts ?? []);
     }
     for (const [path, prefs] of Object.entries(next.tablePrefsByPath)) setTablePrefsForPath(path, prefs);
     if (st.selectedFile?.path && st.selectedFile.path in next.tablePrefsByPath) {
