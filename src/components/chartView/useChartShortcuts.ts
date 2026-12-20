@@ -1,6 +1,7 @@
 // Scatter stage keyboard shortcuts and tooltip link toggle (LOOM-141).
 import { useEffect, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
-import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import { usesCartesianXZoom, usesScatterNavigation } from "@/lib/chartInteractionSurface";
+import { useLoomStore } from "@/lib/store";
 import type { ChartRecommendation } from "@/lib/recommendations";
 
 export type UseChartShortcutsArgs = {
@@ -81,11 +82,36 @@ export function useChartShortcuts(ctx: UseChartShortcutsArgs): void {
         return;
       }
 
-      if (!usesScatterNavigation(activeChart)) return;
+      const isScatterNav = usesScatterNavigation(activeChart);
+      const isCartesianZoom = usesCartesianXZoom(activeChart);
+      if (!isScatterNav && !isCartesianZoom) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const stageEl = stageHostRef.current;
       const focused = document.activeElement;
       if (stageEl && focused && focused !== document.body && !stageEl.contains(focused)) return;
+
+      if (!isScatterNav) {
+        if (e.key === "v" || e.key === "V") {
+          e.preventDefault();
+          setChartInteractionMode("pan");
+          return;
+        }
+        if (e.key === "c" || e.key === "C") {
+          e.preventDefault();
+          const cur = useLoomStore.getState().chartInteractionMode;
+          setChartInteractionMode(cur === "crosshair" ? "pan" : "crosshair");
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setBrushRect(null);
+          setRulerPins([]);
+          setCrosshairPos(null);
+          setChartInteractionMode("pan");
+          return;
+        }
+        return;
+      }
 
       if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "_" || e.key === "0") {
         e.preventDefault();

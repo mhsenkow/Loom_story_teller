@@ -178,7 +178,7 @@ export function createCoreSlice(set: Setter, _get: Getter, initialState: Record<
       } as Partial<LoomState>)),
     setColumnStats: (stats: ColumnInfo[]) => set({ columnStats: stats }),
     setSampleRows: (rows: QueryResult | null) => set({ sampleRows: rows }),
-    setViewMode: (mode: ViewMode) => set({ viewMode: mode }),
+    setViewMode: (mode: ViewMode) => set({ viewMode: mode, dashboardsExpanded: false }),
     setDiveQuery: (v: { src: string; query: DiveQuery } | null) => set({ diveQuery: v }),
     setDiveLink: (v: DiveLink | null) => set({ diveLink: v }),
     setChartLink: (v: ChartLink | null) => set({ chartLink: v }),

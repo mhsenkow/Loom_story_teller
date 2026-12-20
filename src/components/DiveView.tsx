@@ -19,7 +19,7 @@ import { useLoomStore } from "@/lib/store";
 import { createChartRec, type YAggregateOption } from "@/lib/recommendations";
 import { isDesktop } from "@/lib/tauri";
 import { sourceKindFromPath } from "@/lib/sourceRegistry";
-import { monitorDraftFromChart } from "@/lib/monitoring/fromChart";
+import { monitorDraftFromDive } from "@/lib/monitoring/fromDive";
 import { chartLinkFromState } from "@/lib/chartLink";
 import {
   DIVE_AGGS,
@@ -966,34 +966,20 @@ export function DiveView() {
               onClick={() => {
                 const st = useLoomStore.getState();
                 const m = query.metrics[query.orderBy ?? 0] ?? query.metrics[0]!;
-                const aggMap: Record<string, YAggregateOption> = {
-                  avg: "mean",
-                  sum: "sum",
-                  count: "count",
-                  min: "min",
-                  max: "max",
-                  median: "median",
-                };
-                const yAgg: YAggregateOption = aggMap[m.agg] ?? "mean";
-                const rec = createChartRec(
-                  "line",
-                  st.columnStats,
-                  query.timeColumn ?? st.columnStats[0]?.name ?? "time",
-                  m.column,
-                  null,
-                  selectedFile?.name?.replace(/\.[^.]+$/, "") ?? "data",
-                  { yAggregate: yAgg },
+                const draftRes = monitorDraftFromDive(
+                  query,
+                  path,
+                  chartLinkFromState(st),
+                  `Dive · ${metricLabel(m)}`,
                 );
-                const draftRes = monitorDraftFromChart(rec, path, chartLinkFromState(st), `Dive · ${metricLabel(m)}`, {
-                  tableColumnFilters: st.tableColumnFilters,
-                  viewTimeField: st.viewTimeField,
-                  viewTimeWindow: st.viewTimeWindow,
-                });
                 if ("error" in draftRes) {
                   setToast(draftRes.error);
                   return;
                 }
-                openMonitorEditor("new", { ...draftRes.draft, name: `Dive · ${metricLabel(m)}`.slice(0, 80) }, "quick");
+                if (draftRes.warnings.length > 0) {
+                  setToast(draftRes.warnings[0]!);
+                }
+                openMonitorEditor("new", draftRes.draft, "quick");
               }}
             >
               Monitor

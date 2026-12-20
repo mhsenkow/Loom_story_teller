@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildChartSharePageHtml,
   buildDashboardMicrositeHtml,
+  buildMicrositeSlotsForDashboard,
   formatMicrositeTimestamp,
   hasPublishableOgImage,
   LOOM_OG_IMG_TOKEN,
   shareCardBlurb,
 } from "../dashboardMicrosite";
+import { decodeChartLink } from "../chartLink";
 
 describe("dashboardMicrosite HTML escaping", () => {
   it("escapes source labels in the footer data-sources line", () => {
@@ -86,5 +88,62 @@ describe("dashboardMicrosite HTML escaping", () => {
     });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("buildMicrositeSlotsForDashboard emits distinct per-slot URLs and snapshot tables", () => {
+    const slots = buildMicrositeSlotsForDashboard(
+      {
+        chartViews: [
+          {
+            id: "cv-1",
+            name: "First chart",
+            filePath: "stream://usgs",
+            fileName: "usgs",
+            chart: { id: "c1", kind: "bar", title: "Mag", subtitle: "", score: 1, spec: {}, xField: "place", yField: "mag", colorField: null },
+            visualOverrides: {},
+            snapshotImageDataUrl: "data:image/png;base64,1",
+          },
+          {
+            id: "cv-2",
+            name: "Second chart",
+            filePath: "stream://meteo",
+            fileName: "meteo",
+            chart: { id: "c2", kind: "line", title: "Temp", subtitle: "", score: 1, spec: {}, xField: "ts", yField: "temp_c", colorField: null },
+            visualOverrides: {},
+            snapshotImageDataUrl: "data:image/png;base64,2",
+          },
+        ],
+        tableViews: [
+          {
+            id: "tv-1",
+            name: "Saved table",
+            visibleColumns: null,
+            columnOrder: null,
+            columnFilters: {},
+            snapshotData: { columns: ["city", "val"], types: ["VARCHAR", "DOUBLE"], rows: [["NYC", 42]], total_rows: 1 },
+          },
+        ],
+        queryViews: [],
+        querySnapshots: [],
+      },
+      {
+        slots: [
+          { id: "s1", viewType: "chart", viewId: "cv-1", takeaway: "Quake note", colSpan: 2 },
+          { id: "s2", viewType: "chart", viewId: "cv-2" },
+          { id: "s3", viewType: "table", viewId: "tv-1" },
+          { id: "s4", viewType: "kpi", viewId: "k1", kpiLabel: "Count", kpiValue: "99" },
+        ],
+      },
+    );
+
+    const url1 = slots[0]?.chartOpenUrl ?? "";
+    const url2 = slots[1]?.chartOpenUrl ?? "";
+    expect(url1).not.toBe(url2);
+    expect(decodeChartLink(new URL(url1).hash)?.src).toBe("stream://usgs");
+    expect(decodeChartLink(new URL(url2).hash)?.src).toBe("stream://meteo");
+    expect(slots[0]?.takeaway).toBe("Quake note");
+    expect(slots[0]?.colSpan).toBe(2);
+    expect(slots[2]?.tableHtml).toContain("<td>NYC</td><td>42</td>");
+    expect(slots[3]?.noteBody).toBe("Count: 99");
   });
 });

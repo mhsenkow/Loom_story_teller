@@ -1,23 +1,24 @@
 // =================================================================
-// appCsp — report-only shell policy (LOOM-106)
+// appCsp — enforcing shell policy (LOOM-106 / Wave 1 5.05)
 // =================================================================
-// Deliver via HTTP headers only (`public/_headers`). CSP Report-Only in a
-// <meta http-equiv> is ignored by browsers (and Cloudflare Insights needs
-// an explicit script-src host).
+// Deliver via HTTP headers only (`public/_headers`). CSP in a
+// <meta http-equiv> cannot carry frame-ancestors, and Cloudflare Insights
+// needs explicit script-src/connect-src hosts.
 
-/** Report-only CSP for the Next static shell (fonts, Worker API, blobs). */
-export const APP_CSP_REPORT_ONLY =
+/** Enforcing CSP for the Next static shell (fonts, Worker API, streams, Ollama, blobs). */
+export const APP_CSP =
   "default-src 'self'; " +
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://static.cloudflareinsights.com; " +
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; " +
   "style-src 'self' 'unsafe-inline'; " +
-  "font-src 'self' data:; " +
   "img-src 'self' data: blob: https:; " +
-  "connect-src 'self' https://loom.ibm.io https://*.workers.dev wss://stream.wikimedia.org https://static.cloudflareinsights.com https://cloudflareinsights.com; " +
+  "font-src 'self' data:; " +
+  "connect-src 'self' https: wss://stream.wikimedia.org http://localhost:* http://127.0.0.1:* https://static.cloudflareinsights.com https://cloudflareinsights.com; " +
+  "worker-src 'self' blob:; " +
   "frame-ancestors 'self'; " +
   "base-uri 'self'; " +
   "object-src 'none'";
 
-export const APP_CSP_REPORT_ONLY_HEADER = `Content-Security-Policy-Report-Only: ${APP_CSP_REPORT_ONLY}`;
+export const APP_CSP_HEADER = `Content-Security-Policy: ${APP_CSP}`;
 
 /** connect-src hosts that are analytics-only (not CORS allowlist origins). */
 export const APP_CSP_ANALYTICS_CONNECT_HOSTS = [

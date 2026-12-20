@@ -119,13 +119,17 @@ export function SuiteMenu() {
       const t = e.target as HTMLInputElement | null;
       const tag = t?.tagName;
       if (tag === "TEXTAREA" || (tag === "INPUT" && t?.type === "password")) return;
+      // Avoid opening CommandPalette (zIndex 120) invisibly behind higher-z modals.
+      if (!paletteOpen && typeof document !== "undefined" && document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
       e.preventDefault();
       setOpen(false);
       setPaletteOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [paletteOpen]);
 
   return (
     <>

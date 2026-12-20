@@ -21,7 +21,7 @@ import { QueryResultsSkeleton } from "@/components/Skeleton";
 const SqlEditor = lazy(() =>
   import("@/components/SqlEditor").then((m) => ({ default: m.SqlEditor })),
 );
-import { validateQuery } from "@/lib/queryValidate";
+import { activeSqlTableName, validateQuery } from "@/lib/queryValidate";
 import { sqlIdent } from "@/lib/dive";
 import { formatExplorerNumber } from "@/lib/tableExplorer";
 import { compareExplorerCells } from "@/lib/tableSort";
@@ -93,7 +93,8 @@ export function QueryView() {
   const desktop = isDesktop();
   const pathSourceKind = sourceKindFromPath(selectedFile?.path);
   const sourceTable = pathSourceKind ? sourceTableName(pathSourceKind) : undefined;
-  const activeTable = isStream ? "wiki_stream" : sourceTable ?? "loom_active";
+  const activeTable = activeSqlTableName(selectedFile?.path);
+  const sqlEditorRef = useRef<{ insertAtCursor: (text: string) => void } | null>(null);
   const defaultSql = isStream
     ? "SELECT * FROM wiki_stream ORDER BY ts DESC LIMIT 100"
     : sourceTable
@@ -134,6 +135,10 @@ export function QueryView() {
   }, [queryResult, resultSort]);
 
   const insertAtCursor = useCallback((text: string) => {
+    if (sqlEditorRef.current) {
+      sqlEditorRef.current.insertAtCursor(text);
+      return;
+    }
     setLocalSql((prev) => {
       const sep = prev.length && !prev.endsWith(" ") && !prev.endsWith("\n") ? " " : "";
       return prev + sep + text;
@@ -500,6 +505,7 @@ export function QueryView() {
               }
             >
               <SqlEditor
+                editorRef={sqlEditorRef}
                 value={localSql}
                 onChange={setLocalSql}
                 onRun={handleExecute}

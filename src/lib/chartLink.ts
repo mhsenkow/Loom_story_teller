@@ -18,7 +18,7 @@ import {
   type YAggregateOption,
 } from "./recommendations";
 import { CHART_ASPECTS, type ChartAspectId, type ChartDeviceId } from "./chartViewport";
-import type { AppSettings, ChartVisualOverrides, ColumnInfo, FileEntry } from "./store";
+import type { AppSettings, ChartViewItem, ChartVisualOverrides, ColumnInfo, FileEntry } from "./store";
 import { sanitizeChartVisualOverrides } from "./chartVisualSanitize";
 import { packChannelInvert, unpackChannelInvert } from "./channelInvert";
 import { parseChartEmojiMap, type ChartEmojiMap } from "./chartEmoji";
@@ -317,6 +317,15 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
       return Object.keys(out).length ? out : undefined;
     })(),
   };
+}
+
+/** Snapshot a saved `ChartViewItem` as a link (independent of whatever chart is currently active). */
+export function chartLinkFromChartView(cv: Pick<ChartViewItem, "filePath" | "fileName" | "chart" | "visualOverrides">): ChartLink | null {
+  return chartLinkFromState({
+    selectedFile: { path: cv.filePath, name: cv.fileName },
+    activeChart: cv.chart,
+    chartVisualOverrides: cv.visualOverrides,
+  });
 }
 
 const clip = (v: string, n = 120) => (v.length > n ? v.slice(0, n) : v);

@@ -200,17 +200,27 @@ impl LoomDb {
         })
     }
 
-    fn walk_folder_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    const MAX_SCAN_DEPTH: usize = 8;
+    const MAX_SCAN_FILES: usize = 2_000;
+    const MAX_EAGER_COUNT_BYTES: u64 = 10 * 1024 * 1024;
+
+    fn walk_folder_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        if depth >= Self::MAX_SCAN_DEPTH || out.len() >= Self::MAX_SCAN_FILES {
+            return;
+        }
         let Ok(read_dir) = std::fs::read_dir(dir) else {
             return;
         };
         for entry in read_dir.flatten() {
+            if out.len() >= Self::MAX_SCAN_FILES {
+                return;
+            }
             let path = entry.path();
             if should_skip_scan_path(&path) {
                 continue;
             }
             if path.is_dir() {
-                Self::walk_folder_files(&path, out);
+                Self::walk_folder_files(&path, depth + 1, out);
             } else if path.is_file() {
                 out.push(path);
             }
@@ -222,7 +232,7 @@ impl LoomDb {
     pub fn scan_folder(&self, folder: &Path) -> Result<Vec<FileEntry>, String> {
         let mut entries = Vec::new();
         let mut files = Vec::new();
-        Self::walk_folder_files(folder, &mut files);
+        Self::walk_folder_files(folder, 0, &mut files);
 
         for path_result in files {
             let ext = path_result
@@ -255,14 +265,19 @@ impl LoomDb {
         let escaped = escape_path_for_sql(&path_str);
         let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
 
-        // CSV is built-in — COUNT at mount so the sidebar isn't stuck on "0 rows".
+        // CSV/TSV are built-in — COUNT at mount for smaller files so the sidebar isn't
+        // stuck on "0 rows", without freezing on huge files (counted lazily on inspect).
         // Parquet/json/xlsx need signed helpers we don't autoinstall (Gatekeeper).
         let row_count: u64 = match ext {
-            "csv" => {
-                let count_sql = format!("SELECT COUNT(*) FROM read_csv_auto('{}')", escaped);
-                conn.query_row(&count_sql, params![], |row| row.get(0))
-                    .map(|v: i64| v as u64)
-                    .unwrap_or(0)
+            "csv" | "tsv" => {
+                if size_bytes <= Self::MAX_EAGER_COUNT_BYTES {
+                    let count_sql = format!("SELECT COUNT(*) FROM read_csv_auto('{}')", escaped);
+                    conn.query_row(&count_sql, params![], |row| row.get(0))
+                        .map(|v: i64| v as u64)
+                        .unwrap_or(0)
+                } else {
+                    0
+                }
             }
             "parquet" | "json" | "ndjson" | "jsonl" | "xlsx" => 0,
             _ => return Err(format!("Unsupported file type: {}", ext)),
@@ -878,6 +893,38 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scan_folder_includes_tsv_with_row_count() {
+        let db = LoomDb::new().unwrap();
+        let tmp = std::env::temp_dir().join("loom_test_scan_tsv");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("items.tsv"), "a\tb\n1\tfoo\n2\tbar\n3\tbaz\n").unwrap();
+        let entries = db.scan_folder(&tmp).unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].extension, "tsv");
+        assert_eq!(entries[0].row_count, 3);
+    }
+
+    #[test]
+    fn scan_folder_stops_at_max_depth() {
+        let db = LoomDb::new().unwrap();
+        let tmp = std::env::temp_dir().join("loom_test_scan_depth");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mut dir = tmp.clone();
+        for i in 0..=LoomDb::MAX_SCAN_DEPTH {
+            dir = dir.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(tmp.join("shallow.csv"), "x\n1\n").unwrap();
+        std::fs::write(dir.join("too_deep.csv"), "x\n2\n").unwrap();
+        let entries = db.scan_folder(&tmp).unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(entries.iter().any(|e| e.name == "shallow.csv"));
+        assert!(!entries.iter().any(|e| e.name == "too_deep.csv"));
     }
 
     #[test]

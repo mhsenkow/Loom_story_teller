@@ -1165,6 +1165,7 @@ function HomeContent({
           {/* Canvas Area — hidden when Data & sources is expanded; shows dashboard when dashboards expanded */}
           <main
             id="main"
+            data-loom-shell-inertible
             className={`relative bg-loom-bg overflow-hidden transition-[flex] duration-200 flex flex-col ${dataSourcesExpanded && !socialExportReady ? "w-0 min-w-0 flex-shrink-0" : "flex-1 min-w-0"}`}
             style={liveEdit && !socialExportReady && !chartFocus ? { paddingBottom: MOBILE_LIVE_EDIT_SHEET } : undefined}
           >

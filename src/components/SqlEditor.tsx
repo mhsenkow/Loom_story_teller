@@ -5,14 +5,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo } from "react";
+import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { sql } from "@codemirror/lang-sql";
-import { autocompletion, completeFromList } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion } from "@codemirror/autocomplete";
+import { indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { ColumnInfo } from "@/lib/store";
-import { sqlIdent } from "@/lib/dive";
 
 const CodeMirror = dynamic(() => import("@uiw/react-codemirror").then((m) => m.default), {
   ssr: false,
@@ -60,6 +60,10 @@ const loomHighlight = syntaxHighlighting(
   ]),
 );
 
+export type SqlEditorHandle = {
+  insertAtCursor: (text: string) => void;
+};
+
 export type SqlEditorProps = {
   value: string;
   onChange: (v: string) => void;
@@ -70,6 +74,7 @@ export type SqlEditorProps = {
   columnStats: ColumnInfo[];
   placeholder?: string;
   describedBy?: string;
+  editorRef?: Ref<SqlEditorHandle>;
 };
 
 export function SqlEditor({
@@ -81,25 +86,40 @@ export function SqlEditor({
   columnStats,
   placeholder,
   describedBy,
+  editorRef,
 }: SqlEditorProps) {
+  const viewRef = useRef<EditorView | null>(null);
+
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      insertAtCursor(text: string) {
+        const view = viewRef.current;
+        if (!view) {
+          const sep = value.length && !value.endsWith(" ") && !value.endsWith("\n") ? " " : "";
+          onChange(value + sep + text);
+          return;
+        }
+        const { from } = view.state.selection.main;
+        const before = from > 0 ? view.state.doc.sliceString(from - 1, from) : "";
+        const prefix = before && before !== " " && before !== "\n" && before !== "(" ? " " : "";
+        const insert = prefix + text;
+        view.dispatch(view.state.replaceSelection(insert));
+        view.focus();
+      },
+    }),
+    [value, onChange],
+  );
+
   const extensions = useMemo(() => {
     const tables = [activeTable];
-    const columns = (columnStats ?? []).map((c) => c.name);
-    const columnItems = columns.flatMap((name) => {
-      const quoted = sqlIdent(name);
-      return [
-        { label: quoted, type: "property" },
-        { label: name, type: "property" },
-      ];
-    });
-    const tableItems = tables.map((tbl) => ({ label: tbl, type: "class" }));
+    const columns = Array.from(new Set((columnStats ?? []).map((c) => c.name)));
     return [
       loomEditorTheme,
       loomHighlight,
+      keymap.of([{ key: "Tab", run: acceptCompletion }, indentWithTab]),
       sql({ schema: Object.fromEntries(tables.map((tbl) => [tbl, columns])) }),
-      autocompletion({
-        override: [completeFromList([...tableItems, ...columnItems])],
-      }),
+      autocompletion(),
     ];
   }, [activeTable, columnStats]);
 
@@ -111,6 +131,9 @@ export function SqlEditor({
       className="loom-input font-mono text-xs min-h-24 max-h-[50vh] w-full overflow-hidden rounded-md border border-loom-border"
       basicSetup={{ lineNumbers: false, foldGutter: false }}
       extensions={extensions}
+      onCreateEditor={(view) => {
+        viewRef.current = view;
+      }}
       onChange={onChange}
       placeholder={placeholder}
       aria-label="SQL query"
@@ -119,10 +142,6 @@ export function SqlEditor({
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
           e.preventDefault();
           if (runEnabled) onRun?.();
-        }
-        if (e.key === "Tab") {
-          e.preventDefault();
-          onChange(`${value}  `);
         }
       }}
     />

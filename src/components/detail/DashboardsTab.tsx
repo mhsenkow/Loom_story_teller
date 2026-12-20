@@ -7,8 +7,7 @@ import { useLoomStore } from "@/lib/store";
 
 import { recommendStorySequence, recommendStreamStory } from "@/lib/recommendations";
 
-import { buildDashboardMicrositeHtml, buildMicrositeTableHtml } from "@/lib/dashboardMicrosite";
-import { encodeChartLink, chartLinkFromState } from "@/lib/chartLink";
+import { buildDashboardMicrositeHtml, buildMicrositeSlotsForDashboard } from "@/lib/dashboardMicrosite";
 import { exportDashboardMicrosite, streamSnapshot } from "@/lib/tauri";
 
 import { captureStoryDashboardPreviews } from "@/lib/captureStoryPreviews";
@@ -157,52 +156,10 @@ export default function DashboardsTab() {
 
   const handleExportMicrosite = useCallback(async () => {
     if (!active) return;
-    const slots = active.slots.map((slot) => {
-      const label = getSlotLabel(slot.viewType, slot.viewId);
-      let snapshotDataUrl: string | null = null;
-      let sourceLabel: string | undefined;
-      if (slot.viewType === "chart") {
-        const v = chartViews.find((x) => x.id === slot.viewId);
-        snapshotDataUrl = v?.snapshotImageDataUrl ?? null;
-        sourceLabel = v?.fileName;
-      } else if (slot.viewType === "table") {
-        const v = tableViews.find((x) => x.id === slot.viewId);
-        sourceLabel = v?.name;
-      } else if (slot.viewType === "query") {
-        const v = queryViews.find((x) => x.id === slot.viewId);
-        sourceLabel = v?.name;
-      } else {
-        const v = querySnapshots.find((x) => x.id === slot.viewId);
-        sourceLabel = v?.name;
-      }
-      const st = useLoomStore.getState();
-      let tableHtml: string | undefined;
-      if ((slot.viewType === "table" || slot.viewType === "query" || slot.viewType === "snapshot") && st.sampleRows?.columns.length) {
-        tableHtml = buildMicrositeTableHtml(st.sampleRows.columns, st.sampleRows.rows);
-      }
-      let chartOpenUrl: string | undefined;
-      if (slot.viewType === "chart") {
-        const cv = chartViews.find((x) => x.id === slot.viewId);
-        if (cv && st.activeChart) {
-          const link = chartLinkFromState(st);
-          if (link) {
-            const hash = encodeChartLink(link);
-            if (hash) chartOpenUrl = `https://loom.ibm.io/#chart=${hash}`;
-          }
-        }
-      }
-      return {
-        label,
-        viewType: slot.viewType,
-        snapshotDataUrl,
-        sourceLabel,
-        takeaway: slot.takeaway,
-        colSpan: slot.colSpan,
-        tableHtml,
-        chartOpenUrl,
-        noteBody: slot.noteBody ?? (slot.viewType === "kpi" && slot.kpiValue ? `${slot.kpiLabel ? `${slot.kpiLabel}: ` : ""}${slot.kpiValue}` : undefined),
-      };
-    });
+    const slots = buildMicrositeSlotsForDashboard(
+      { chartViews, tableViews, queryViews, querySnapshots },
+      active,
+    );
     const html = buildDashboardMicrositeHtml({
       dashboardName: active.name,
       slots,
@@ -218,7 +175,7 @@ export default function DashboardsTab() {
       console.error(e);
       setToast("Export failed");
     }
-  }, [active, chartViews, tableViews, queryViews, querySnapshots, setToast, getSlotLabel]);
+  }, [active, chartViews, tableViews, queryViews, querySnapshots, setToast]);
 
   const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note", viewId: string) => {
     if (viewType === "kpi" || viewType === "note") return;

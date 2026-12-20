@@ -68,3 +68,18 @@ it("hands SeenU a saved 4:5 image and the copied caption on desktop, then opens 
   expect(downloadBlob).toHaveBeenCalledWith(png, expect.stringMatching(/-seenu\.png$/));
   expect(window.open).toHaveBeenCalledWith("https://seenu.io/", "_blank", "noopener,noreferrer");
 });
+
+it("invalidates a previously published link when Include data is toggled off", async () => {
+  useLoomStore.setState({
+    sampleRows: { columns: ["name", "total"], types: ["VARCHAR", "DOUBLE"], rows: [["A", 1]], total_rows: 1 },
+  } as never);
+  const { publishStoryToWorker } = await import("@/lib/socialExport");
+  const where = await openDestinations();
+  expect(publishStoryToWorker).toHaveBeenCalledTimes(1);
+  const mastodon = within(within(where).getByRole("group", { name: "Featured" })).getByRole("button", { name: /Mastodon/ });
+  await waitFor(() => expect(mastodon).not.toBeDisabled());
+  const checkbox = screen.getByLabelText(/Include data with public link/i);
+  fireEvent.click(checkbox);
+  // Toggling includeData must clear the cached URL so destinations requiring the link disable immediately.
+  await waitFor(() => expect(mastodon).toBeDisabled());
+});

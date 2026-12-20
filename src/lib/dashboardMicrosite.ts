@@ -1,3 +1,7 @@
+import { chartLinkFromChartView, encodeChartLink } from "./chartLink";
+import { publicLoomWebOrigin } from "./publicOrigin";
+import type { ChartViewItem, DashboardItem, QueryViewItem, TableViewItem } from "./store/types";
+
 // =================================================================
 // Dashboard microsite — build self-contained HTML for sharing
 // =================================================================
@@ -51,6 +55,87 @@ export function buildMicrositeTableHtml(
     .join("");
   const more = rows.length > maxRows ? `<p class="dm-slot-source">Showing ${maxRows} of ${rows.length} rows</p>` : "";
   return `<table class="dm-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${more}`;
+}
+
+export type DashboardMicrositeState = {
+  chartViews: ChartViewItem[];
+  tableViews: TableViewItem[];
+  queryViews: QueryViewItem[];
+  querySnapshots: { id: string; name: string; columns: string[]; rows: (string | number | boolean | null)[][]; at: number }[];
+};
+
+/**
+ * Shared slot builder for Dashboard microsite HTML download, ZIP story bundle,
+ * and Worker publish. Builds each chart's reopen URL from its own ChartViewItem
+ * (never the currently active chart) and each table/snapshot slot's HTML table
+ * from its own saved snapshot data (never the currently open dataset).
+ */
+export function buildMicrositeSlotsForDashboard(
+  state: DashboardMicrositeState,
+  dashboard: Pick<DashboardItem, "slots">,
+): MicrositeSlotInfo[] {
+  const origin = publicLoomWebOrigin();
+  return dashboard.slots.map((slot) => {
+    let label = slot.viewId;
+    let snapshotDataUrl: string | null = null;
+    let sourceLabel: string | undefined;
+    let tableHtml: string | undefined;
+    let chartOpenUrl: string | undefined;
+
+    if (slot.viewType === "kpi") {
+      label = slot.kpiLabel?.trim() || "KPI";
+    } else if (slot.viewType === "note") {
+      label = "Note";
+    } else if (slot.viewType === "chart") {
+      const cv = state.chartViews.find((x) => x.id === slot.viewId);
+      label = cv?.name ?? slot.viewId;
+      snapshotDataUrl = cv?.snapshotImageDataUrl ?? null;
+      sourceLabel = cv?.fileName;
+      if (cv) {
+        const link = chartLinkFromChartView(cv);
+        if (link) {
+          const hash = encodeChartLink(link);
+          if (hash) chartOpenUrl = `${origin}/#${hash}`;
+        }
+      }
+    } else if (slot.viewType === "table") {
+      const tv = state.tableViews.find((x) => x.id === slot.viewId);
+      label = tv?.name ?? slot.viewId;
+      sourceLabel = tv?.name;
+      if (tv?.snapshotData?.columns.length) {
+        tableHtml = buildMicrositeTableHtml(tv.snapshotData.columns, tv.snapshotData.rows);
+      }
+    } else if (slot.viewType === "query") {
+      const qv = state.queryViews.find((x) => x.id === slot.viewId);
+      label = qv?.name ?? slot.viewId;
+      sourceLabel = qv?.name;
+    } else if (slot.viewType === "snapshot") {
+      const qs = state.querySnapshots.find((x) => x.id === slot.viewId);
+      label = qs?.name ?? slot.viewId;
+      sourceLabel = qs?.name;
+      if (qs?.columns.length) {
+        tableHtml = buildMicrositeTableHtml(qs.columns, qs.rows);
+      }
+    }
+
+    const noteBody =
+      slot.noteBody ??
+      (slot.viewType === "kpi" && slot.kpiValue
+        ? `${slot.kpiLabel ? `${slot.kpiLabel}: ` : ""}${slot.kpiValue}`
+        : undefined);
+
+    return {
+      label,
+      viewType: slot.viewType,
+      snapshotDataUrl,
+      sourceLabel,
+      takeaway: slot.takeaway,
+      colSpan: slot.colSpan,
+      tableHtml,
+      chartOpenUrl,
+      noteBody,
+    };
+  });
 }
 
 export function formatMicrositeTimestamp(ms: number): string {

@@ -12,10 +12,98 @@ import {
   type SocialPresetId,
 } from "./socialExport";
 import { getRecommendationReason } from "./recommendations";
+import { getThemeUiColors } from "./chartPalettes";
+import type { DashboardSlot } from "./store/types";
+
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines: string[] = [];
+  let current = words[0]!;
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${current} ${words[i]}`;
+    if (ctx.measureText(candidate).width <= maxWidth) current = candidate;
+    else {
+      lines.push(current);
+      current = words[i]!;
+    }
+  }
+  lines.push(current);
+  return lines;
+}
+
+/** Render a KPI or Note dashboard slot as a styled Canvas 2D PNG slide. */
+async function renderTextSlotSlidePng(
+  slot: DashboardSlot,
+  width: number,
+  height: number,
+  theme: string,
+): Promise<Blob | null> {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const ui = getThemeUiColors(theme);
+  ctx.fillStyle = ui.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const pad = Math.round(Math.min(width, height) * 0.1);
+  const innerW = width - pad * 2;
+  ctx.strokeStyle = ui.border;
+  ctx.lineWidth = Math.max(2, Math.round(width / 400));
+  ctx.strokeRect(pad * 0.5, pad * 0.5, width - pad, height - pad);
+
+  ctx.textBaseline = "middle";
+  if (slot.viewType === "kpi") {
+    ctx.textAlign = "center";
+    ctx.fillStyle = ui.text;
+    const valSize = Math.round(Math.min(width, height) * 0.16);
+    ctx.font = `700 ${valSize}px "Inter", system-ui, sans-serif`;
+    ctx.fillText(slot.kpiValue || "—", width / 2, height * 0.45, innerW);
+
+    if (slot.kpiLabel) {
+      ctx.fillStyle = ui.muted;
+      const lblSize = Math.round(Math.min(width, height) * 0.045);
+      ctx.font = `500 ${lblSize}px "Inter", system-ui, sans-serif`;
+      ctx.fillText(slot.kpiLabel, width / 2, height * 0.6, innerW);
+    }
+  } else {
+    ctx.textAlign = "left";
+    ctx.fillStyle = ui.muted;
+    const tagSize = Math.round(Math.min(width, height) * 0.032);
+    ctx.font = `600 ${tagSize}px "Inter", system-ui, sans-serif`;
+    ctx.fillText("NOTE", pad, pad + tagSize);
+
+    ctx.fillStyle = ui.text;
+    const bodySize = Math.round(Math.min(width, height) * 0.048);
+    ctx.font = `400 ${bodySize}px "Inter", system-ui, sans-serif`;
+    const bodyLines = (slot.noteBody || "(empty note)")
+      .split("\n")
+      .flatMap((p) => wrapCanvasText(ctx, p, innerW));
+    const lineH = Math.round(bodySize * 1.45);
+    const maxLines = Math.max(1, Math.floor((height - pad * 3) / lineH));
+    bodyLines.slice(0, maxLines).forEach((line, idx) => {
+      ctx.fillText(line, pad, pad * 1.8 + idx * lineH, innerW);
+    });
+  }
+
+  if (slot.takeaway?.trim()) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = ui.muted;
+    const capSize = Math.round(Math.min(width, height) * 0.03);
+    ctx.font = `400 ${capSize}px "Inter", system-ui, sans-serif`;
+    ctx.fillText(slot.takeaway.trim(), width / 2, height - pad * 0.9, innerW);
+  }
+
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+}
 
 /**
- * Export every chart slot in a dashboard as numbered PNGs at a platform size,
- * then return a ZIP blob (PNGs + caption.txt).
+ * Export every chart, KPI, and note slot in a dashboard as numbered PNGs at a
+ * platform size, then return a ZIP blob (PNGs + caption.txt).
  */
 export async function exportStoryCarouselZip(
   dashboardId: string,
@@ -23,18 +111,22 @@ export async function exportStoryCarouselZip(
 ): Promise<{ blob: Blob; count: number; skipped: string[] } | null> {
   const getState = useLoomStore.getState;
   const dashboard = getState().dashboards.find((d) => d.id === dashboardId);
-  const chartIds =
-    dashboard?.slots.filter((s) => s.viewType === "chart").map((s) => s.viewId) ?? [];
-  const textSlots =
-    dashboard?.slots.filter((s) => s.viewType === "kpi" || s.viewType === "note" || s.viewType === "query") ?? [];
-  if (chartIds.length === 0) return null;
+  const allSlots = dashboard?.slots ?? [];
+  const exportableSlots = allSlots.filter(
+    (s) => s.viewType === "chart" || s.viewType === "kpi" || s.viewType === "note",
+  );
+  const querySlots = allSlots.filter((s) => s.viewType === "query");
+  if (exportableSlots.length === 0) return null;
 
   const prevViewId = getState().activeChart?.id ?? getState().chartViews[0]?.id ?? null;
   const preset = getSocialPreset(presetId);
+  const slideW = preset.width ?? 1080;
+  const slideH = preset.height ?? 1080;
+  const theme = getState().appSettings.theme;
   getState().setPreviewCapture({
     dashboardId,
     current: 0,
-    total: chartIds.length,
+    total: exportableSlots.length,
     label: `Exporting carousel (${preset.label})…`,
   });
 
@@ -43,15 +135,39 @@ export async function exportStoryCarouselZip(
   const skipped: string[] = [];
 
   try {
-    for (let i = 0; i < chartIds.length; i++) {
-      const cid = chartIds[i]!;
+    for (let i = 0; i < exportableSlots.length; i++) {
+      const slot = exportableSlots[i]!;
+      if (slot.viewType === "kpi" || slot.viewType === "note") {
+        const name = slot.viewType === "kpi" ? (slot.kpiLabel || "kpi") : "note";
+        getState().setPreviewCapture({
+          dashboardId,
+          current: i + 1,
+          total: exportableSlots.length,
+          label: `Slide ${i + 1}/${exportableSlots.length}: ${name}`,
+        });
+        const cardBlob = await renderTextSlotSlidePng(slot, slideW, slideH, theme);
+        if (!cardBlob) {
+          skipped.push(name);
+          continue;
+        }
+        const pad = String(slides.length + 1).padStart(2, "0");
+        slides.push({ filename: `${pad}-${slugifyFilename(name)}.png`, blob: cardBlob });
+        if (slot.viewType === "kpi") {
+          captionParts.push(`${slides.length}. ${slot.kpiLabel || "KPI"}: ${slot.kpiValue || "—"}`);
+        } else {
+          captionParts.push(`${slides.length}. ${slot.noteBody || ""}`.trim());
+        }
+        continue;
+      }
+
+      const cid = slot.viewId;
       const view = getState().chartViews.find((v) => v.id === cid);
       const name = view?.name ?? `Chart ${i + 1}`;
       getState().setPreviewCapture({
         dashboardId,
         current: i + 1,
-        total: chartIds.length,
-        label: `Slide ${i + 1}/${chartIds.length}: ${name}`,
+        total: exportableSlots.length,
+        label: `Slide ${i + 1}/${exportableSlots.length}: ${name}`,
       });
       getState().applyChartView(cid);
 
@@ -86,18 +202,13 @@ export async function exportStoryCarouselZip(
       getState().setToast(`${skipped.length} slide(s) failed: ${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""}`);
     }
 
-    const textNotes = textSlots.map((s, i) => {
-      if (s.viewType === "note") return `${i + 1}. Note: ${s.noteBody ?? "(empty)"}`;
-      if (s.viewType === "kpi") return `${i + 1}. KPI ${s.kpiLabel ?? ""}: ${s.kpiValue ?? "—"}`;
-      return `${i + 1}. Query slot (${s.viewId}) — not rendered as PNG; open the dashboard in Loom`;
-    });
-  const omittedLine =
-      textSlots.length > 0
-        ? `\n\n${textSlots.length} non-chart slot(s) are not PNG slides (see kpi-note.txt).\n`
+    const textNotes = querySlots.map(
+      (s, i) => `${i + 1}. Query slot (${s.viewId}) — not rendered as PNG; open the dashboard in Loom`,
+    );
+    const omittedLine =
+      querySlots.length > 0
+        ? `\n\n${querySlots.length} query slot(s) are not PNG slides (see kpi-note.txt).\n`
         : "";
-    if (textSlots.length) {
-      getState().setToast(`${textSlots.length} KPI/note/query slot(s) exported as text only`);
-    }
     const zip = await buildCarouselZip(slides, [
       {
         name: "caption.txt",
@@ -108,7 +219,7 @@ export async function exportStoryCarouselZip(
         : []),
       {
         name: "README.txt",
-        text: `Loom story pack — ${preset.label}\n${slides.length} chart slides${textSlots.length ? ` · ${textSlots.length} text-only slots` : ""}\nDrop into Instagram carousel or Stories in order.\n`,
+        text: `Loom story pack — ${preset.label}\n${slides.length} slides${querySlots.length ? ` · ${querySlots.length} text-only query slots` : ""}\nDrop into Instagram carousel or Stories in order.\n`,
       },
     ]);
     return { blob: zip, count: slides.length, skipped };

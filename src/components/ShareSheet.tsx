@@ -217,6 +217,25 @@ function ShareSheetBody() {
     });
   }, [activeChart, chartTitle, aiSuggestionReason, selectedFile, exportBurnIn]);
 
+  const [debouncedHandleText, setDebouncedHandleText] = useState(exportBurnIn.handleText);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedHandleText(exportBurnIn.handleText), 250);
+    return () => window.clearTimeout(t);
+  }, [exportBurnIn.handleText]);
+
+  // Changing privacy / burn-in options invalidates any previously published URL
+  // so unchecking "Include data" can never share a stale data-bearing link.
+  useEffect(() => {
+    setLink(null);
+  }, [
+    includeData,
+    exportBurnIn.includeSource,
+    exportBurnIn.includeTimestamp,
+    exportBurnIn.includeHandle,
+    debouncedHandleText,
+    exportBurnIn.includeLoomMark,
+  ]);
+
   // Prefer warm cache; otherwise capture (and stash) for this key.
   useEffect(() => {
     if (!activeChart) return;
@@ -250,7 +269,17 @@ function ShareSheetBody() {
         ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
         : null;
     })();
-  }, [activeChart, presetId, chartTitle, exportBurnIn.includeLoomMark, exportBurnIn.includeSource, retry]);
+  }, [
+    activeChart,
+    presetId,
+    chartTitle,
+    exportBurnIn.includeLoomMark,
+    exportBurnIn.includeSource,
+    exportBurnIn.includeTimestamp,
+    exportBurnIn.includeHandle,
+    debouncedHandleText,
+    retry,
+  ]);
 
   const currentChartSig = activeChart
     ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
@@ -300,21 +329,20 @@ function ShareSheetBody() {
 
   useEffect(() => () => void captureSeq.current++, []);
 
-  const commitTitle = () => {
-    if (!activeChart) return;
+  const commitTitle = (): string => {
+    if (!activeChart) return chartTitle;
     const next = draftTitle.trim();
     if (!next || next === chartTitle) {
       setDraftTitle(chartTitle);
-      return;
+      return chartTitle;
     }
     setChartTitleOverride(activeChart.id, next === activeChart.title ? null : next);
+    return next;
   };
 
-  const filename = `${slugifyFilename(chartTitle || "chart")}.png`;
-
-  const ensureLink = async () => {
+  const ensureLink = async (titleOverride?: string) => {
     if (link) return link;
-    const published = await publishStory();
+    const published = await publishStory(titleOverride);
     if (published?.url) {
       setLink(published.url);
       return published.url;
@@ -325,11 +353,12 @@ function ShareSheetBody() {
 
   const handleShare = async () => {
     if (!blob) return;
+    const effectiveTitle = commitTitle();
     setDestinations(true);
-    if (link) return;
+    if (link && effectiveTitle === chartTitle) return;
     setBusy("share");
     try {
-      await ensureLink();
+      await ensureLink(effectiveTitle);
     } finally {
       setBusy(null);
     }
@@ -337,7 +366,9 @@ function ShareSheetBody() {
 
   const handleSave = async () => {
     if (!blob) return;
-    const msg = savedToast(await downloadBlob(blob, filename), "Image saved");
+    const effectiveTitle = commitTitle();
+    const effectiveFilename = `${slugifyFilename(effectiveTitle || "chart")}.png`;
+    const msg = savedToast(await downloadBlob(blob, effectiveFilename), "Image saved");
     if (msg) setToast(msg);
   };
 
@@ -351,14 +382,15 @@ function ShareSheetBody() {
     }
   };
 
-  const publishStory = async () => {
+  const publishStory = async (titleOverride?: string) => {
     if (!blob) return null;
     const st = useLoomStore.getState();
+    const effectiveTitle = titleOverride ?? chartTitle;
     const fill = getThemeUiColors(st.appSettings.theme).bg;
     // Link cards are 1.91:1 — re-render the chart at 1200×627 rather than shrinking
     // a tall frame into the middle of a wide card. Fall back to the visible frame.
     const cardBlob = (await linkCardCapture().catch(() => null)) ?? blob;
-    const headline = shareHeadline(chartTitle, selectedFile?.name);
+    const headline = shareHeadline(effectiveTitle, selectedFile?.name);
     const image = await toLinkPreviewJpeg(cardBlob, {
       fill,
       title: headline,

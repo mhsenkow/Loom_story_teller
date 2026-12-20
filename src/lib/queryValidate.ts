@@ -1,3 +1,12 @@
+import { sourceKindFromPath, sourceTable } from "./sourceRegistry";
+
+/** DuckDB table name mounted for the given dataset path (`wiki_stream`, source table, or `loom_active`). */
+export function activeSqlTableName(filePath: string | null | undefined): string {
+  if (filePath === "stream://wiki") return "wiki_stream";
+  const kind = sourceKindFromPath(filePath);
+  return kind ? sourceTable(kind) : "loom_active";
+}
+
 // =================================================================
 // User SQL validation (client-side mirror of Rust sql_policy)
 // =================================================================

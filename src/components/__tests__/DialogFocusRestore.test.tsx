@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "../ui/Dialog";
 import { Sheet } from "../ui/Sheet";
 
@@ -34,5 +34,33 @@ describe.each(["dialog", "sheet"] as const)("%s focus restore", (overlay) => {
     act(() => screen.getByText("Inside").focus());
     rerender(<Harness overlay={overlay} show={false} />);
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("stacked Dialog Escape handling", () => {
+  it("closes only the topmost Dialog on Escape, then the one below", () => {
+    const closeBottom = vi.fn();
+    const closeTop = vi.fn();
+    const { rerender } = render(
+      <>
+        <Dialog open onClose={closeBottom} ariaLabel="Bottom dialog">
+          <button type="button">Bottom button</button>
+        </Dialog>
+        <Dialog open onClose={closeTop} ariaLabel="Top dialog">
+          <button type="button">Top button</button>
+        </Dialog>
+      </>,
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(closeTop).toHaveBeenCalledTimes(1);
+    expect(closeBottom).toHaveBeenCalledTimes(0);
+
+    rerender(
+      <Dialog open onClose={closeBottom} ariaLabel="Bottom dialog">
+        <button type="button">Bottom button</button>
+      </Dialog>,
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(closeBottom).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,9 +12,12 @@ export function syncShellInertNow(): void {
 }
 
 function syncShellInert(): void {
-  const modalOpen = typeof document !== "undefined" && !!document.querySelector('[aria-modal="true"]');
+  const modals =
+    typeof document !== "undefined" ? Array.from(document.querySelectorAll('[aria-modal="true"]')) : [];
   document.querySelectorAll(INERTIBLE).forEach((el) => {
-    const shouldInert = modalOpen;
+    // Never mark a container inert when it holds an active modal (e.g. mobile
+    // Sidebar/DetailPanel, CommandPalette in footer, or focusedSlot in main).
+    const shouldInert = modals.length > 0 && !modals.some((m) => el.contains(m));
     const isInert = el.hasAttribute("inert");
     // Only touch the attribute when it must change — avoids MutationObserver loops.
     if (shouldInert && !isInert) el.setAttribute("inert", "");

@@ -35,6 +35,9 @@ export type DialogProps = {
   stage?: boolean;
 };
 
+/** Module-level LIFO stack so Escape and Tab trapping apply only to the topmost open Dialog. */
+const openDialogStack: string[] = [];
+
 export function Dialog({
   open,
   onClose,
@@ -51,12 +54,22 @@ export function Dialog({
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const keyboardInset = useKeyboardBottomInset();
+  const dialogId = useId();
   const fallbackLabelId = useId();
   const labelProps = labelledBy
     ? { "aria-labelledby": labelledBy }
     : ariaLabel
       ? { "aria-label": ariaLabel }
       : { "aria-labelledby": fallbackLabelId };
+
+  useEffect(() => {
+    if (!open) return;
+    openDialogStack.push(dialogId);
+    return () => {
+      const idx = openDialogStack.lastIndexOf(dialogId);
+      if (idx >= 0) openDialogStack.splice(idx, 1);
+    };
+  }, [open, dialogId]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,6 +94,7 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (openDialogStack[openDialogStack.length - 1] !== dialogId) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -92,7 +106,7 @@ export function Dialog({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, onClose]);
+  }, [open, onClose, dialogId]);
 
   useEffect(() => {
     if (!open) return;

@@ -18,4 +18,19 @@ describe("shellInert", () => {
     syncShellInertNow();
     expect(document.getElementById("chrome")?.hasAttribute("inert")).toBe(false);
   });
+
+  it("does not set inert on a container that holds an open modal", () => {
+    document.body.innerHTML = `
+      <div data-loom-shell-inertible id="side">Sidebar</div>
+      <div data-loom-shell-inertible id="foot">
+        <div role="dialog" aria-modal="true">Palette</div>
+      </div>
+    `;
+    syncShellInertNow();
+    expect(document.getElementById("side")?.hasAttribute("inert")).toBe(true);
+    expect(document.getElementById("foot")?.hasAttribute("inert")).toBe(false);
+    document.querySelector('[role="dialog"]')?.remove();
+    syncShellInertNow();
+    expect(document.getElementById("side")?.hasAttribute("inert")).toBe(false);
+  });
 });

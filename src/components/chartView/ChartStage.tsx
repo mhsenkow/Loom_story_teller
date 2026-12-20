@@ -642,49 +642,77 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               }}
             />
           )}
-          {activeChart && !usesScatterNavigation(activeChart) && (
-            <div
-              className="absolute inset-0 w-full h-full"
-              // Pointer events + touch-action:none let a finger drag scrub the tooltip
-              // (and orbit 3D scenes) instead of the browser claiming the gesture.
-              style={{ zIndex: 2, cursor: activeChart.kind === "dataCube" ? "grab" : "crosshair", touchAction: "none" }}
-              onPointerMove={(e) => handleCanvas2DPointerMove(e, "move")}
-              onPointerDown={(e) => {
-                lastPointerTypeRef.current = e.pointerType;
-                pointerDownAtRef.current = { x: e.clientX, y: e.clientY, brush: false };
-                handleCanvas2DPointerMove(e, "down");
-              }}
-              onClick={(e) => {
-                // Click pins the hovered mark (touch pins from the readout's Pin button).
-                if (lastPointerTypeRef.current === "touch" || wasDrag(e)) return;
-                pinMark(hoverMark, chartTooltip);
-              }}
-              onPointerLeave={(e) => {
-                if (e.pointerType !== "touch") handleCanvas2DPointerLeave();
-              }}
-              aria-hidden
-            />
-          )}
-          {usesCartesianXZoom(activeChart) && cartesianInteractions && (
-            <div
-              ref={overlayRef}
-              className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/70"
-              tabIndex={0}
-              role="application"
-              aria-label="Cartesian chart. Shift+drag to zoom X. C for crosshair."
-              style={{
-                zIndex: 3,
-                touchAction: "none",
-                cursor: chartInteractionMode === "crosshair" ? "crosshair" : "grab",
-              }}
-              onMouseMove={cartesianInteractions.handleMouseMove}
-              onMouseLeave={() => {
-                if (!brushStartRef.current) setCrosshairPos(null);
-              }}
-              onMouseDown={cartesianInteractions.handleMouseDown}
-              onMouseUp={cartesianInteractions.handleMouseUp}
-            />
-          )}
+          {activeChart && !usesScatterNavigation(activeChart) && (() => {
+            const hasCartesianZoom = Boolean(usesCartesianXZoom(activeChart) && cartesianInteractions);
+            return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- canvas pointer/touch overlay; keyboard mark nav lives in useCanvas2DInteractions/useChartShortcuts
+              <div
+                ref={hasCartesianZoom ? overlayRef : undefined}
+                tabIndex={hasCartesianZoom ? 0 : undefined}
+                role={hasCartesianZoom ? "application" : undefined}
+                aria-label={hasCartesianZoom ? "Cartesian chart. Shift+drag to zoom X. C for crosshair." : undefined}
+                aria-hidden={hasCartesianZoom ? undefined : true}
+                className={
+                  hasCartesianZoom
+                    ? "absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/70"
+                    : "absolute inset-0 w-full h-full"
+                }
+                // Pointer events + touch-action:none let a finger drag scrub the tooltip
+                // (and orbit 3D scenes) instead of the browser claiming the gesture.
+                style={{
+                  zIndex: 2,
+                  cursor:
+                    activeChart.kind === "dataCube" || (hasCartesianZoom && chartInteractionMode !== "crosshair")
+                      ? "grab"
+                      : "crosshair",
+                  touchAction: "none",
+                }}
+                onPointerMove={(e) => {
+                  if (hasCartesianZoom && cartesianInteractions) {
+                    cartesianInteractions.handleMouseMove(e);
+                  }
+                  if (!brushStartRef.current) {
+                    handleCanvas2DPointerMove(e, "move");
+                  }
+                }}
+                onPointerDown={(e) => {
+                  lastPointerTypeRef.current = e.pointerType;
+                  pointerDownAtRef.current = { x: e.clientX, y: e.clientY, brush: false };
+                  if (hasCartesianZoom && cartesianInteractions) {
+                    cartesianInteractions.handleMouseDown(e);
+                  }
+                  if (
+                    !hasCartesianZoom ||
+                    (!e.shiftKey && chartInteractionMode !== "select" && chartInteractionMode !== "crosshair")
+                  ) {
+                    handleCanvas2DPointerMove(e, "down");
+                  }
+                }}
+                onPointerUp={() => {
+                  if (hasCartesianZoom && cartesianInteractions) {
+                    cartesianInteractions.handleMouseUp();
+                  }
+                }}
+                onClick={(e) => {
+                  // Click pins the hovered mark (touch pins from the readout's Pin button).
+                  if (
+                    lastPointerTypeRef.current === "touch" ||
+                    wasDrag(e) ||
+                    (hasCartesianZoom && (chartInteractionMode === "crosshair" || chartInteractionMode === "select"))
+                  ) {
+                    return;
+                  }
+                  pinMark(hoverMark, chartTooltip);
+                }}
+                onPointerLeave={(e) => {
+                  if (hasCartesianZoom && !brushStartRef.current) {
+                    setCrosshairPos(null);
+                  }
+                  if (e.pointerType !== "touch") handleCanvas2DPointerLeave();
+                }}
+              />
+            );
+          })()}
           {(() => {
             const hit = canvas2DHitRef.current;
             const outline = chromeHover ?? chartChromeFocus?.target ?? null;

@@ -42,9 +42,12 @@ describe("store", () => {
   });
 
   describe("setViewMode", () => {
-    it("updates viewMode", () => {
+    it("updates viewMode and collapses an expanded dashboard", () => {
+      getState().setDashboardsExpanded(true);
+      expect(getState().dashboardsExpanded).toBe(true);
       getState().setViewMode("chart");
       expect(getState().viewMode).toBe("chart");
+      expect(getState().dashboardsExpanded).toBe(false);
       getState().setViewMode("query");
       expect(getState().viewMode).toBe("query");
     });

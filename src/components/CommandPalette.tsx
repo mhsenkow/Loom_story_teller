@@ -42,6 +42,7 @@ import { requestLoadRemoteCsv, requestOpenRecentFile } from "@/lib/loomDatasetEv
 import { requestWhatsNew } from "@/lib/changelog";
 import { VISUAL_PRESETS, type VisualPresetId } from "@/lib/lookSystem";
 import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
+import { activeSqlTableName, validateQuery } from "@/lib/queryValidate";
 import { pickDefaultTimeField } from "@/lib/chartTime";
 
 export type CommandPaletteProps = {
@@ -227,7 +228,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         store.setNlQueryInput(ask);
         store.setViewMode("query");
         if (isOllamaConfigured() && columnStats.length && selectedFile) {
-          const tableName = selectedFile.name.replace(/\.[^.]+$/, "") || "data";
+          const tableName = activeSqlTableName(selectedFile.path);
           setBusy(true);
           void generateSqlFromOllama(
             ask,
@@ -237,7 +238,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           ).then((sql) => {
             if (sql) {
               store.setQuerySql(sql);
-              store.setToast("SQL ready — run or edit");
+              const check = validateQuery(sql);
+              store.setToast(
+                check.valid
+                  ? "SQL ready — run or edit"
+                  : `SQL generated (check warning: ${check.error ?? "invalid SQL"})`,
+              );
             } else {
               store.setToast("Couldn't generate SQL — edit the ask or check Local AI");
             }

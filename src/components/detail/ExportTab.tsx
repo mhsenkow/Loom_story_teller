@@ -15,7 +15,11 @@ import { getRecommendationReason } from "@/lib/recommendations";
 import { queryResultToCsv, downloadCsv, type CsvExportProfile } from "@/lib/csvExport";
 import { applyExplorerViewToRows } from "@/lib/explorerViewRows";
 import { applyChartTimeWindow, resolveEffectiveTimeRec } from "@/lib/chartTime";
-import { buildDashboardMicrositeHtml, hasPublishableOgImage } from "@/lib/dashboardMicrosite";
+import {
+  buildDashboardMicrositeHtml,
+  buildMicrositeSlotsForDashboard,
+  hasPublishableOgImage,
+} from "@/lib/dashboardMicrosite";
 import { isDesktop } from "@/lib/tauri";
 import { beginShareReadyAspect, endShareReadyAspect } from "@/lib/shareReadySession";
 import { invalidateSharePreview, warmSharePreview } from "@/lib/sharePreviewCache";
@@ -282,15 +286,7 @@ export default function ExportTab() {
       const st = useLoomStore.getState();
       const dash = st.dashboards.find((d) => d.id === dashId);
       if (!dash) return;
-      const slots = dash.slots.map((slot) => {
-        const v = st.chartViews.find((x) => x.id === slot.viewId);
-        return {
-          label: v?.name ?? slot.viewId,
-          viewType: slot.viewType,
-          snapshotDataUrl: v?.snapshotImageDataUrl ?? null,
-          sourceLabel: v?.fileName,
-        };
-      });
+      const slots = buildMicrositeSlotsForDashboard(st, dash);
       const ogSlot = slots.find((s) => s.snapshotDataUrl);
       const html = buildDashboardMicrositeHtml({
         dashboardName: dash.name,
@@ -362,15 +358,7 @@ export default function ExportTab() {
       const st = useLoomStore.getState();
       const dash = st.dashboards.find((d) => d.id === dashId);
       if (!dash) return;
-      const slots = dash.slots.map((slot) => {
-        const v = st.chartViews.find((x) => x.id === slot.viewId);
-        return {
-          label: v?.name ?? slot.viewId,
-          viewType: slot.viewType,
-          snapshotDataUrl: v?.snapshotImageDataUrl ?? null,
-          sourceLabel: v?.fileName,
-        };
-      });
+      const slots = buildMicrositeSlotsForDashboard(st, dash);
       const og = slots.find((s) => s.snapshotDataUrl)?.snapshotDataUrl ?? null;
       if (!hasPublishableOgImage(og)) {
         setCopyError("Add a chart snapshot to the dashboard before publishing — the link preview needs an image.");
