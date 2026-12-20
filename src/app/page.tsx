@@ -364,6 +364,23 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
           </button>
           <button
             type="button"
+            onClick={() => {
+              if (!active) return;
+              if (active.slots.length === 0) {
+                setToast("Add a card before sharing this board");
+                return;
+              }
+              useLoomStore.getState().setPanelTab("export");
+              useLoomStore.getState().setPanelOpen(true);
+              setToast("Export or publish this dashboard from the Export tab");
+            }}
+            className="text-xs min-h-9 px-2.5 rounded-md border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/10"
+            title="Publish or export this dashboard"
+          >
+            Share board
+          </button>
+          <button
+            type="button"
             onClick={onCollapse}
             className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated"
             title="Hide board and return to editing slots"
@@ -414,7 +431,9 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                     slots.splice(to, 0, moved!);
                     useLoomStore.getState().setDashboardSlots(active.id, slots);
                   }}
-                  className={`loom-card p-3 text-left border border-loom-border rounded-lg flex flex-col min-h-[140px] aspect-[4/3] hover:border-loom-accent/50 transition-colors`}
+                  className={`loom-card p-3 text-left border border-loom-border rounded-lg flex flex-col ${
+                    slot.viewType === "kpi" || slot.viewType === "note" ? "min-h-[120px]" : "min-h-[140px] aspect-[4/3]"
+                  } hover:border-loom-accent/50 transition-colors`}
                   style={
                     slot.colSpan && slot.colSpan > 1 && allowHeroSpans
                       ? { gridColumn: `span ${slot.colSpan}` }
@@ -425,8 +444,8 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                           : undefined
                   }
                 >
-                  <div className="flex items-center justify-between gap-2 shrink-0">
-                    <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-1 shrink-0">
+                    <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider flex items-center gap-1.5 min-w-0 truncate">
                       {slot.viewType}
                       {slot.refreshedAt != null && (
                         <span className="normal-case font-mono text-[10px] text-loom-accent" title={new Date(slot.refreshedAt).toLocaleString()}>
@@ -434,19 +453,62 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                         </span>
                       )}
                     </span>
-                    {allowHeroSpans && (
+                    <div className="flex items-center gap-0.5 shrink-0">
                       <button
                         type="button"
+                        disabled={idx === 0}
+                        aria-label={`Move ${label} left`}
+                        title="Move left"
                         onClick={() => {
-                          const nextSpan = ((slot.colSpan ?? 1) % 3 + 1) as 1 | 2 | 3;
-                          useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { colSpan: nextSpan });
+                          if (idx === 0) return;
+                          const next = [...active.slots];
+                          const [moved] = next.splice(idx, 1);
+                          next.splice(idx - 1, 0, moved!);
+                          useLoomStore.getState().setDashboardSlots(active.id, next);
                         }}
-                        className="text-[10px] font-mono text-loom-muted hover:text-loom-text px-1 rounded border border-transparent hover:border-loom-border"
-                        title="Cycle card width (1× / 2× / 3×)"
+                        className="text-[11px] text-loom-muted hover:text-loom-text disabled:opacity-30 px-1 min-h-7 rounded"
                       >
-                        {slot.colSpan ?? 1}×
+                        ←
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        disabled={idx === active.slots.length - 1}
+                        aria-label={`Move ${label} right`}
+                        title="Move right"
+                        onClick={() => {
+                          if (idx >= active.slots.length - 1) return;
+                          const next = [...active.slots];
+                          const [moved] = next.splice(idx, 1);
+                          next.splice(idx + 1, 0, moved!);
+                          useLoomStore.getState().setDashboardSlots(active.id, next);
+                        }}
+                        className="text-[11px] text-loom-muted hover:text-loom-text disabled:opacity-30 px-1 min-h-7 rounded"
+                      >
+                        →
+                      </button>
+                      {allowHeroSpans && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextSpan = ((slot.colSpan ?? 1) % 3 + 1) as 1 | 2 | 3;
+                            useLoomStore.getState().updateDashboardSlot(active.id, slot.id, { colSpan: nextSpan });
+                          }}
+                          className="text-[10px] font-mono text-loom-muted hover:text-loom-text px-1 rounded border border-transparent hover:border-loom-border"
+                          title="Cycle card width (1× / 2× / 3×)"
+                        >
+                          {slot.colSpan ?? 1}×
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${label}`}
+                        title="Remove card"
+                        onClick={() => useLoomStore.getState().removeDashboardSlot(active.id, slot.id)}
+                        className="text-[12px] text-loom-muted hover:text-loom-danger px-1 min-h-7 rounded"
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                   {slot.viewType === "note" ? (
                     <button
@@ -461,8 +523,22 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                     <button
                       type="button"
                       className="mt-1 flex-1 min-h-0 flex flex-col items-center justify-center rounded bg-loom-bg/40 p-2 text-center hover:ring-1 hover:ring-loom-accent/35 w-full"
-                      onClick={() => editSlotField(slot, "kpiValue", "Edit KPI value", slot.kpiValue ?? "")}
-                      title="Click to edit value (label in Dashboards tab)"
+                      onClick={() => {
+                        setPromptDialog({
+                          title: "Edit KPI",
+                          defaultValue: slot.kpiValue ?? "—",
+                          secondaryField: { label: "Label (optional)", defaultValue: slot.kpiLabel ?? "" },
+                          confirmLabel: "Save KPI",
+                          onConfirm: (val, nextLabel) => {
+                            if (val === null) return;
+                            useLoomStore.getState().updateDashboardSlot(active.id, slot.id, {
+                              kpiValue: val.trim() || "—",
+                              kpiLabel: (nextLabel ?? "").trim() || undefined,
+                            });
+                          },
+                        });
+                      }}
+                      title="Click to edit KPI value and label"
                     >
                       <span className="text-2xl font-mono font-semibold text-loom-text tabular-nums">{slot.kpiValue ?? "—"}</span>
                       {slot.kpiLabel && <span className="text-2xs text-loom-muted mt-1">{slot.kpiLabel}</span>}

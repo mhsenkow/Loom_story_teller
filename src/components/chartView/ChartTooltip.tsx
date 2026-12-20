@@ -30,6 +30,7 @@ export type ChartHoverTooltipProps = {
   stickyTooltip: boolean;
   stageRect: DOMRect | null;
   onPin: () => void;
+  onFilterMark?: () => void;
   onDismiss?: () => void;
 };
 
@@ -65,6 +66,7 @@ export function ChartHoverTooltip(props: ChartHoverTooltipProps): ReactNode {
       link={tooltipLink}
       announce={false}
       onPin={hoverMark ? onPin : undefined}
+      onFilterMark={props.onFilterMark}
       markPinned={markPinned}
       stageRect={stageRect}
       onDismiss={stickyTooltip ? onDismiss : undefined}

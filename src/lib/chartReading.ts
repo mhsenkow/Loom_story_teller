@@ -68,8 +68,12 @@ const extrema = (points: Observation[]) => {
 };
 
 export function buildChartReading(chart: ChartRecommendation | null, targets: HitTarget[] | undefined): ChartReading | null {
-  if (!chart || chart.rowField || chart.comparePrevious || chart.y2Field) return null;
-  const supported = ["bar", "line", "area", "pie", "histogram", "scatter", "box"];
+  if (!chart || chart.y2Field) return null;
+  const supported = [
+    "bar", "line", "area", "pie", "histogram", "scatter", "box",
+    "lollipop", "dumbbell", "slope", "waterfall", "pareto", "funnel",
+    "treemap", "heatmap", "pyramid", "dataCube",
+  ];
   if (!supported.includes(chart.kind)) return null;
   const points: Observation[] = [];
   for (const hit of targets ?? []) {
@@ -77,6 +81,31 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
   }
   if (!points.length || points.some(p => p.data.measure !== points[0].data.measure)) return null;
   const measure = points[0].data.measure;
+  if (chart.rowField) {
+    const byFacet = new Map<string, Observation[]>();
+    for (const p of points) {
+      const k = p.data.series ?? "Facet";
+      if (!byFacet.has(k)) byFacet.set(k, []);
+      byFacet.get(k)!.push(p);
+    }
+    const totals = [...byFacet.entries()]
+      .map(([label, obs]) => ({ label, obs, max: Math.max(...obs.map((o) => o.data.value)) }))
+      .sort((a, b) => b.max - a.max);
+    if (totals.length >= 2) {
+      const top = totals[0]!;
+      const bottom = totals.at(-1)!;
+      const topPt = extrema(top.obs).high;
+      const lowPt = extrema(bottom.obs).high;
+      return {
+        headline: `${top.label} leads facets in ${measure} (peak ${number(top.max)}); ${bottom.label} peaks lowest (${number(bottom.max)}).`,
+        context: `${measure} across ${totals.length} facets · ${points.length.toLocaleString()} plotted observations.`,
+        guide: `Compare panels side by side on ${chart.rowField}.`,
+        facts: [fact(`Top facet (${top.label})`, topPt), fact(`Lowest facet (${bottom.label})`, lowPt)],
+      };
+    }
+    return null;
+  }
+  if (chart.comparePrevious && points.length < 2) return null;
   if (chart.kind === "scatter") {
     const pairs = points.filter((p) => Number.isFinite(p.data.order));
     if (pairs.length < 3) return null;
@@ -115,16 +144,21 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
       facts: [fact("Highest median", high), ...(low !== high ? [fact("Lowest median", low)] : [])],
     };
   }
-  if (chart.kind === "line" || chart.kind === "area") {
+  if (chart.kind === "line" || chart.kind === "area" || chart.kind === "slope") {
     const groups = new Map<string, Observation[]>();
     for (const p of points) {
-      if (!Number.isFinite(p.data.order)) return null;
+      if (chart.kind !== "slope" && !Number.isFinite(p.data.order)) return null;
       const key = p.data.series ?? "";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(p);
     }
-    for (const group of groups.values()) group.sort((a, b) => a.data.order! - b.data.order!);
-    const context = `${measure} · ${points.length.toLocaleString()} plotted values. Based on the visible chart, after filters and transformations.`;
+    for (const group of groups.values()) {
+      if (group.every((p) => Number.isFinite(p.data.order))) {
+        group.sort((a, b) => a.data.order! - b.data.order!);
+      }
+    }
+    const compareNote = chart.comparePrevious ? " Includes prior-period comparison overlay." : "";
+    const context = `${measure} · ${points.length.toLocaleString()} plotted values. Based on the visible chart, after filters and transformations.${compareNote}`;
     const guide = `Read ${chart.xField} from left to right. Higher positions mean larger values. A change between the first and last points does not describe every change in between.`;
     if (groups.size > 1) {
       const ends = [...groups.values()].map(group => group.at(-1)!);
@@ -151,23 +185,56 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
     return { headline, context, guide, facts: ordered.length === 1 ? [fact("Shown value", first)] : [fact("First shown", first), fact("Last shown", last), fact("Highest point", high)] };
   }
   const { high, low, tied } = extrema(points);
-  const noun = chart.kind === "pie" ? "slices" : chart.kind === "histogram" ? "occupied ranges" : "categories";
+  const nounMap: Record<string, string> = {
+    pie: "slices",
+    histogram: "occupied ranges",
+    treemap: "tiles",
+    heatmap: "cells",
+    dataCube: "voxels",
+    funnel: "stages",
+    waterfall: "steps",
+    pareto: "categories",
+    lollipop: "categories",
+    dumbbell: "pairs",
+    pyramid: "groups",
+  };
+  const noun = nounMap[chart.kind] ?? "categories";
   let headline = tied === points.length && points.length > 1 ? `All ${points.length} ${noun} have the same value: ${number(high.data.value)}.`
     : tied > 1 ? `${tied} ${noun} share the highest value: ${number(high.data.value)}.`
     : `${high.data.label} is highest at ${number(high.data.value)}.`;
-  let guide = "Compare the ends of the bars. The values describe the categories shown, which may be a subset of your data.";
-  if (chart.kind === "pie") {
+  let guide = "Compare the marks. The values describe the items shown, which may be a subset of your data.";
+  const extraFacts: ChartReadingFact[] = [];
+  if (chart.kind === "pie" || chart.kind === "treemap") {
     const total = points.reduce((sum, p) => sum + p.data.value, 0);
-    if (total > 0 && Number.isFinite(total) && tied === 1) headline = `${high.data.label} is the largest slice: ${number(high.data.value / total * 100)}% of the displayed total.`;
-    guide = "Each slice is part of the displayed total. The Other slice combines smaller categories. Only positive slice values are included.";
+    const word = chart.kind === "pie" ? "slice" : "share";
+    if (total > 0 && Number.isFinite(total) && tied === 1) headline = `${high.data.label} is the largest ${word}: ${number(high.data.value / total * 100)}% of the displayed total.`;
+    guide = chart.kind === "pie"
+      ? "Each slice is part of the displayed total. The Other slice combines smaller categories. Only positive slice values are included."
+      : "Each mark is part of the displayed total.";
   } else if (chart.kind === "histogram") {
     headline = tied === 1 ? `${high.data.label} is the busiest range, with ${number(high.data.value)} observations.` : `${tied} ranges tie for the most observations: ${number(high.data.value)} each.`;
     guide = "Each bar counts observations in a range. Taller bars mean more observations, not larger individual values.";
+  } else if (points.length >= 4 && points.every((p) => p.data.value >= 0)) {
+    const total = points.reduce((sum, p) => sum + p.data.value, 0);
+    if (total > 0) {
+      const top3 = [...points].sort((a, b) => b.data.value - a.data.value).slice(0, 3);
+      const share = (top3.reduce((s, p) => s + p.data.value, 0) / total) * 100;
+      extraFacts.push({ title: "Top-3 share", label: top3.map((p) => p.data.label).join(", "), value: `${number(share)}%`, hit: top3[0]!.hit });
+    }
+  }
+  if (chart.kind === "waterfall") {
+    const net = points.reduce((sum, p) => sum + p.data.value, 0);
+    headline = `Net change across ${points.length} steps: ${number(net)} (largest step: ${high.data.label} at ${number(high.data.value)}).`;
+    guide = "Read left to right to see how positive and negative steps combine into the net total.";
+  } else if (chart.kind === "funnel" && points.length >= 2 && points[0]!.data.value > 0) {
+    const retained = (points.at(-1)!.data.value / points[0]!.data.value) * 100;
+    headline = `${points[0]!.data.label} → ${points.at(-1)!.data.label}: ${number(retained)}% retained (${number(points.at(-1)!.data.value)} of ${number(points[0]!.data.value)}).`;
+    guide = "Each stage compares against the starting stage and the step before it.";
   }
   return {
     headline,
-    context: `${measure} · ${points.length.toLocaleString()} ${noun} shown. Based on the visible chart, after filters and aggregation.`,
+    context: `${measure} · ${points.length.toLocaleString()} ${noun} shown. Based on the visible chart, after filters and aggregation.${chart.comparePrevious ? " Includes prior-period comparison." : ""}`,
     guide,
-    facts: [fact(tied > 1 ? "Joint highest" : chart.kind === "histogram" ? "Busiest range" : "Highest", high), ...(low !== high ? [fact("Lowest", low)] : [])],
+    facts: [fact(tied > 1 ? "Joint highest" : chart.kind === "histogram" ? "Busiest range" : "Highest", high), ...(low !== high ? [fact("Lowest", low)] : []), ...extraFacts],
   };
 }

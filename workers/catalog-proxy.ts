@@ -310,12 +310,23 @@ function bearerToken(request: Request): string | null {
   return t || null;
 }
 
+const NATIVE_SHELL_ORIGINS = new Set([
+  "https://tauri.localhost",
+  "http://tauri.localhost",
+  "tauri://localhost",
+  "capacitor://localhost",
+  "http://localhost",
+]);
+
 export function storyMutationAuthorized(request: Request, env: Env): boolean {
   const token = bearerToken(request);
   if (token && env.STORY_ADMIN_TOKEN && token === env.STORY_ADMIN_TOKEN) {
     return true;
   }
   const requestOrigin = request.headers.get("Origin");
+  if (requestOrigin && NATIVE_SHELL_ORIGINS.has(requestOrigin.toLowerCase())) {
+    return true;
+  }
   if (!originAllowed(requestOrigin, allowedOriginHostsFromEnv(env))) return false;
   // Browsers send Sec-Fetch-Site on fetch(); require a present value so
   // headerless scripts with a forged Origin fail closed. Values themselves
@@ -2264,7 +2275,7 @@ async function handleFeedback(request: Request, env: Env): Promise<Response> {
   return json({ url: issue.html_url });
 }
 
-const STORY_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const STORY_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
 const MAX_STORY_HTML_BYTES = 4 * 1024 * 1024;
 const MAX_STORY_DATA_BYTES = 900_000;
 
@@ -2501,7 +2512,17 @@ async function handleGetStory(id: string, env: Env): Promise<Response> {
       : await kv.getWithMetadata(key, "text");
 
   if (hit.value == null) {
-    // Never let the edge cache a miss — 404s must stay uncached.
+    // Never let the edge cache a miss. HTML story views return a styled 410 expiry page.
+    if (!imageExt && ext !== "data") {
+      const headers = new Headers({
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...CORS,
+      });
+      applyBaselineSecurityHeaders(headers);
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Story expired · Loom</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px}.card{max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#94a3b8;font-size:14px;line-height:1.5}a{display:inline-block;background:#38bdf8;color:#0f172a;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:14px}</style></head><body><main class="card"><h1>This story link has expired</h1><p>Shared Loom story links remain available for 90 days after publishing. Open Loom to build or explore live data charts.</p><a href="https://loom.ibm.io/">Open Loom</a></main></body></html>`;
+      return new Response(html, { status: 410, headers });
+    }
     return new Response("Story not found or expired.", {
       status: 404,
       headers: {

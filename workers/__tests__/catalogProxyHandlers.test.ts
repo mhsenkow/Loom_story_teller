@@ -481,13 +481,25 @@ describe("stories", () => {
     expect(body.height).toBe(627);
   });
 
-  it("GET validates ids, 404s misses with no-store, serves html with sandbox CSP", async () => {
+  it("GET validates ids, returns styled 410 HTML for expired misses with no-store, serves html with sandbox CSP", async () => {
     expect((await call("/s/bad!id", {}, env)).status).toBe(400);
     expect((await call("/s/short", {}, env)).status).toBe(400);
 
     const miss = await call(`/s/${"a".repeat(32)}`, {}, env);
-    expect(miss.status).toBe(404);
+    expect(miss.status).toBe(410);
     expect(miss.headers.get("Cache-Control")).toBe("no-store");
+    expect(await miss.text()).toContain("Open Loom");
+
+    const nativeAuth = await call(
+      "/api/stories",
+      {
+        method: "POST",
+        headers: { Origin: "https://tauri.localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({ html: HTML, title: "Native" }),
+      },
+      env,
+    );
+    expect(nativeAuth.status).toBe(200);
 
     const pub = (await (await publish({ html: HTML, title: "T" })).json()) as { id: string };
     const res = await call(`/plot/t/${pub.id}`, {}, env);

@@ -348,6 +348,16 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
       if (chromeHover) setChromeHover(null);
       const rawSample = useLoomStore.getState().sampleRows;
       if (target && rawSample) {
+        if (intent === "down" && e.shiftKey && target.match?.length) {
+          const [ci, val] = target.match[0]!;
+          const col = hit.columns[ci] ?? rawSample.columns[ci];
+          if (col) {
+            const st = useLoomStore.getState();
+            st.setTableColumnFilters({ ...st.tableColumnFilters, [col]: val });
+            st.setToast(`Filtered by ${col} = ${val}`);
+            return;
+          }
+        }
         const readout = canvasHitReadout(hit, target, rawSample, ac, link);
         setChartTooltip(readout ? { clientX: e.clientX, clientY: e.clientY, ...readout } : null);
         setHoverMark(readout ? target : null);

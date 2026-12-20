@@ -202,7 +202,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Support optional data-space `anchor: { dataX, dataY }` (falling back to normalized `x, y`), optional `arrowTo` leader line + accent tone, and double-click / panel inline text editing.
   - **Done when:** Callout notes stay pinned to their data points across resizes/aspect changes, can draw arrows, and edit in place.
 
-- [ ] **2.13** `[P2 | M | Interactivity]` **Enable click / Shift+click cross-filtering on bars, pies, heatmaps, and histograms**
+- [x] **2.13** `[P2 | M | Interactivity]` **Enable click / Shift+click cross-filtering on bars, pies, heatmaps, and histograms**
   - **Files:** [ChartStage.tsx](../src/components/chartView/ChartStage.tsx#L586-L696), [ChartHoverTooltip.tsx](../src/components/chartView/ChartHoverTooltip.tsx), [ViewCohortBar.tsx](../src/components/ViewCohortBar.tsx)
   - **Fix:** Add a `"Filter by mark"` action in `ChartHoverTooltip` and Shift+click support on any hit target carrying `hit.match`, syncing into `tableColumnFilters` / `applyBrushSelection` with a removable chip in `ViewCohortBar`.
   - **Done when:** Clicking a bar/slice/cell with Shift+click filters both the chart and Explorer table cleanly.
@@ -217,7 +217,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Share one `refreshDashboard(id)` action between `DashboardsTab` and `DashboardCanvas`; update query slot results in place without spawning orphan `querySnapshots`; recapture chart previews on an offscreen canvas rather than collapsing the board and flashing views on screen.
   - **Done when:** Clicking Refresh in either tab updates feeds, queries, and previews seamlessly without hijacking the workspace.
 
-- [ ] **2.16** `[P1 | L | Dashboards]` **Upgrade `DashboardCanvas` to live interactive cards, inline KPI editing, touch reorder & `Share board`**
+- [x] **2.16** `[P1 | L | Dashboards]` **Upgrade `DashboardCanvas` to live interactive cards, inline KPI editing, touch reorder & `Share board`**
   - **Files:** [page.tsx](../src/app/page.tsx#L340-L612), [ChartCard.tsx](../src/components/ChartCard.tsx)
   - **Fix:** Render live lightweight canvases (with hover tooltips and optional `dashboardCrossFilter`) inside `DashboardCanvas` slots (keeping PNG snapshots as instant fallback), allow inline editing of both `kpiLabel` and `kpiValue`, support flexible card height (`auto` for KPI/Note instead of rigid `aspect-[4/3]`), add Move ←/→ / Remove / Rename buttons for touch & keyboard, and add a `Share board` button in the header.
   - **Done when:** Users can hover values on dashboard cards, reorder/edit KPIs on touchscreens, and share a dashboard straight from the board header.
@@ -237,7 +237,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add an SVG-backed Canvas 2D recording context option (`True visual SVG`) so all 82 chart kinds (including odd charts, annotations, and arrangements) export crisp vector SVGs matching the screen, while injecting custom reference lines & annotations into native Vega-Lite SVG exports.
   - **Done when:** Users exporting SVG from waterfall, treemap, word cloud, or annotated bar charts get an accurate vector SVG matching the canvas.
 
-- [ ] **2.20** `[P0 | M | Sharing]` **Extend story longevity (R2 + 410 page), add caption/embed/Markdown & fix native-shell `/api/stories` auth**
+- [x] **2.20** `[P0 | M | Sharing]` **Extend story longevity (R2 + 410 page), add caption/embed/Markdown & fix native-shell `/api/stories` auth**
   - **Files:** [catalog-proxy.ts](../workers/catalog-proxy.ts#L313-L325), [catalog-proxy.ts](../workers/catalog-proxy.ts#L2267-L2515), [ShareSheet.tsx](../src/components/ShareSheet.tsx#L182-L1075), [socialExport.ts](../src/lib/socialExport.ts#L269-L277)
   - **Fix:** Move published stories & screenshots to R2 with 90–365 day TTL + styled HTML 410 expiry page ("Open Loom"); disclose link lifespan in `ShareSheet`; add editable post caption, `"Copy Markdown / Embed"` button, `X_LINK_WEIGHT` (23-char) accurate counter, Mastodon instance quick-picks, and Desktop/Android NeoSpace handoff; allow approved native shell origins (`tauri.localhost`, `capacitor://localhost`) in `storyMutationAuthorized` without requiring `Sec-Fetch-Site`.
   - **Done when:** Shared links don't silently vanish after 7 days with plain-text 404s, native shells publish cleanly without `403`, and blog/social copy tools are accurate.
@@ -327,7 +327,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add an optional resample/regularize step (`daily | weekly | monthly`) in `chartForecast` so market/sensor gaps don't fail forecasting; allow plotting forecasts on `area`/`bar`/`scatter`; display `r`/`R²`/slope on `scatter` charts (not just `line`) with optional per-series regression; extend `comparePrevious` to `"off" | "half" | "yoy" | "mom" | "wow"`.
   - **Done when:** Weekday-only financial series forecast cleanly, scatter trends show `R²`, and temporal charts support true YoY/MoM overlays.
 
-- [ ] **3.17** `[P2 | M | Chart Reading]` **Expand "At a glance" (`ChartReading`) beyond 7 kinds + add facet & comparison summaries**
+- [x] **3.17** `[P2 | M | Chart Reading]` **Expand "At a glance" (`ChartReading`) beyond 7 kinds + add facet & comparison summaries**
   - **Files:** [chartReading.ts](../src/lib/chartReading.ts#L26-L128), [ChartReading.tsx](../src/components/ChartReading.tsx)
   - **Fix:** Add reading builders for `lollipop`, `dumbbell`, `slope`, `waterfall`, `pareto`, `funnel`, `treemap`, `heatmap`, `pyramid`, and `dataCube`; support facet summaries ("Top/bottom facet") and `comparePrevious` Δ% readouts; add top-3 concentration share and overall slope/CAGR on bar/line readings.
   - **Done when:** At least 17 core chart kinds plus faceted/comparison charts produce accurate, pinnable At a glance cards.

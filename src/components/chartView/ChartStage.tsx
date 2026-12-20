@@ -1126,6 +1126,18 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           pinnedTooltips={pinnedTooltips}
           stickyTooltip={stickyTooltip}
           stageRect={containerRef.current?.getBoundingClientRect() ?? null}
+          onFilterMark={
+            hoverMark?.match?.length && sampleRows?.columns?.length
+              ? () => {
+                  const [ci, val] = hoverMark.match[0]!;
+                  const col = sampleRows.columns[ci];
+                  if (!col) return;
+                  const st = useLoomStore.getState();
+                  st.setTableColumnFilters({ ...st.tableColumnFilters, [col]: val });
+                  st.setToast(`Filtered by ${col} = ${val}`);
+                }
+              : undefined
+          }
           onPin={() => {
             if (!hoverMark || !hoverTip) return;
             const wasPinned = !!hoverRef && pinnedTooltips.some((t: { chartId: string; ref: Parameters<typeof sameMark>[0] }) => t.chartId === activeChart?.id && sameMark(t.ref, hoverRef));

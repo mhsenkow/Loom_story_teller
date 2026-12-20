@@ -1077,13 +1077,40 @@ function ShareSheetBody() {
         {dest({ label: "Email", hint: "Caption + link", onClick: openEmail, disabled: !linkReady, compact: true })}
       </div>
       <p className="mt-2 px-1 text-2xs text-loom-muted">
-        {link ? "Same chart. The link carries the picture." : busy === "share" ? "Preparing the link…" : "The picture is ready. The link didn’t publish."}
+        {link ? "Same chart. The link carries the picture and stays live for 90 days." : busy === "share" ? "Preparing the link…" : "The picture is ready. The link didn’t publish."}
       </p>
-      <div className="flex items-center gap-3 px-1">
+      <div className="flex items-center gap-3 px-1 flex-wrap">
         {link ? (
-          <button type="button" onClick={handleShareLink} className="text-2xs text-loom-accent min-h-9 text-left">
-            {copied === "link" ? "Link copied" : "Copy link"}
-          </button>
+          <>
+            <button type="button" onClick={handleShareLink} className="text-2xs text-loom-accent min-h-9 text-left">
+              {copied === "link" ? "Link copied" : "Copy link"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const md = `[${caption || "Loom chart"}](${link})`;
+                void copyTextToClipboard(md).then((ok) => {
+                  if (ok) useLoomStore.getState().setToast("Copied Markdown link");
+                });
+              }}
+              className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
+            >
+              Copy Markdown
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const safeTitle = (caption || "Loom chart").replace(/"/g, "&quot;");
+                const iframe = `<iframe src="${link}" title="${safeTitle}" width="800" height="500" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
+                void copyTextToClipboard(iframe).then((ok) => {
+                  if (ok) useLoomStore.getState().setToast("Copied embed snippet");
+                });
+              }}
+              className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
+            >
+              Copy embed
+            </button>
+          </>
         ) : busy !== "share" ? (
           <button type="button" onClick={handleShare} className="text-2xs text-loom-accent min-h-9 text-left">
             Try the link again

@@ -31,6 +31,7 @@ export function ChartTooltipCard({
   axisFontSize,
   pinned = false,
   onPin,
+  onFilterMark,
   markPinned = false,
   announce = true,
 }: {
@@ -45,6 +46,8 @@ export function ChartTooltipCard({
   pinned?: boolean;
   /** Pin / unpin the mark this readout describes (touch + sheet presentations). */
   onPin?: () => void;
+  /** Cross-filter the workspace by this mark's category/value. */
+  onFilterMark?: () => void;
   /** The described mark is already pinned (button reads “Unpin”). */
   markPinned?: boolean;
   /** Speak updates as a live status; off when the host announces (e.g. keyboard steps) itself. */
@@ -147,6 +150,17 @@ export function ChartTooltipCard({
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">{body}</div>
+        {interactive && onFilterMark && (
+          <button
+            type="button"
+            onClick={onFilterMark}
+            className="shrink-0 min-h-8 px-2 -mt-1 text-2xs font-medium rounded border border-loom-border text-loom-text hover:border-loom-accent hover:text-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
+            aria-label="Filter by mark"
+            title="Filter chart and table by this mark (or Shift+click)"
+          >
+            Filter
+          </button>
+        )}
         {interactive && onPin && (
           <button
             type="button"
