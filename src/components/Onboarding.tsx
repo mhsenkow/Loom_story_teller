@@ -218,7 +218,9 @@ export function Onboarding() {
   const [categoryFilter, setCategoryFilter] = useState(
     initialBrowse.categoryFilter,
   );
-  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [subjectFilter, setSubjectFilter] = useState(
+    initialBrowse.subjectFilter,
+  );
   const [hideReady, setHideReady] = useState(() => {
     try {
       return typeof window !== "undefined" && !!window.localStorage.getItem(DISCOVER_SEEN_KEY);
@@ -277,6 +279,7 @@ export function Onboarding() {
     browseRef.current = {
       search,
       categoryFilter,
+      subjectFilter,
       chartFilter,
       sourceFilter,
       settingFilter,
@@ -291,6 +294,7 @@ export function Onboarding() {
   }, [
     search,
     categoryFilter,
+    subjectFilter,
     chartFilter,
     sourceFilter,
     settingFilter,
@@ -883,6 +887,7 @@ export function Onboarding() {
   /** Nothing to clear: every story left comes from a source the user hid (sort order doesn't narrow). */
   const onlyHiddenSourcesLeft =
     categoryFilter === "all" &&
+    subjectFilter === "all" &&
     chartFilter === "all" &&
     sourceFilter === "all" &&
     settingFilter === "all" &&

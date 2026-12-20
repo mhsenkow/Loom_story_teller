@@ -88,6 +88,7 @@ export function DiveChipInput({
 
   return (
     <div className="relative flex-1 min-w-0">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- click delegates focus to the nested text input */}
       <div
         className="loom-input flex flex-wrap items-center gap-1 px-1 py-0.5 min-h-7 cursor-text"
         onClick={() => inputRef.current?.focus()}

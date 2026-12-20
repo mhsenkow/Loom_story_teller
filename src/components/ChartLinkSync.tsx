@@ -122,6 +122,7 @@ export function ChartLinkSync() {
               id: `rl-link-${i}`,
               axis: r.axis,
               value: r.value,
+              ...(r.value2 != null && Number.isFinite(r.value2) ? { value2: r.value2 } : {}),
               label: r.label ?? "",
             })),
           }

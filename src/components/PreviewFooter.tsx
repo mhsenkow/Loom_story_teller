@@ -309,8 +309,14 @@ export function PreviewFooter() {
                             onDragStart={(e) => handleDragStart(e, col)}
                             onClick={() => toggleSort(col)}
                             onDoubleClick={() => onTokenActivate(col)}
-                            aria-label={`${col}${sorted ? `, sorted ${sortDir === "asc" ? "ascending" : "descending"}` : ""}. Drag to chart fields or double-click to assign`}
-                            title={`${col} — click sort · drag to Fields · double-click assign`}
+                            onKeyDown={(e) => {
+                              if (e.shiftKey && e.key === "Enter") {
+                                e.preventDefault();
+                                onTokenActivate(col);
+                              }
+                            }}
+                            aria-label={`${col}${sorted ? `, sorted ${sortDir === "asc" ? "ascending" : "descending"}` : ""}. Drag to chart fields, double-click, or press Shift+Enter to assign`}
+                            title={`${col} — click sort · drag to Fields · double-click / Shift+Enter assign`}
                             className={`
                               group inline-flex items-center gap-1 max-w-[11rem] px-1.5 py-1 rounded-md text-2xs font-semibold uppercase tracking-wider
                               cursor-grab active:cursor-grabbing transition-colors border

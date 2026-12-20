@@ -33,12 +33,34 @@ export default defineConfig([
           destructuredArrayIgnorePattern: "^_",
         },
       ],
-      // jsx-a11y via eslint-config-next/core-web-vitals (LOOM-483) — ratchet on new UI:
-      "jsx-a11y/control-has-associated-label": "warn",
-      "jsx-a11y/click-events-have-key-events": "warn",
-      "jsx-a11y/no-static-element-interactions": "warn",
+      // jsx-a11y via eslint-config-next/core-web-vitals (LOOM-483 / Wave 2A 5.10) — enforced as errors:
+      "jsx-a11y/control-has-associated-label": [
+        "error",
+        {
+          // Inputs/textareas are properly checked by label-has-associated-control (which understands htmlFor).
+          ignoreElements: [
+            "audio",
+            "canvas",
+            "embed",
+            "input",
+            "textarea",
+            "option",
+            "td",
+            "tr",
+            "video",
+          ],
+        },
+      ],
+      "jsx-a11y/label-has-associated-control": [
+        "error",
+        {
+          controlComponents: ["AnalysisNumberInput"],
+        },
+      ],
+      "jsx-a11y/click-events-have-key-events": "error",
+      "jsx-a11y/no-static-element-interactions": "error",
       "no-restricted-syntax": [
-        "warn",
+        "error",
         {
           selector:
             "CallExpression[callee.name='useLoomStore'][arguments.length=0]",

@@ -2,21 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearDiscoverStoryCache,
-  retainDiscoverFeed,
   scanDiscoverStories,
   stopDiscoverProbes,
-  getDiscoverStoryCache,
-  setDiscoverStoryCache,
   refreshDiscoverStories,
 } from "../discoverStories";
-import {
-  sourceSnapshot,
-  sourceStart,
-  sourceStatus,
-  sourceStop,
-} from "../tauri";
+import { sourceStart, sourceStatus } from "../tauri";
 import type { SourceKind } from "../sourceRegistry";
-import { SOURCE_EXPLORE_ROWS } from "../sourceRegistry";
 
 vi.mock("../tauri", async (original) => ({
   ...(await original<typeof import("../tauri")>()),

@@ -11,6 +11,7 @@ export interface DiscoverBrowseState {
   search: string;
   settingFilter: DiscoverSettingFilter;
   categoryFilter: string;
+  subjectFilter: string;
   chartFilter: string;
   sourceFilter: string;
   sortMode: DiscoverSort;
@@ -25,6 +26,7 @@ export const DEFAULT_DISCOVER_BROWSE: DiscoverBrowseState = {
   search: "",
   settingFilter: "all",
   categoryFilter: "all",
+  subjectFilter: "all",
   chartFilter: "all",
   sourceFilter: "all",
   sortMode: "score",
@@ -43,6 +45,7 @@ export function readDiscoverBrowseState(): DiscoverBrowseState {
     for (const key of [
       "search",
       "categoryFilter",
+      "subjectFilter",
       "chartFilter",
       "sourceFilter",
     ] as const)

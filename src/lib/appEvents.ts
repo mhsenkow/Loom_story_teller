@@ -9,6 +9,11 @@ export type HelpRequestDetail = {
   feedbackBody?: string;
 };
 
+/** Keep in sync with `CHANGELOG[0]` in `changelog.ts` (enforced by `changelog.test.ts`). */
+export const LATEST_RELEASE_ID = "2026-12-12-pass5";
+export const LATEST_RELEASE_DATE = "2026-12-12";
+export const WHATS_NEW_SEEN_KEY = "loom-whats-new-seen";
+
 /** Ask the What's new modal to open (from Settings, Help, the sidebar…). */
 export function requestWhatsNew(): void {
   if (typeof window === "undefined") return;

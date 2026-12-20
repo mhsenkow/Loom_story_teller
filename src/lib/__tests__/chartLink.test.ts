@@ -342,4 +342,48 @@ describe("chart links", () => {
     const tampered = decodeChartLink(`chart=${b64urlEncode(JSON.stringify(raw))}`)!;
     expect(tampered.pins).toHaveLength(1);
   });
+
+  it("round-trips normalizeBaseKey, corrMethod, and shaded refLines.value2", () => {
+    const lineRec: ChartRecommendation = {
+      id: "l1",
+      kind: "line",
+      title: "Indexed",
+      subtitle: "",
+      score: 1,
+      spec: {},
+      xField: "day",
+      yField: "val",
+      colorField: null,
+      seriesNormalize: "index100",
+      normalizeBaseKey: "2024-01-01",
+    };
+    const link = chartLinkFromState({
+      selectedFile: { path: "stream://debt", name: "debt" },
+      activeChart: lineRec,
+      customRefLines: {
+        l1: [{ id: "rl-1", axis: "y", value: 10, value2: 25, label: "Target band" }],
+      },
+    })!;
+    const decoded = decodeChartLink(encodeChartLink(link))!;
+    expect(decoded.chart.normalizeBaseKey).toBe("2024-01-01");
+    expect(decoded.refLines).toEqual([{ axis: "y", value: 10, value2: 25, label: "Target band" }]);
+
+    const corrRec: ChartRecommendation = {
+      id: "cm1",
+      kind: "corrMatrix",
+      title: "Corr",
+      subtitle: "",
+      score: 1,
+      spec: {},
+      xField: "a",
+      yField: "b",
+      colorField: null,
+      corrMethod: "spearman",
+    };
+    const corrLink = chartLinkFromState({
+      selectedFile: { path: "mock://sales.csv", name: "sales.csv" },
+      activeChart: corrRec,
+    })!;
+    expect(decodeChartLink(encodeChartLink(corrLink))!.chart.corrMethod).toBe("spearman");
+  });
 });

@@ -17,7 +17,7 @@ import { THEMES, THEME_LABEL, UI_CHROMES, UI_CHROME_LABEL, normalizeTheme, type 
 import { FONT_CHOICES, chartFontStack, resolveChartFontFamily } from "@/lib/fontCatalog";
 import { FontPicker } from "@/components/FontPicker";
 import { requestDiscoverScan, getDiscoverScanSummary } from "@/lib/discoverStories";
-import { CHANGELOG, requestHelp, requestWhatsNew } from "@/lib/changelog";
+import { LATEST_RELEASE_DATE, requestHelp, requestWhatsNew } from "@/lib/appEvents";
 import { getOllamaConfig, setOllamaConfig, isOllamaConfigured, listOllamaModels } from "@/lib/ollama";
 import { useEffect, useState } from "react";
 
@@ -59,7 +59,7 @@ export default function SettingsTab() {
       <CommunitySettings />
       <div>
         <h3 className="text-sm font-semibold text-loom-text mb-1">What’s new</h3>
-        <p className="text-2xs text-loom-muted mb-2">Recent features and fixes{CHANGELOG[0] ? ` · latest ${CHANGELOG[0].date}` : ""}.</p>
+        <p className="text-2xs text-loom-muted mb-2">Recent features and fixes · latest {LATEST_RELEASE_DATE}.</p>
         <button type="button" className="loom-btn-ghost text-xs py-1.5 px-3 border border-loom-border" onClick={requestWhatsNew}>
           See what’s new
         </button>
@@ -231,10 +231,10 @@ export default function SettingsTab() {
           </Button>
           <WorkspaceBackupControls />
           <Button variant="danger" size="sm" className="w-full justify-center min-h-11" onClick={() => {
-            if (typeof window !== "undefined" && !window.confirm("Clear saved uploads and linked folder access on this device?")) return;
-            void clearRetainedLocalData().then(() => setToast("Cleared retained uploads & linked folder access"));
+            if (typeof window !== "undefined" && !window.confirm("Reset all local data on this device? This clears saved uploads, linked folder access, preferences, dashboards, saved views, and local monitors.")) return;
+            void clearRetainedLocalData().then(() => setToast("Reset all local data on this device"));
           }}>
-            Clear retained browser data
+            Reset all local data
           </Button>
         </div>
       </div>

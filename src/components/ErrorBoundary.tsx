@@ -4,9 +4,9 @@
 
 "use client";
 
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { deployMismatchFromError, markReloadOnce } from "@/lib/deployVersionGuard";
-import { requestHelp } from "@/lib/changelog";
+import { requestHelp } from "@/lib/appEvents";
 import { useLoomStore } from "@/lib/store";
 import { viewModeName } from "@/lib/viewModes";
 
@@ -29,7 +29,12 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // Privacy-safe render crash log (message + component stack only; never dataset rows).
+    console.error("[loom:render-error]", {
+      message: error.message,
+      componentStack: info.componentStack?.slice(0, 2000),
+    });
     this.props.onError?.(error);
   }
 

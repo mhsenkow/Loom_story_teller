@@ -13,12 +13,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { useLoomStore } from "@/lib/store";
 import {
-  CHANGELOG,
+  LATEST_RELEASE_ID,
   WHATS_NEW_SEEN_KEY,
-  latestRelease,
-  unseenReleases,
-  type ChangelogRelease,
-} from "@/lib/changelog";
+} from "@/lib/appEvents";
+import type { ChangelogRelease } from "@/lib/changelog";
 import { DISCOVER_SEEN_KEY } from "@/lib/discoverStories";
 import { getLastSession } from "@/lib/persist";
 import { resolveStartupIntent, shouldOpenOnboarding } from "@/lib/startupIntent";
@@ -59,10 +57,8 @@ const HAD_HISTORY_AT_LOAD =
   typeof window !== "undefined" && HISTORY_KEYS.some((k) => readStorage(k) != null);
 
 function markSeen(): void {
-  const latest = latestRelease();
-  if (!latest) return;
   try {
-    window.localStorage.setItem(WHATS_NEW_SEEN_KEY, latest.id);
+    window.localStorage.setItem(WHATS_NEW_SEEN_KEY, LATEST_RELEASE_ID);
   } catch {
     /* private mode — it'll just show again next visit */
   }
@@ -78,36 +74,47 @@ function formatDate(iso: string): string {
 export function WhatsNew() {
   const open = useLoomStore((s) => s.whatsNewOpen);
   const setOpen = useLoomStore((s) => s.setWhatsNewOpen);
+  /** Full changelog loaded lazily only when What's new actually opens. */
+  const [releases, setReleases] = useState<ChangelogRelease[] | null>(null);
   /** Releases flagged "New" (auto-open) — empty when browsing from a link. */
   const [fresh, setFresh] = useState<ChangelogRelease[]>([]);
   /** The discover sheet is queued behind this one — offer a direct hand-off. */
   const [discoverNext, setDiscoverNext] = useState(false);
 
+  const loadChangelog = useCallback(async (seenId: string | null | "browse") => {
+    const mod = await import("@/lib/changelog");
+    setReleases(mod.CHANGELOG);
+    if (seenId === "browse") {
+      setFresh([]);
+    } else {
+      const latest = mod.latestRelease();
+      setFresh(seenId ? mod.unseenReleases(seenId) : latest ? [latest] : []);
+    }
+  }, []);
+
   // Decide on mount, synchronously enough that Onboarding (which waits a tick) sees the flag.
   useEffect(() => {
-    const latest = latestRelease();
-    if (!latest) return;
     const seen = readStorage(WHATS_NEW_SEEN_KEY);
-    if (seen === latest.id) return;
+    if (seen === LATEST_RELEASE_ID) return;
     if (!seen && !HAD_HISTORY_AT_LOAD) {
       markSeen(); // first visit: skip the changelog, go straight to discover
       return;
     }
-    // Visitors from before the changelog existed only need the latest release.
-    setFresh(seen ? unseenReleases(seen) : [latest]);
     setDiscoverNext(discoverOpensNext());
     setOpen(true);
-  }, [setOpen]);
+    void loadChangelog(seen);
+  }, [setOpen, loadChangelog]);
 
   useEffect(() => {
     const onRequest = () => {
       setFresh([]);
       setDiscoverNext(false);
       setOpen(true);
+      void loadChangelog("browse");
     };
     window.addEventListener("loom-whats-new", onRequest);
     return () => window.removeEventListener("loom-whats-new", onRequest);
-  }, [setOpen]);
+  }, [setOpen, loadChangelog]);
 
   const close = useCallback(() => {
     markSeen();
@@ -117,8 +124,10 @@ export function WhatsNew() {
   const primaryRef = useRef<HTMLButtonElement>(null);
 
   const freshIds = new Set(fresh.map((r) => r.id));
-  const highlighted = fresh.length ? fresh : CHANGELOG.slice(0, 1);
-  const earlier = CHANGELOG.filter((r) => !highlighted.includes(r));
+  const allReleases = releases ?? [];
+  const highlighted = fresh.length ? fresh : allReleases.slice(0, 1);
+  const earlier = allReleases.filter((r) => !highlighted.includes(r));
+  const lead = highlighted[0];
 
   return (
     <Dialog
@@ -140,10 +149,10 @@ export function WhatsNew() {
               {fresh.length ? "New in Loom" : "What’s new"}
             </p>
             <h2 id="whats-new-title" className="text-lg font-semibold text-loom-text tracking-tight leading-snug mt-0.5">
-              {highlighted[0]!.title}
+              {lead?.title ?? "Loading updates…"}
             </h2>
-            {highlighted[0]!.summary && (
-              <p className="text-sm text-loom-muted leading-relaxed mt-1">{highlighted[0]!.summary}</p>
+            {lead?.summary && (
+              <p className="text-sm text-loom-muted leading-relaxed mt-1">{lead.summary}</p>
             )}
           </div>
           <button

@@ -49,6 +49,8 @@ function clearExtraLocalStorageKeys(): void {
       if (!k) continue;
       if (
         k === "loom-monitors" ||
+        k === "loom-monitor-device" ||
+        k === "loom-monitor-webhook" ||
         k.startsWith("loom-social") ||
         k.startsWith("loom-source-snapshot:") ||
         k.startsWith("loom-col-widths:")
@@ -221,6 +223,7 @@ export function createUiSlice(set: Setter, get: Getter, initialState: Record<str
       clearPersistedPreferences();
       clearPersistedSessionKeys();
       clearExtraLocalStorageKeys();
+      get().hydrateMonitors({ monitors: [], checks: {}, alerts: [], moments: [], dismissedMoments: [] });
       get().resetPreferencesInStore();
       get().resetWorkspace();
     },

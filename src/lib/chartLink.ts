@@ -65,6 +65,8 @@ export interface ChartLinkChart {
   rollingWindow?: 7 | 30;
   yScale?: "linear" | "log" | "symlog";
   seriesNormalize?: "index100" | "zscore";
+  normalizeBaseKey?: string;
+  corrMethod?: "pearson" | "spearman";
   residualOverlay?: boolean;
   anomalyHighlight?: boolean;
   bumpMode?: "rank" | "delta";
@@ -107,8 +109,8 @@ export interface ChartLink {
   pins?: ChartLinkPin[];
   /** Legend/series isolate (Pass III). */
   focusedSeries?: string | null;
-  /** User reference lines: axis + value + optional label. */
-  refLines?: { axis: "x" | "y"; value: number; label?: string }[];
+  /** User reference lines: axis + value (+ optional value2 for shaded range band) + optional label. */
+  refLines?: { axis: "x" | "y"; value: number; value2?: number; label?: string }[];
   /** Canvas note positions (normalized 0–1). */
   annotations?: ChartLinkAnnotation[];
   /** Line analysis overlay config + optional timeline events. */
@@ -140,7 +142,7 @@ export interface ChartLinkState {
   appSettings?: Pick<AppSettings, "chartAspect" | "chartDevice">;
   pinnedTooltips?: { chartId: string; ref: { fields: [string, string][] }; columns: string[]; row: (string | number | boolean | null)[] }[];
   focusedSeries?: string | null;
-  customRefLines?: Record<string, { id: string; axis: "x" | "y"; value: number; label: string }[]>;
+  customRefLines?: Record<string, { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[]>;
   chartAnnotations?: Record<string, ChartLinkAnnotation[]>;
   smartResults?: { analysis?: TimeSeriesAnalysis | null } | null;
 }
@@ -198,6 +200,8 @@ const LINK_OPTION_FIELDS = [
   "rollingWindow",
   "yScale",
   "seriesNormalize",
+  "normalizeBaseKey",
+  "corrMethod",
   "residualOverlay",
   "anomalyHighlight",
   "bumpMode",
@@ -218,6 +222,8 @@ function linkChartOptions(
     rollingWindow: rec.rollingWindow === 7 || rec.rollingWindow === 30 ? rec.rollingWindow : undefined,
     yScale: rec.yScale && rec.yScale !== "linear" ? rec.yScale : undefined,
     seriesNormalize: rec.seriesNormalize === "index100" || rec.seriesNormalize === "zscore" ? rec.seriesNormalize : undefined,
+    normalizeBaseKey: str(rec.normalizeBaseKey),
+    corrMethod: rec.corrMethod === "spearman" ? "spearman" : undefined,
     residualOverlay: rec.residualOverlay || undefined,
     anomalyHighlight: rec.anomalyHighlight || undefined,
     bumpMode: rec.bumpMode === "delta" || rec.bumpMode === "rank" ? rec.bumpMode : undefined,
@@ -292,6 +298,7 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
       return lines.slice(0, 8).map((r) => ({
         axis: r.axis === "x" ? ("x" as const) : ("y" as const),
         value: r.value,
+        ...(r.value2 != null && Number.isFinite(r.value2) ? { value2: r.value2 } : {}),
         ...(r.label?.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
       }));
     })(),
@@ -386,6 +393,8 @@ const CHART_KEYS: [keyof ChartLinkChart, string][] = [
   ["rollingWindow", "rw"],
   ["yScale", "ys"],
   ["seriesNormalize", "sn"],
+  ["normalizeBaseKey", "nb"],
+  ["corrMethod", "cm"],
   ["residualOverlay", "ro"],
   ["anomalyHighlight", "ah"],
   ["bumpMode", "bm"],
@@ -481,6 +490,8 @@ export function decodeChartLink(hash: string): ChartLink | null {
       f === "rollingWindow" ||
       f === "yScale" ||
       f === "seriesNormalize" ||
+      f === "normalizeBaseKey" ||
+      f === "corrMethod" ||
       f === "residualOverlay" ||
       f === "anomalyHighlight" ||
       f === "bumpMode" ||
@@ -505,6 +516,9 @@ export function decodeChartLink(hash: string): ChartLink | null {
   if (cr.rw === 7 || cr.rw === 30) chart.rollingWindow = cr.rw;
   if (cr.ys === "log" || cr.ys === "symlog" || cr.ys === "linear") chart.yScale = cr.ys;
   if (cr.sn === "index100" || cr.sn === "zscore") chart.seriesNormalize = cr.sn;
+  const nb = field(cr.nb, 120);
+  if (nb) chart.normalizeBaseKey = nb;
+  if (cr.cm === "spearman" || cr.cm === "pearson") chart.corrMethod = cr.cm;
   if (cr.ro === true) chart.residualOverlay = true;
   if (cr.ah === true) chart.anomalyHighlight = true;
   if (cr.bm === "delta" || cr.bm === "rank") chart.bumpMode = cr.bm;
@@ -548,6 +562,7 @@ export function decodeChartLink(hash: string): ChartLink | null {
       lines.push({
         axis: r.axis,
         value: r.value,
+        ...(typeof r.value2 === "number" && Number.isFinite(r.value2) ? { value2: r.value2 } : {}),
         ...(typeof r.label === "string" && r.label.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
       });
     }
@@ -660,6 +675,8 @@ export function restoreChartRec(
       rollingWindow: c.rollingWindow ?? null,
       yScale: c.yScale ?? null,
       seriesNormalize: c.seriesNormalize ?? null,
+      normalizeBaseKey: c.normalizeBaseKey ?? null,
+      corrMethod: c.corrMethod ?? null,
       residualOverlay: c.residualOverlay ?? null,
       anomalyHighlight: c.anomalyHighlight ?? null,
       bumpMode: c.bumpMode ?? null,

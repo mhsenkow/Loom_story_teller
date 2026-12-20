@@ -2868,7 +2868,17 @@ const catalogProxyWorker = {
       if (/^\/(?:plot|s|p)\//.test(url.pathname)) {
         return json({ error: "Invalid story id" }, 400);
       }
-    } catch {
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: "worker_error",
+          requestId,
+          path: url.pathname,
+          method: request.method,
+          err: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
+        }),
+      );
       return json({ error: "Request failed", requestId }, 502);
     }
 

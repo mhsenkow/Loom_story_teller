@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { CHANGELOG, latestRelease, unseenReleases } from "../changelog";
+import { CHANGELOG, WHATS_NEW_SEEN_KEY, latestRelease, unseenReleases } from "../changelog";
+import {
+  LATEST_RELEASE_DATE,
+  LATEST_RELEASE_ID,
+  WHATS_NEW_SEEN_KEY as APP_EVENTS_SEEN_KEY,
+} from "../appEvents";
 
 describe("changelog", () => {
   it("is newest-first with unique ids (the seen marker relies on id order)", () => {
@@ -30,5 +35,11 @@ describe("changelog", () => {
         expect(item.detail, `${release.id} ${item.title}`).not.toMatch(devJargon);
       }
     }
+  });
+
+  it("keeps appEvents LATEST_RELEASE constants synced with CHANGELOG[0]", () => {
+    expect(LATEST_RELEASE_ID).toBe(CHANGELOG[0]?.id);
+    expect(LATEST_RELEASE_DATE).toBe(CHANGELOG[0]?.date);
+    expect(APP_EVENTS_SEEN_KEY).toBe(WHATS_NEW_SEEN_KEY);
   });
 });

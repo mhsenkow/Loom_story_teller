@@ -872,85 +872,11 @@ pub async fn fetch_uk_data_recent_csv(
 
 const GITHUB_REPO: &str = "mhsenkow/Loom_story_teller";
 const GITHUB_BODY_MAX: usize = 65_536;
+const DEFAULT_FEEDBACK_WORKER_ORIGIN: &str = "https://loom.ibm.io";
 
-fn decode_feedback_png(b64: &str) -> Result<Vec<u8>, String> {
-    let payload = b64
-        .strip_prefix("data:image/png;base64,")
-        .or_else(|| b64.strip_prefix("data:image/jpeg;base64,"))
-        .unwrap_or(b64);
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD
-        .decode(payload.trim())
-        .map_err(|e| format!("Invalid screenshot encoding: {}", e))
-}
-
-async fn upload_feedback_screenshot(
-    client: &reqwest::Client,
-    token: &str,
-    png: &[u8],
-) -> Result<String, String> {
-    use base64::Engine;
-    let path = format!(
-        ".loom-feedback/{}.png",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    );
-    let content = base64::engine::general_purpose::STANDARD.encode(png);
-    let res = client
-        .put(format!(
-            "https://api.github.com/repos/{}/contents/{}",
-            GITHUB_REPO, path
-        ))
-        .header("Accept", "application/vnd.github+json")
-        .header("Authorization", format!("Bearer {}", token))
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .json(&serde_json::json!({
-            "message": "Loom feedback screenshot",
-            "content": content,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Screenshot upload failed: {}", e))?;
-    if !res.status().is_success() {
-        let status = res.status();
-        let text = res.text().await.unwrap_or_default();
-        return Err(format!("Screenshot upload {}: {}", status, text));
-    }
-    let json: Value = res
-        .json()
-        .await
-        .map_err(|e| format!("Screenshot upload response: {}", e))?;
-    json.pointer("/content/download_url")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "Screenshot upload missing download_url".to_string())
-}
-
-async fn github_issue_body(
-    client: &reqwest::Client,
-    token: &str,
-    body: &str,
-    image_base64: Option<String>,
-) -> String {
-    let Some(b64) = image_base64.filter(|s| !s.trim().is_empty()) else {
-        return body.to_string();
-    };
-    match decode_feedback_png(&b64) {
-        Ok(bytes) => match upload_feedback_screenshot(client, token, &bytes).await {
-            Ok(url) => format!("{}\n\n![screenshot]({})", body.trim(), url),
-            Err(e) => {
-                log::warn!(target: "loom", "feedback screenshot: {e}");
-                format!("{}\n\n_Screenshot omitted ({})._", body.trim(), e)
-            }
-        },
-        Err(e) => format!("{}\n\n_Screenshot omitted ({})._", body.trim(), e),
-    }
-}
-
-/// Create a GitHub issue (feedback). Requires GITHUB_TOKEN env to be set.
-/// Returns the new issue URL on success.
+/// Submit feedback through the Loom Worker (avoids committing binary PNGs to git).
+/// Falls back to a text-only direct GitHub issue POST when `GITHUB_TOKEN` is set
+/// and the Worker is unreachable.
 #[tauri::command]
 pub async fn create_github_issue(
     http: State<'_, LoomHttp>,
@@ -958,16 +884,61 @@ pub async fn create_github_issue(
     body: String,
     image_base64: Option<String>,
 ) -> Result<String, String> {
+    let client = http.client();
+    let origin = std::env::var("LOOM_WORKER_ORIGIN")
+        .ok()
+        .map(|s| s.trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_FEEDBACK_WORKER_ORIGIN.to_string());
+
+    let worker_payload = serde_json::json!({
+        "title": title,
+        "body": body,
+        "imageBase64": image_base64.clone().filter(|s| !s.trim().is_empty()),
+        "kind": "desktop-feedback",
+    });
+    if let Ok(res) = client
+        .post(format!("{origin}/api/feedback"))
+        .header("Origin", "https://loom.ibm.io")
+        .json(&worker_payload)
+        .send()
+        .await
+    {
+        if res.status().is_success() {
+            if let Ok(json) = res.json::<Value>().await {
+                if let Some(url) = json
+                    .get("url")
+                    .or_else(|| json.get("html_url"))
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.to_string());
+                }
+            }
+        } else {
+            log::warn!(
+                target: "loom",
+                "worker feedback returned HTTP {}",
+                res.status()
+            );
+        }
+    }
+
     let token = std::env::var("GITHUB_TOKEN").map_err(|_| {
-        "GITHUB_TOKEN not set. Open the issue link to submit feedback in the browser.".to_string()
+        "Couldn't submit feedback through loom.ibm.io and GITHUB_TOKEN is not set. Open the issue link to submit in the browser.".to_string()
     })?;
 
-    let client = http.client();
-    let body_with_image = github_issue_body(client, &token, &body, image_base64).await;
-    if body_with_image.len() > GITHUB_BODY_MAX {
+    let body_text = if image_base64.is_some_and(|s| !s.trim().is_empty()) {
+        format!(
+            "{}\n\n_Screenshot omitted on direct fallback (not committed to git)._",
+            body.trim()
+        )
+    } else {
+        body
+    };
+    if body_text.len() > GITHUB_BODY_MAX {
         return Err(format!(
             "Issue body too large ({} chars). Shorten the description.",
-            body_with_image.len()
+            body_text.len()
         ));
     }
 
@@ -981,7 +952,7 @@ pub async fn create_github_issue(
         .header("X-GitHub-Api-Version", "2022-11-28")
         .json(&serde_json::json!({
             "title": title,
-            "body": body_with_image,
+            "body": body_text,
         }))
         .send()
         .await

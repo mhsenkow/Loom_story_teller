@@ -39,7 +39,7 @@ import { fetchDataGovRecentCsv, fetchUkDataRecentCsv, sourceSnapshot, sourceStar
 import { firstCsvResource } from "@/lib/openDataCatalog";
 import { loadWebFileIndex } from "@/lib/webFileStore";
 import { requestLoadRemoteCsv, requestOpenRecentFile } from "@/lib/loomDatasetEvents";
-import { requestWhatsNew } from "@/lib/changelog";
+import { requestWhatsNew } from "@/lib/appEvents";
 import { VISUAL_PRESETS, type VisualPresetId } from "@/lib/lookSystem";
 import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
 import { activeSqlTableName, validateQuery } from "@/lib/queryValidate";

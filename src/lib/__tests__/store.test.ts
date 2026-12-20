@@ -393,4 +393,34 @@ describe("store", () => {
       expect(getState().hoveredRowIndex).toBeNull();
     });
   });
+
+  describe("clearRetainedLocalData", () => {
+    it("clears in-memory monitors alongside dashboards and views", async () => {
+      getState().hydrateMonitors({
+        monitors: [
+          {
+            id: "m1",
+            name: "Quake",
+            decision: "Check USGS",
+            metric: { source: "usgs", agg: "max", column: "magnitude" },
+            rule: { kind: "threshold", above: 6 },
+            confirmChecks: 1,
+            severity: "warning",
+            schedule: { kind: "interval", minutes: 15 },
+            notify: { inApp: true, system: true, cooldownMinutes: 60 },
+            expected: [],
+            enabled: true,
+            createdAt: Date.now(),
+          },
+        ],
+        checks: {},
+        alerts: [],
+      });
+      expect(getState().monitors).toHaveLength(1);
+      await getState().clearRetainedLocalData();
+      expect(getState().monitors).toEqual([]);
+      expect(getState().dashboards).toEqual([]);
+      expect(getState().chartViews).toEqual([]);
+    });
+  });
 });

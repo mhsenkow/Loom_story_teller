@@ -107,7 +107,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Route `DiscoverStoryCard`'s Save action and `SaveButton` through one canonical collection/saved state so `FeedBrowser`, `YourSourcesSettings`, and `Collections` stay in sync; open a compact collection checklist popover (+ `+ New collection`) when tapping `SaveButton` with existing collections instead of silently appending/removing from all.
   - **Done when:** Saving from Discover immediately appears in Collections and `FeedBrowser` Saved filter, and users can choose which collection(s) a source belongs to.
 
-- [ ] **1.15** `[P1 | XS | Discover]` **Persist Discover `subjectFilter` and fix false `onlyHiddenSourcesLeft` empty state**
+- [x] **1.15** `[P1 | XS | Discover]` **Persist Discover `subjectFilter` and fix false `onlyHiddenSourcesLeft` empty state**
   - **Files:** [Onboarding.tsx](../src/components/Onboarding.tsx#L221-L342), [Onboarding.tsx](../src/components/Onboarding.tsx#L885-L891), [discoverBrowseState.ts](../src/lib/discoverBrowseState.ts#L10-L75)
   - **Fix:** Add `subjectFilter` to `DiscoverBrowseState` read/write and add `subjectFilter === "all"` to `onlyHiddenSourcesLeft`.
   - **Done when:** Returning via `← Stories` restores the active subject filter, and an empty subject filter displays "Clear filters" instead of blaming hidden sources.
@@ -132,7 +132,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Include `exportBurnIn.includeTimestamp`, `exportBurnIn.includeHandle`, and debounced `handleText` in the capture `useEffect`; call `setLink(null)` whenever `includeData` or burn-in options change (preventing accidental sharing of a data-bearing URL after unchecking); commit `draftTitle` synchronously before `handleShare`/`handleSave`.
   - **Done when:** Unchecking `Include data` immediately invalidates any prior published link, burn-in toggles update the PNG preview, and editing title + clicking Share immediately uses the new title (DOM test).
 
-- [ ] **1.20** `[P1 | S | A11y & Reset]` **Add keyboard column assignment in `PreviewFooter` & fix destructive `Clear retained browser data` scope**
+- [x] **1.20** `[P1 | S | A11y & Reset]` **Add keyboard column assignment in `PreviewFooter` & fix destructive `Clear retained browser data` scope**
   - **Files:** [PreviewFooter.tsx](../src/components/PreviewFooter.tsx#L303-L318), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx#L235-L240), [uiSlice.ts](../src/lib/store/uiSlice.ts#L43-L61), [uiSlice.ts](../src/lib/store/uiSlice.ts#L210-L226)
   - **Fix:** Add keyboard-accessible column assign (`Shift+Enter` or inline trigger) in `PreviewFooter`; split or align `Clear retained browser data` so its confirmation copy matches exactly what is cleared (and if resetting all local data, also reset in-memory `monitorSlice` so `MonitorRunner` cannot re-write wiped monitors).
   - **Done when:** Keyboard users can assign columns from Preview, and resetting browser data neither surprises users nor leaves stale monitors in Zustand.
@@ -192,7 +192,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Persist title overrides, annotations, ref lines, pins, display toggles, and analysis config on `ChartViewItem`; compute real `columnStats` from `v.snapshotData` on `applyChartView`; protect dashboard-referenced `ChartViewItem`s from the 30-item truncation in `addChartView` and `createStoryDashboard`.
   - **Done when:** Reopening any saved chart view restores annotations/titles/pins with accurate column stats, and creating new story dashboards never orphans slots on older boards.
 
-- [ ] **2.11** `[P0 | S | Share Links]` **Fix silent serialization drops in `chartLink.ts` (`normalizeBaseKey`, `corrMethod`, `refLines[].value2`)**
+- [x] **2.11** `[P0 | S | Share Links]` **Fix silent serialization drops in `chartLink.ts` (`normalizeBaseKey`, `corrMethod`, `refLines[].value2`)**
   - **Files:** [chartLink.ts](../src/lib/chartLink.ts#L266-L359), [ChartPanelEncoding.tsx](../src/components/detail/chartPanel/ChartPanelEncoding.tsx#L1648-L1730)
   - **Fix:** Serialize `normalizeBaseKey`, `corrMethod`, and `refLines[].value2` (shaded reference ranges) in `chartLink.ts`, and add a Vitest roundtrip contract test asserting every `ChartRecommendation` authoring option is covered by `CHART_KEYS`.
   - **Done when:** Sharing a Spearman correlation matrix, custom-base Index-100 line, or shaded reference range restores identically on open.
@@ -487,7 +487,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** (1) Use SHA-256 + `crypto.subtle.timingSafeEqual` for all admin bearer checks; (2) deprecate arbitrary client `payload.html` regex sanitization in favor of `renderStructuredStoryHtml` only; (3) restrict `ntfy` webhooks to `ntfy.sh` (or explicit verified host) and add challenge/strict rate caps on generic JSON webhooks; (4) check paren balance on `SpanKind::Code` only in `sql_policy.rs` and apply `SET enable_external_access = false` on cloned user-query connections; (5) add private-IP SSRF guard and eliminate double-`unique_csv_path` TOCTOU race in desktop `save_csv_to_folder`.
   - **Done when:** All 5 security hardenings have targeted unit/Cargo tests passing.
 
-- [ ] **5.07** `[P0 | S | Desktop Feedback]` **Stop desktop feedback from committing binary PNGs to `main` via GitHub Contents API**
+- [x] **5.07** `[P0 | S | Desktop Feedback]` **Stop desktop feedback from committing binary PNGs to `main` via GitHub Contents API**
   - **Files:** [commands.rs](../src-tauri/src/commands.rs#L942-L990)
   - **Fix:** Route desktop feedback + screenshots through the Worker's `POST /api/feedback` (storing images in R2) and delete `upload_feedback_screenshot` so desktop never needs `contents:write` or bloats git history.
   - **Done when:** Desktop feedback creates a clean GitHub issue via Worker without touching repo files.
@@ -502,12 +502,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Migrate `.xlsx` parsing off `xlsx@0.18.5` (Prototype Pollution CVE-2023-30533, ReDoS CVE-2024-22363) to `read-excel-file`, `exceljs`, or a minimal `fflate`+XML reader; add `npm audit --omit=dev --audit-level=high` to CI.
   - **Done when:** `xlsx@0.18.5` is removed, `.xlsx` multi-sheet tests pass, and `npm audit --omit=dev --audit-level=high` exits 0.
 
-- [ ] **5.10** `[P1 | S | Code Quality]` **Burn down 35 ESLint warnings, lock `--max-warnings=0`, align `eslint-config-next` & promote a11y/store rules**
+- [x] **5.10** `[P1 | S | Code Quality]` **Burn down 35 ESLint warnings, lock `--max-warnings=0`, align `eslint-config-next` & promote a11y/store rules**
   - **Files:** [package.json](../package.json#L25), [eslint.config.mjs](../eslint.config.mjs#L20-L48), [FeedBrowser.tsx](../src/components/sidebar/FeedBrowser.tsx#L609)
   - **Fix:** Fix all 35 remaining ESLint warnings, set `--max-warnings=0` in `package.json` (matching `docs/NEXT_STEPS.md`), align `eslint-config-next` version with `next`, and promote `no-restricted-syntax` (`useLoomStore()` whole-store subscriptions) and `jsx-a11y/*` to `"error"`.
   - **Done when:** `npm run lint` passes with `--max-warnings=0` and zero warnings.
 
-- [ ] **5.11** `[P1 | XS | Bundle Perf]` **Stop eagerly bundling 115 KB `changelog.ts` into core client chunks**
+- [x] **5.11** `[P1 | XS | Bundle Perf]` **Stop eagerly bundling 115 KB `changelog.ts` into core client chunks**
   - **Files:** [changelog.ts](../src/lib/changelog.ts), [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx#L9), [CommandPalette.tsx](../src/components/CommandPalette.tsx#L42), [SettingsTab.tsx](../src/components/detail/SettingsTab.tsx#L20), [WhatsNew.tsx](../src/components/WhatsNew.tsx#L21)
   - **Fix:** Re-point `ErrorBoundary`, `CommandPalette`, and `SettingsTab` to `appEvents.ts` (exporting only a tiny `LATEST_RELEASE_ID` constant) and dynamically `import("@/lib/changelog")` strictly inside `WhatsNew` when opened.
   - **Done when:** `changelog.ts` is absent from initial route chunks and First Load JS drops measurably in `npm run bundle-budget`.
@@ -547,7 +547,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Serve cached `/` for all offline SPA routes (excluding `/api/`, `/s/`, `/plot/`, `/w/`); enforce size cap + post-ingest cleanup on `loom-share-v1`; expand `share_target.accept` to include `.tsv`, `.parquet`, `.xlsx`, `.ndjson` and add PWA `shortcuts` + `file_handlers`; add `public/.well-known/apple-app-site-association` and `assetlinks.json` for native deep links.
   - **Done when:** Offline reloads work on any SPA path, OS Share Sheets accept all 6 Loom formats, and mobile links open the installed native app.
 
-- [ ] **5.19** `[P0 | S | Observability]` **Log Worker `requestId` errors, add opt-in client crash reporting & alert on nightly `feed-health.yml` failures**
+- [x] **5.19** `[P0 | S | Observability]` **Log Worker `requestId` errors, add opt-in client crash reporting & alert on nightly `feed-health.yml` failures**
   - **Files:** [catalog-proxy.ts](../workers/catalog-proxy.ts#L2865-L2867), [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx#L27-L60), [feed-health.yml](../.github/workflows/feed-health.yml#L1-L27)
   - **Fix:** Log structured `{ event: "worker_error", requestId, path, err, stack }` in `catalog-proxy.ts:2865` instead of discarding the caught error; add an opt-in, privacy-safe crash beacon in `ErrorBoundary` (no dataset rows); add an automatic GitHub issue create/update step when nightly `feed-health.yml` fails.
   - **Done when:** Every 502 `requestId` maps to a real stack trace in Cloudflare logs, and broken feeds trigger automatic triage notifications.

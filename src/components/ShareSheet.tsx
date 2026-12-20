@@ -1150,6 +1150,7 @@ function ShareSheetBody() {
   );
 
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- backdrop click dismisses; Escape is handled on window keydown
     <div
       className={`fixed inset-0 z-[120] flex ${overlayAlign} justify-center loom-overlay animate-fade-in ${overlayPad}`}
       onClick={close}

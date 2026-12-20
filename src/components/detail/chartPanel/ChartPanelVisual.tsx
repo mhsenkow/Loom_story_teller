@@ -557,7 +557,7 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                   {chartVisualOverrides.markStroke && (
                     <div className="space-y-2">
                       <div>
-                        <label className="block text-2xs text-loom-muted mb-0.5">Stroke width</label>
+                        <span className="block text-2xs text-loom-muted mb-0.5">Stroke width</span>
                         <input aria-label="Stroke width"
                           type="number"
                           min={0.5}
@@ -585,7 +585,7 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                     <span className="loom-slider-value">{chartVisualOverrides.markJitter ?? 0}</span>
                   </div>
                   <div>
-                    <label className="block text-2xs text-loom-muted mb-1">Size scale</label>
+                    <span className="block text-2xs text-loom-muted mb-1">Size scale</span>
                     <input aria-label="Size scale"
                       type="range"
                       min={0.5}
@@ -736,7 +736,7 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                 )}
               </div>
               <div>
-                <label className="block text-2xs text-loom-muted mb-1">Chart padding (px)</label>
+                <span className="block text-2xs text-loom-muted mb-1">Chart padding (px)</span>
                 <input aria-label="Chart padding (px)"
                   type="range"
                   min={16}
@@ -756,13 +756,13 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                 onMouseEnter={() => focusChromeFromPanel("legend")}
                 onMouseLeave={clearChromeFromPanel}
               >
-                <label className="flex items-center gap-1 text-2xs text-loom-muted mb-1">
+                <div className="flex items-center gap-1 text-2xs text-loom-muted mb-1">
                   Legend / key
                   <EncodingInfoTip
                     label="About legend"
                     text="Use the Arrange icon in the chart tools (beside Refresh), then drag the key (handles resize). Placement is saved in the share link. Or pick a corner here."
                   />
-                </label>
+                </div>
                 <select aria-label="Legend position"
                   value={chartVisualOverrides.legendPosition ?? "auto"}
                   onChange={(e) => {
@@ -831,7 +831,7 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
     atmosphere: () => (<>
 
               <div>
-                <label className="block text-2xs text-loom-muted mb-1">Background</label>
+                <span className="block text-2xs text-loom-muted mb-1">Background</span>
                 <select aria-label="Background"
                   value={chartVisualOverrides.backgroundStyle ?? "default"}
                   onChange={(e) => updateOverride("backgroundStyle", e.target.value)}
@@ -856,7 +856,7 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
               {(activeChart.kind === "scatter" || activeChart.kind === "bubble") && (
                 <details className="rounded-md border border-loom-border/40 px-2 py-1.5">
                   <summary className="text-2xs text-loom-muted cursor-pointer">Advanced · blend mode</summary>
-                  <label className="block text-2xs text-loom-muted mb-1 mt-1">Blend mode</label>
+                  <span className="block text-2xs text-loom-muted mb-1 mt-1">Blend mode</span>
                   <select aria-label="Blend mode"
                     value={chartVisualOverrides.blendMode ?? "source-over"}
                     onChange={(e) => updateOverride("blendMode", e.target.value as GlobalCompositeOperation)}
