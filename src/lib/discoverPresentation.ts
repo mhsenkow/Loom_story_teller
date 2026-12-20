@@ -151,17 +151,19 @@ export function discoverChartSettings(chart: ChartRecommendation): string[] {
   return settings;
 }
 
+import { matchesCatalogSearch } from "./sourceCatalog";
+
 export function matchesDiscoverSearch(
   story: DiscoverStory,
   query: string,
 ): boolean {
-  const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!terms.length) return true;
+  if (!query.trim()) return true;
   const haystack = [
     story.hook,
     story.blurb,
     story.category,
     story.fileName,
+    story.kind,
     story.insight?.label,
     story.insight?.detail,
     DISCOVER_FAMILIES[discoverFamily(story.chartKind)].label,
@@ -175,10 +177,8 @@ export function matchesDiscoverSearch(
     story.chart.zField,
     story.chart.rowField,
     ...discoverChartSettings(story.chart),
-  ]
-    .join(" ")
-    .toLocaleLowerCase();
-  return terms.every((term) => haystack.includes(term));
+  ].join(" ");
+  return matchesCatalogSearch(haystack, query);
 }
 
 /**

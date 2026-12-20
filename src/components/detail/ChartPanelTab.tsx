@@ -66,6 +66,7 @@ import {
 } from "./chartPanel/chartPanelShell";
 import { isGeoMapKind } from "@/lib/geoMapsRec";
 import { isGpuSceneKind } from "@/lib/gpuScenesRec";
+import { auditChartDesign } from "@/lib/chartAudit";
 
 export { ChartPanelLazyFallback };
 
@@ -912,6 +913,11 @@ export default function ChartPanelTab() {
     [vegaOpen, vegaSpec, activeChart],
   );
 
+  const auditIssues = useMemo(
+    () => (activeChart ? auditChartDesign(activeChart, columnStats, chartVisualOverrides, effectiveTheme) : []),
+    [activeChart, columnStats, chartVisualOverrides, effectiveTheme],
+  );
+
   if (!activeChart) {
     return (
       <EmptyState title="No chart selected">Pick a suggestion from the Chart view to start shaping your data.</EmptyState>
@@ -1047,6 +1053,44 @@ export default function ChartPanelTab() {
       {/* Chart authoring sections share one sticky navigation strip. */}
       <div className="sticky top-0 z-10 bg-loom-surface">
       {(chartPanelSection === "encoding" || chartPanelSection === "visual") && <ChartEditToolbar />}
+      {auditIssues.length > 0 && (
+        <details className="border-b border-loom-border bg-loom-surface px-2.5 py-1.5 text-2xs">
+          <summary className="cursor-pointer select-none flex items-center justify-between gap-2 text-loom-muted hover:text-loom-text">
+            <span>Chart critique</span>
+            <span className={`px-1.5 py-0.5 rounded font-medium tabular-nums ${auditIssues.some((i) => i.severity === "warn") ? "bg-loom-warning/20 text-loom-text" : "bg-loom-elevated text-loom-muted"}`}>
+              {auditIssues.length} {auditIssues.length === 1 ? "note" : "notes"}
+            </span>
+          </summary>
+          <ul className="mt-1.5 space-y-1.5 pb-1">
+            {auditIssues.map((issue) => (
+              <li key={issue.id} className="rounded border border-loom-border/60 bg-loom-elevated p-2 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-medium text-loom-text">{issue.title}</span>
+                  {issue.fixPatch && issue.fixLabel && (
+                    <button
+                      type="button"
+                      className="loom-btn-ghost text-2xs px-1.5 py-0.5 shrink-0 border border-loom-accent/40 text-loom-accent"
+                      onClick={() => {
+                        pushChartEditUndo();
+                        if (issue.fixPatch?.chart) {
+                          setActiveChart({ ...activeChart, ...issue.fixPatch.chart });
+                        }
+                        if (issue.fixPatch?.visual) {
+                          editChartVisualOverrides({ ...chartVisualOverrides, ...issue.fixPatch.visual });
+                        }
+                        setToast(`Applied: ${issue.fixLabel}`);
+                      }}
+                    >
+                      {issue.fixLabel}
+                    </button>
+                  )}
+                </div>
+                <p className="text-loom-muted leading-snug">{issue.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div
         role="tablist"
         aria-label="Chart panel sections"

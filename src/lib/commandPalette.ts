@@ -39,6 +39,7 @@ export type CommandPaletteActionId =
   | "preview:schema"
   | "preview:preview"
   | "query:nl"
+  | "chart:ask"
   | "action:encoding"
   | "action:clear-filters"
   | "action:deep-scan"
@@ -489,6 +490,20 @@ function phraseMatches(raw: string, columns?: string[]): CommandPaletteMatch[] {
         nlAsk,
       });
     }
+  }
+
+  // Ask your data — natural-language chart creation ("show revenue by region as bar")
+  const chartAsk = raw.match(/^(?:show|plot|chart|graph|compare|visualize)\s+(.+)$/i);
+  if (chartAsk && chartAsk[1]!.trim().length >= 3) {
+    const nlAsk = raw;
+    out.push({
+      id: "chart:ask",
+      label: `Ask your data: ${nlAsk}`,
+      hint: "Build & apply a chart (undoable with ⌘Z)",
+      keywords: [],
+      score: 41,
+      nlAsk,
+    });
   }
 
   // Direct kind names / synonyms (“scatterplot”, “heatmap”, …)

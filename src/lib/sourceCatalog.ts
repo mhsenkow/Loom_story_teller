@@ -119,11 +119,57 @@ const fold = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
+/** Natural-language synonyms expanding Discover & Catalog search queries. */
+export const CATALOG_SEARCH_SYNONYMS: Record<string, string[]> = {
+  inflation: ["cpi", "prices", "usafacts", "cost", "living"],
+  quakes: ["earthquake", "earthquakes", "usgs", "seismic", "tremor"],
+  quake: ["earthquake", "earthquakes", "usgs", "seismic"],
+  earthquake: ["quake", "usgs", "seismic"],
+  earthquakes: ["quake", "usgs", "seismic"],
+  flights: ["opensky", "aircraft", "aviation", "planes", "adsb"],
+  planes: ["opensky", "flights", "aircraft", "aviation"],
+  housing: ["rent", "homes", "starts", "houston", "shelter", "mortgage"],
+  rent: ["housing", "homes", "shelter", "usafacts"],
+  carbon: ["ukcarbon", "emissions", "co2", "climate", "grid"],
+  emissions: ["carbon", "co2", "climate", "ukcarbon"],
+  jobs: ["unemployment", "payroll", "labor", "employment", "bls"],
+  unemployment: ["jobs", "labor", "bls", "jobless"],
+  debt: ["deficit", "treasury", "fiscal", "spending"],
+  weather: ["nws", "eonet", "storms", "forecast", "spaceweather", "climate"],
+  storms: ["nws", "weather", "hurricane", "eonet", "severe"],
+  crypto: ["bitcoin", "fx", "currency", "market"],
+  stocks: ["market", "fx", "treasury", "finance", "economy"],
+  wildfires: ["fire", "eonet", "nasa", "smoke"],
+  space: ["spaceweather", "nasa", "solar", "aurora", "kp"],
+};
+
+/** Expand a query into term groups where each group matches if ANY alias hits. */
+export function expandCatalogQuery(query: string): string[][] {
+  const tokens = fold(query).split(/\s+/).filter(Boolean);
+  return tokens.map((tok) => {
+    const extras = CATALOG_SEARCH_SYNONYMS[tok] ?? [];
+    return [tok, ...extras];
+  });
+}
+
+/** True when every query term matches the haystack directly or via a synonym alias. */
+export function matchesCatalogSearch(rawHaystack: string, query: string): boolean {
+  const groups = expandCatalogQuery(query);
+  if (!groups.length) return true;
+  const hay = fold(rawHaystack);
+  return groups.every((aliases) => aliases.some((a) => hay.includes(a)));
+}
+
 function haystack(e: CatalogEntry): string {
   return fold(
-    [e.label, e.description, e.attribution, ...e.topics.map((t) => SOURCE_TOPIC_LABELS[t]), ...e.columns.map((c) => c.replace(/_/g, " "))].join(
-      " ",
-    ),
+    [
+      e.ref,
+      e.label,
+      e.description,
+      e.attribution,
+      ...e.topics.map((t) => SOURCE_TOPIC_LABELS[t]),
+      ...e.columns.map((c) => c.replace(/_/g, " ")),
+    ].join(" "),
   );
 }
 
@@ -158,9 +204,13 @@ export function filterCatalog(entries: CatalogEntry[], f: CatalogFilter): Catalo
       return;
     }
     const hay = haystack(e);
-    if (!terms.every((t) => hay.includes(t))) return;
+    const groups = expandCatalogQuery(f.query ?? "");
+    if (!groups.every((aliases) => aliases.some((a) => hay.includes(a)))) return;
     const label = fold(e.label);
-    const score = terms.reduce((s, t) => s + (label.startsWith(t) ? 3 : label.includes(t) ? 2 : 0), 0);
+    const score = groups.reduce((s, aliases) => {
+      const t = aliases[0]!;
+      return s + (label.startsWith(t) ? 3 : label.includes(t) ? 2 : aliases.some((a) => label.includes(a)) ? 1 : 0);
+    }, 0);
     scored.push({ e, score, i });
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((s) => s.e);

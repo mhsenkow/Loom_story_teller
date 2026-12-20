@@ -372,7 +372,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** When DuckDB returns an error and an AI provider is configured, offer a `"Fix with AI"` button that sends the failing SQL, exact DuckDB error message, and schema to return a corrected query preview.
   - **Done when:** Syntax or column-type errors in QueryView can be repaired in one click.
 
-- [ ] **4.05** `[P1 | M | AI/Dive]` **Add NL-to-Dive (`generateDiveFromAi`) & upgrade local heuristic parser for Web/Mobile**
+- [x] **4.05** `[P1 | M | AI/Dive]` **Add NL-to-Dive (`generateDiveFromAi`) & upgrade local heuristic parser for Web/Mobile**
   - **Files:** [QueryView.tsx](../src/components/QueryView.tsx#L422-L447), [DiveView.tsx](../src/components/DiveView.tsx), [dive.ts](../src/lib/dive.ts)
   - **Fix:** Add an AI translator that maps plain English directly into a validated `DiveQuery` (time window, filters, groupBy, metrics, compare), and upgrade the non-AI local heuristic to parse equality/numeric/time filters and offer `"Open in Dive"` on web/mobile.
   - **Done when:** Asking `"top 10 cities by p95 AQI over the last 7 days"` opens a populated Dive view on web, mobile, and desktop.
@@ -382,7 +382,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add an opt-in `"Draft headline & takeaway"` action fed strictly with exact `ChartReading` + `chartAnalysis` computed statistics (never raw guesses) to draft chart titles, ShareSheet captions, and Dashboard slot takeaways.
   - **Done when:** Authors can generate grounded, editable editorial headlines/takeaways in one click with undo.
 
-- [ ] **4.07** `[P1 | S | AI Charting]` **Add `"Ask your data"` natural-language chart prompt in `ChartView` & `CommandPalette`**
+- [x] **4.07** `[P1 | S | AI Charting]` **Add `"Ask your data"` natural-language chart prompt in `ChartView` & `CommandPalette`**
   - **Files:** [useChartSuggestionHandlers.ts](../src/components/chartView/useChartSuggestionHandlers.ts), [CommandPalette.tsx](../src/components/CommandPalette.tsx)
   - **Fix:** Surface a lightweight prompt input (`"Show revenue vs margin by region as a bubble chart"`) that feeds the configured AI provider (or local column-matching fallback) to generate and apply a `ChartRecommendation` as one undoable step.
   - **Done when:** Users can describe a chart in natural language and see it applied immediately with `⌘Z` undo.
@@ -432,17 +432,17 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Finish open Pass IV items: compute NWS polygon centroids (+ bump `SOURCE_CACHE_KIND_REV`) and severity×area fallback, add EONET trail recipe, wire Discover entity highlight into `ChartStage` hover, align Digest resting helper with Discover, add `VoteControl` a11y DOM test, and add a stand-in MCP demo seed showing limitation text.
   - **Done when:** Every remaining open box in `docs/PASS_IV.md` is ticked with passing tests.
 
-- [ ] **4.17** `[P2 | S | Signals]` **Wire `seriesSignals.ts` (`trendCrossing`, `extremeSince`, `recentAnomaly`) across all time-series hooks**
+- [x] **4.17** `[P2 | S | Signals]` **Wire `seriesSignals.ts` (`trendCrossing`, `extremeSince`, `recentAnomaly`) across all time-series hooks**
   - **Files:** [discoverHooks.ts](../src/lib/discoverHooks.ts), [seriesSignals.ts](../src/lib/seriesSignals.ts)
   - **Fix:** Apply `extremeSince`, `recentAnomaly`, and threshold-crossing forecasts (`trendCrossing`) to `climate`, `debt`, `ukcarbon`, `fx`, `spaceweather`, and `usafacts_state_jobs` hooks (e.g., "Debt on pace to cross \$40T by …"), formatting all values via `formatDiscoverValue`.
   - **Done when:** Non-USAFacts feeds automatically surface threshold-crossing and record-since headlines with unit tests.
 
-- [ ] **4.18** `[P2 | S | Discover Search]` **Upgrade Discover & Catalog search with synonym/topic/unit matching & query suggestions**
+- [x] **4.18** `[P2 | S | Discover Search]` **Upgrade Discover & Catalog search with synonym/topic/unit matching & query suggestions**
   - **Files:** [sourceCatalog.ts](../src/lib/sourceCatalog.ts), [Onboarding.tsx](../src/components/Onboarding.tsx), [FeedBrowser.tsx](../src/components/sidebar/FeedBrowser.tsx)
   - **Fix:** Add lightweight semantic synonym/alias expansion (e.g. `"inflation" → cpi/usafacts_nation`, `"quakes" → usgs`, `"flights" → opensky`, `"housing" → houston/starts/rent`) and match column display labels & units during Discover and Data Library search.
   - **Done when:** Natural search terms find relevant feeds and stories even when the exact column/source title differs.
 
-- [ ] **4.19** `[P2 | S | Chart QA]` **Add one-click Chart Critique & Accessibility Checker in `ChartPanelTab`**
+- [x] **4.19** `[P2 | S | Chart QA]` **Add one-click Chart Critique & Accessibility Checker in `ChartPanelTab`**
   - **Files:** [chartSupport.ts](../src/lib/chartSupport.ts), [wcagColor.ts](../src/lib/wcagColor.ts), [ChartPanelTab.tsx](../src/components/detail/ChartPanelTab.tsx)
   - **Fix:** Build a deterministic `auditChartDesign(chart, stats, visualOverrides, theme)` checker flagging truncated bar baselines, >12 color categories, low WCAG contrast custom palettes, heavy-tail skew needing log scale, or missing units — with one-click `"Fix"` buttons (and optional AI narrative polish).
   - **Done when:** Authors can run a 1-click quality/accessibility check on any chart and apply fixes with undo.

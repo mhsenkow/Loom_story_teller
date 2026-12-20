@@ -41,7 +41,7 @@ import { loadWebFileIndex } from "@/lib/webFileStore";
 import { requestLoadRemoteCsv, requestOpenRecentFile } from "@/lib/loomDatasetEvents";
 import { requestWhatsNew } from "@/lib/appEvents";
 import { VISUAL_PRESETS, type VisualPresetId } from "@/lib/lookSystem";
-import { generateSqlFromOllama, isOllamaConfigured } from "@/lib/ollama";
+import { generateSqlWithAi, isAiConfigured, suggestChartWithAi } from "@/lib/aiProvider";
 import { activeSqlTableName, validateQuery } from "@/lib/queryValidate";
 import { pickDefaultTimeField } from "@/lib/chartTime";
 
@@ -247,10 +247,10 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         const ask = match.nlAsk?.trim() || query.trim();
         store.setNlQueryInput(ask);
         store.setViewMode("query");
-        if (isOllamaConfigured() && columnStats.length && selectedFile) {
+        if (isAiConfigured() && columnStats.length && selectedFile) {
           const tableName = activeSqlTableName(selectedFile.path);
           setBusy(true);
-          void generateSqlFromOllama(
+          void generateSqlWithAi(
             ask,
             tableName,
             columnStats,
@@ -265,7 +265,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   : `SQL generated (check warning: ${check.error ?? "invalid SQL"})`,
               );
             } else {
-              store.setToast("Couldn't generate SQL — edit the ask or check Local AI");
+              store.setToast("Couldn't generate SQL — edit the ask or check AI Provider");
             }
             setBusy(false);
             onClose();
@@ -273,6 +273,79 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           return;
         }
         store.setToast("Query — finish or edit the ask");
+        onClose();
+        return;
+      }
+      if (id === "chart:ask") {
+        const ask = match.nlAsk?.trim() || query.trim();
+        if (!columnStats.length || !selectedFile) {
+          store.setToast("Open a dataset first to build a chart");
+          onClose();
+          return;
+        }
+        const tableName = activeSqlTableName(selectedFile.path);
+        const applyLocalChart = () => {
+          const lower = ask.toLowerCase();
+          const mentioned = columnStats.filter((c) => lower.includes(c.name.toLowerCase()));
+          const isNum = (t: string) => /INT|FLOAT|DOUBLE|DECIMAL|REAL|NUM/i.test(t);
+          const numCol = mentioned.find((c) => isNum(c.data_type)) ?? columnStats.find((c) => isNum(c.data_type));
+          const catCol = mentioned.find((c) => !isNum(c.data_type)) ?? columnStats.find((c) => !isNum(c.data_type));
+          const kind: ChartKind = /\bbubble\b/.test(lower)
+            ? "bubble"
+            : /\bscatter\b|\bvs\b/.test(lower)
+              ? "scatter"
+              : /\bline\b|\btrend\b|\bover time\b/.test(lower)
+                ? "line"
+                : /\barea\b/.test(lower)
+                  ? "area"
+                  : /\bpie\b|\bdonut\b/.test(lower)
+                    ? "pie"
+                    : /\bheatmap\b/.test(lower)
+                      ? "heatmap"
+                      : "bar";
+          const xField = (kind === "scatter" || kind === "bubble")
+            ? (mentioned.find((c) => isNum(c.data_type))?.name ?? numCol?.name ?? columnStats[0]!.name)
+            : (catCol?.name ?? columnStats[0]!.name);
+          const yField = (kind === "scatter" || kind === "bubble")
+            ? (mentioned.filter((c) => isNum(c.data_type))[1]?.name ?? numCol?.name ?? null)
+            : (numCol?.name ?? null);
+          const colorField = mentioned.find((c) => c.name !== xField && c.name !== yField && !isNum(c.data_type))?.name ?? null;
+          const rec = createChartRec(kind, columnStats, xField, yField, colorField, tableName);
+          if (rec) {
+            store.setActiveChart(rec);
+            store.setVegaSpec(rec.spec ?? null);
+            store.setViewMode("chart");
+            store.setToast(`Built ${kind} chart from your prompt (⌘Z to undo)`);
+          } else {
+            store.setToast("Couldn’t match columns for that chart — try naming two columns");
+          }
+        };
+        if (isAiConfigured()) {
+          setBusy(true);
+          void suggestChartWithAi(columnStats, tableName, {
+            question: ask,
+            sampleRows: useLoomStore.getState().sampleRows?.rows,
+          }).then((res) => {
+            if (res.ok) {
+              const s = res.suggestion;
+              const rec = createChartRec(s.chartKind, columnStats, s.xField, s.yField, s.colorField, tableName);
+              if (rec) {
+                store.setActiveChart(rec);
+                store.setVegaSpec(rec.spec ?? null);
+                store.setViewMode("chart");
+                store.setToast(`${s.reason} (⌘Z to undo)`);
+                setBusy(false);
+                onClose();
+                return;
+              }
+            }
+            applyLocalChart();
+            setBusy(false);
+            onClose();
+          });
+          return;
+        }
+        applyLocalChart();
         onClose();
         return;
       }

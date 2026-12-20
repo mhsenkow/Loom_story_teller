@@ -21,6 +21,7 @@ import { isDesktop } from "@/lib/tauri";
 import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { monitorDraftFromDive } from "@/lib/monitoring/fromDive";
 import { chartLinkFromState } from "@/lib/chartLink";
+import { generateDiveFromAi } from "@/lib/diveNl";
 import {
   DIVE_AGGS,
   DIVE_BUCKETS,
@@ -540,6 +541,35 @@ export function DiveView() {
         </div>
 
         {diveLink && diveLink.src !== path && <LinkBanner src={diveLink.src} onDismiss={() => setDiveLink(null)} />}
+
+        {query && (
+          <form
+            className="flex gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("dive-nl") as HTMLInputElement | null;
+              const ask = input?.value.trim() ?? "";
+              if (!ask) return;
+              void generateDiveFromAi(ask, profiles, columnStats).then((res) => {
+                if (!res) {
+                  setToast("Couldn’t match any columns — try naming a column or metric");
+                  return;
+                }
+                update(res.patch);
+                if (input) input.value = "";
+                setToast(res.source === "ai" ? "Dive updated from AI" : "Dive updated from your question");
+              });
+            }}
+          >
+            <input
+              name="dive-nl"
+              type="search"
+              placeholder="Ask in plain English… (e.g. top 10 by avg value last 7 days)"
+              aria-label="Ask Dive in plain English"
+              className={`${selectCls} flex-1 min-w-0`}
+            />
+          </form>
+        )}
 
         {query && (
           <>

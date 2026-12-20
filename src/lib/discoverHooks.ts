@@ -710,9 +710,26 @@ function hook_fx(
         }
       }
       if (quote) {
+        const quoteIdx = sample.columns.indexOf("quote");
+        const pairSeries = monthlySeries(
+          {
+            columns: sample.columns,
+            types: sample.types,
+            rows: quoteIdx >= 0 ? sample.rows.filter((r) => String(r[quoteIdx] ?? "") === quote) : [],
+            total_rows: sample.rows.length,
+          },
+          "as_of",
+          "rate",
+        );
+        const fxExt = pairSeries.length >= 3 ? extremeSince(pairSeries, move >= 0 ? "high" : "low") : null;
+        const fxNote = fxExt?.record
+          ? `Highest in the loaded window (${quote})`
+          : fxExt?.since
+            ? `Most extreme since ${fxExt.since.t}`
+            : "";
         return {
           hook: `EUR/${quote} ${move > 0 ? "+" : ""}${move.toFixed(2)}% in a day${day ? ` (${day})` : ""}`,
-          blurb: chart.subtitle || chart.title,
+          blurb: [fxNote, chart.subtitle || chart.title].filter(Boolean).join(" · "),
           score: 73 + Math.min(18, bestAbs * 8),
           preferKind: "box",
           category: "Markets",
@@ -1045,10 +1062,18 @@ function hook_ukcarbon(
           index = strAt(sample, r, "intensity_index");
         }
       }
+      const ukSeries = monthlySeries(sample, "ts", "actual");
+      const ukAnom = recentAnomaly(ukSeries, 12, 3.5, 6);
+      const ukExt = ukSeries.length >= 3 ? extremeSince(ukSeries, "high") : null;
+      const ukSignal = ukAnom
+        ? "Unusual carbon spike vs recent history"
+        : ukExt?.record
+          ? "Highest intensity in loaded window"
+          : "";
       return {
         hook: Number.isFinite(value) ? `UK grid at ${Math.round(value)} gCO₂/kWh${index ? ` (${index})` : ""}` : "Britain's grid carbon today",
-        blurb: chart.subtitle || chart.title,
-        score: 78,
+        blurb: [ukSignal, chart.subtitle || chart.title].filter(Boolean).join(" · "),
+        score: ukAnom ? 84 : 78,
         preferKind: "line",
         category: "Energy",
       };
@@ -1662,9 +1687,27 @@ function hook_usafacts_state_jobs(
   }
   if (latest && compared) {
     const up = rose >= fell;
+    const stateSeries = topState
+      ? monthlySeries(
+          {
+            columns: sample.columns,
+            types: sample.types,
+            rows: sample.rows.filter((r) => String(r[sample.columns.indexOf("state_name")] ?? "") === topState),
+            total_rows: sample.rows.length,
+          },
+          "month",
+          "unemployment_rate",
+        )
+      : [];
+    const stateExt = stateSeries.length >= 3 ? extremeSince(stateSeries, "high") : null;
+    const signalNote = stateExt?.record
+      ? `${topState} hit a record high in loaded history.`
+      : stateExt?.since && stateExt.months >= 12
+        ? `${topState} highest since ${monthName(stateExt.since.t)}.`
+        : "";
     return {
       hook: `Unemployment ${up ? "rose" : "fell"} in ${up ? rose : fell} of ${compared} states over the past year (${usMonthLabel(latest)})`,
-      blurb: [`${chart.subtitle || chart.title}.`, topState ? `Highest now: ${topState} at ${top.toFixed(1)}%.` : ""].filter(Boolean).join(" "),
+      blurb: [`${chart.subtitle || chart.title}.`, topState ? `Highest now: ${topState} at ${top.toFixed(1)}%.` : "", signalNote].filter(Boolean).join(" "),
       score: 81 + (up && rose / compared >= 0.6 ? 4 : 0),
       preferKind: "choropleth",
       category: "Economy",
