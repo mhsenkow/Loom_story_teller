@@ -5,6 +5,51 @@
 import type { ChartRecommendation } from "./recommendations";
 import type { HitTarget } from "./chartTooltip";
 
+/** Synthesize lightweight hit/reading entries from scatter bounds (used when WebGPU owns drawing). */
+export function scatterHitsFromBounds(
+  sd: { points: { x: number; y: number }[]; rowIndices: number[] },
+  xField: string,
+  yField: string | null,
+  rows?: unknown[][],
+  columns?: string[],
+  maxEntries = 5_000,
+): HitTarget[] {
+  const measure = yField ?? "y";
+  const n = sd.points.length;
+  if (!n) return [];
+  const step = n > maxEntries ? n / maxEntries : 1;
+  const out: HitTarget[] = [];
+  const xi = columns ? columns.indexOf(xField) : -1;
+  const yi = columns && yField ? columns.indexOf(yField) : -1;
+  const count = Math.min(n, maxEntries);
+  for (let k = 0; k < count; k++) {
+    const i = Math.floor(k * step);
+    const pt = sd.points[i]!;
+    const rowIdx = sd.rowIndices[i] ?? i;
+    const rawRow = rows?.[rowIdx];
+    const label = xi >= 0 && rawRow ? String(rawRow[xi] ?? pt.x) : String(pt.x);
+    out.push({
+      rowIndex: rowIdx,
+      shape: "circle",
+      cx: pt.x,
+      cy: pt.y,
+      r: 3,
+      match: xi >= 0 ? [[xi, label]] : [],
+      reading: {
+        label,
+        value: pt.y,
+        measure,
+        order: pt.x,
+      },
+      summary: {
+        columns: [xField, measure],
+        row: [label, yi >= 0 && rawRow ? (rawRow[yi] as number | string | null) : pt.y],
+      },
+    });
+  }
+  return out;
+}
+
 export type ChartReadingFact = { title: string; label: string; value: string; hit: HitTarget };
 export type ChartReading = { headline: string; context: string; guide: string; facts: ChartReadingFact[] };
 type Observation = { hit: HitTarget; data: NonNullable<HitTarget["reading"]> };

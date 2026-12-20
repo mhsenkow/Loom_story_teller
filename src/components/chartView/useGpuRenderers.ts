@@ -11,7 +11,8 @@ import { scaleDomain, scaleY, type YScaleKind } from "@/lib/dsTransforms";
 import { type AtlasBundle, type AtlasKind, loadAtlas, pickAtlasKind } from "@/lib/geoAtlas";
 import { isGeoFamilyKind } from "@/lib/geoMaps";
 import { notifyChartPainted } from "@/lib/chartPaintSignal";
-import { densityPointBudget } from "@/lib/chartStagePixels";
+import { gpuPointBudget } from "@/lib/chartStagePixels";
+import { scatterHitsFromBounds } from "@/lib/chartReading";
 import type { GPUScatterPoint } from "@/lib/webgpu";
 import { acquireSharedGpuDevice } from "@/lib/gpuDevice";
 import type { GpuCubeRenderer, GpuScatterRenderer, GpuSceneRenderer } from "./chartStageRefs";
@@ -32,6 +33,7 @@ export type UseGpuRenderersArgs = {
     id: string;
     kind: string;
     xField?: string;
+    yField?: string | null;
     sizeField?: string | null;
     yScale?: string | null;
   } | null;
@@ -171,7 +173,7 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     if (!useWebGPUScatter || !activeChart) return null;
     const sd = extractScatterData();
     if (!sd) return null;
-    const gpuBudget = densityPointBudget(isMobile) + (isMobile ? 0 : 1000);
+    const gpuBudget = gpuPointBudget(isMobile);
     const subPts = subsampleRowsForDensity(sd.points, gpuBudget, scatterView.scale, sd.rowIndices);
     const subIdx = subsampleRowsForDensity(sd.rowIndices, gpuBudget, scatterView.scale);
     const yScaleKind = (activeChart.yScale ?? "linear") as YScaleKind;
@@ -203,6 +205,19 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     const wantScatter = gpu === "scatter";
 
     setGpuReady(false);
+    // Destroy inactive GPU renderers before initializing a different one on the shared canvas (2.03).
+    if (!wantCube && cubeRendererRef.current) {
+      cubeRendererRef.current.destroy();
+      cubeRendererRef.current = null;
+    }
+    if (!wantScene && sceneRendererRef.current) {
+      sceneRendererRef.current.destroy();
+      sceneRendererRef.current = null;
+    }
+    if (!wantScatter && rendererRef.current) {
+      rendererRef.current.destroy();
+      rendererRef.current = null;
+    }
     if (!wantCube && !wantScene && !wantScatter) return;
     if ((wantCube && cubeRendererRef.current) || (wantScene && sceneRendererRef.current) || (wantScatter && rendererRef.current)) {
       setGpuReady(true);
@@ -305,7 +320,17 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
     }
-    canvas2DHitRef.current = null;
+    canvas2DHitRef.current = {
+      readingChart: activeChart,
+      targets: scatterHitsFromBounds(
+        gpuScatterPack.sd,
+        activeChart.xField ?? "",
+        activeChart.yField ?? null,
+        sampleRows?.rows,
+        sampleRows?.columns,
+      ),
+    };
+    setHitsVersion((v) => v + 1);
     const canvas = canvasRef.current;
     const dpr = stageDpr();
     const w = canvas ? canvas.width / dpr : 800;
@@ -346,6 +371,9 @@ export function useGpuRenderers(args: UseGpuRenderersArgs): UseGpuRenderersResul
     canvas2DRef,
     canvas2DHitRef,
     rendererRef,
+    setHitsVersion,
+    sampleRows?.rows,
+    sampleRows?.columns,
   ]);
 
   useEffect(() => {

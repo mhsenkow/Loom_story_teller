@@ -77,3 +77,8 @@ export function resolveStageBoxSize(
 export function densityPointBudget(isPhone: boolean): number {
   return isPhone ? 1800 : 3500;
 }
+
+/** WebGPU scatter point budget — GPU instancing handles far more points than Canvas 2D. */
+export function gpuPointBudget(isPhone: boolean): number {
+  return isPhone ? 50_000 : 250_000;
+}

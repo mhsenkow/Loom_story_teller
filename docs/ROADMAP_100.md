@@ -142,27 +142,27 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
 ## Big Idea 2 — Studio-Grade Visuals, Living Dashboards & Lasting Stories
 *Unlock Loom's real WebGPU performance, close authoring & export fidelity gaps, and turn Dashboards + Shares into first-class artifacts.*
 
-- [ ] **2.01** `[P1 | S | WebGPU]` **Uncap WebGPU scatter point budget (250k desktop / 50k mobile instead of 4,500)**
+- [x] **2.01** `[P1 | S | WebGPU]` **Uncap WebGPU scatter point budget (250k desktop / 50k mobile instead of 4,500)**
   - **Files:** [useGpuRenderers.ts](../src/components/chartView/useGpuRenderers.ts#L163-L168), [chartStagePixels.ts](../src/lib/chartStagePixels.ts#L77-L79)
   - **Fix:** Introduce `gpuPointBudget(isMobile)` (`250_000` desktop / `50_000` mobile) for `useGpuRenderers.ts`, keeping `densityPointBudget` strictly for Canvas 2D fallback and spatial hover indexing.
   - **Done when:** A 50k–250k scatter dataset renders all points in WebGPU without thinning down to 4,500.
 
-- [ ] **2.02** `[P1 | S | WebGPU]` **Restore "At a glance" (`ChartReading`) and "Chart data table" when WebGPU scatter is active**
+- [x] **2.02** `[P1 | S | WebGPU]` **Restore "At a glance" (`ChartReading`) and "Chart data table" when WebGPU scatter is active**
   - **Files:** [useGpuRenderers.ts](../src/components/chartView/useGpuRenderers.ts#L292), [useChartViewCore.tsx](../src/components/chartView/useChartViewCore.tsx#L404-L413), [chartReading.ts](../src/lib/chartReading.ts#L33-L58)
   - **Fix:** Feed `buildChartReading` and `dataTableRowsFromHits` from `scatterDataRef.current` when `useWebGPUScatter` is active and `canvas2DHitRef.current` is null.
   - **Done when:** WebGPU-accelerated scatter charts show Pearson `r` / `R²` in At a glance and populate "See the numbers".
 
-- [ ] **2.03** `[P1 | S | WebGPU]` **Fix WebGPU VRAM leak & shared canvas context contention on chart-kind switches**
+- [x] **2.03** `[P1 | S | WebGPU]` **Fix WebGPU VRAM leak & shared canvas context contention on chart-kind switches**
   - **Files:** [useGpuRenderers.ts](../src/components/chartView/useGpuRenderers.ts#L184-L248), [webgpuCube.ts](../src/lib/webgpuCube.ts#L142-L150), [webgpuScenes.ts](../src/lib/webgpuScenes.ts#L199-L223)
   - **Fix:** Destroy and null inactive GPU renderers (releasing vertex/storage buffers and `depth24plus` textures) inside the `[activeChart?.kind]` effect before initializing a different GPU renderer on the shared canvas.
   - **Done when:** Cycling `scatter` → `scatter3d` → `dataCube` → `scatter` releases old GPU resources and never shows stale buffers or context errors.
 
-- [ ] **2.04** `[P1 | M | WebGPU]` **Eliminate the 13-feature WebGPU fallback cliff for overlays & surface GPU status tooltip**
+- [x] **2.04** `[P1 | M | WebGPU]` **Eliminate the 13-feature WebGPU fallback cliff for overlays & surface GPU status tooltip**
   - **Files:** [webGpuScatterEligibility.ts](../src/lib/webGpuScatterEligibility.ts#L40-L70), [useChartPaintEligibility.ts](../src/components/chartView/useChartPaintEligibility.ts#L72-L97), [useAxesOverlay.ts](../src/components/chartView/useAxesOverlay.ts)
   - **Fix:** Paint custom reference lines, residual trend lines, and anomaly highlight rings onto `axesOverlayRef` (already layered above WebGPU) so enabling them no longer drops WebGPU scatter to Canvas 2D; show a clear reason tooltip on the stage `"Standard"`/`"Accelerated"` badge when Canvas fallback is active.
   - **Done when:** Adding a reference line or anomaly highlight on dense scatter preserves WebGPU rendering, and users can see why any chart fell back to Standard.
 
-- [ ] **2.05** `[P1 | S | 3D Cube]` **Fix DataCube 3D WebGPU hover wiping the source footnote/color ramp + unbiased median**
+- [x] **2.05** `[P1 | S | 3D Cube]` **Fix DataCube 3D WebGPU hover wiping the source footnote/color ramp + unbiased median**
   - **Files:** [useChartPaint.ts](../src/components/chartView/useChartPaint.ts#L86-L116), [dataCube.ts](../src/lib/dataCube.ts#L292)
   - **Fix:** Re-invoke `drawChartSourceFootnote` inside the WebGPU `dataCube` hover fast path after `octx.clearRect`, and replace the 512-item first-seen truncation in `Acc.add` with reservoir sampling or full-cell median within sample caps.
   - **Done when:** Hovering voxels keeps the credit/ramp band visible and median voxel values aren't biased toward the first 512 rows.

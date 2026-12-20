@@ -1058,6 +1058,9 @@ export function useChartViewCore(): ReactNode | null {
             sampleHonestyLabel,
             aggregationHint,
             setTooltipLink,
+            gpuReady,
+            forceCanvasCapture,
+            hasSmartOverlays: !!hasSmartOverlays,
           } satisfies ChartViewRuntime
         }
       />

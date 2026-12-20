@@ -7,6 +7,7 @@ import {
   drawDataCubeFrontLayer,
   renderDataCubeCanvas,
 } from "@/lib/dataCube";
+import { drawChartSourceFootnote } from "@/lib/chartLooks";
 import { stageDpr } from "./constants";
 
 export type UseChartPaintArgs = ChartPaintParams & {
@@ -106,6 +107,11 @@ export function useChartPaint(args: UseChartPaintArgs): void {
         octx.clearRect(0, 0, refs.axesOverlayRef.current.width, refs.axesOverlayRef.current.height);
         octx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawDataCubeFrontLayer(octx, frame.cube, view, far, optsWithHover);
+        if (chartFootnoteText || chartColorInfo?.stops?.length) {
+          drawChartSourceFootnote(octx, frame.w, frame.h, 24, chartFootnoteText ?? "", {
+            ...footnoteOpts(themeUi.label, themeUi.border),
+          });
+        }
         octx.setTransform(1, 0, 0, 1, 0, 0);
       }
     } else {

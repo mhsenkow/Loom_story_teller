@@ -23,12 +23,15 @@ import { CHART_KIND_CATALOG } from "@/lib/chartKindSearch";
 import { markRefForHit, sameMark } from "@/lib/markFocus";
 import { deltaDiff, deltaPct } from "@/lib/deltaCompare";
 import { useLoomStore } from "@/lib/store";
+import { webGpuScatterFallbackReason } from "@/lib/webGpuScatterEligibility";
 import type { ChartViewRuntime } from "./chartViewRuntime";
 
 
 export function ChartStage({ d }: { d: ChartViewRuntime }) {
   const focusedSeries = useLoomStore((s) => s.focusedSeries);
   const columnStats = useLoomStore((s) => s.columnStats);
+  const connectScatterTrail = useLoomStore((s) => s.connectScatterTrail);
+  const customRefLines = useLoomStore((s) => s.customRefLines);
   const [seriesFilter, setSeriesFilter] = useState("");
   const {
     socialExportReady,
@@ -1164,7 +1167,28 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
             {!isMobile && (
               <>
                 <span className="text-loom-border">·</span>
-                <span title={aggregationHint || undefined}>
+                <span
+                  title={
+                    [
+                      !(useWebGPUScatter || useWebGpuScene || useWebGpuCube)
+                        ? webGpuScatterFallbackReason({
+                            kind: activeChart.kind,
+                            gpuReady: Boolean(d.gpuReady),
+                            forceCanvasCapture: Boolean(d.forceCanvasCapture),
+                            hasSmartOverlays: Boolean(d.hasSmartOverlays),
+                            connectScatterTrail,
+                            showMarginals: Boolean(showMarginals),
+                            customRefLineCount: (customRefLines[activeChart.id] ?? []).length,
+                            chart: activeChart,
+                            overrides: chartVisualOverrides,
+                          })
+                        : "WebGPU hardware acceleration active",
+                      aggregationHint || null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined
+                  }
+                >
                   {useWebGPUScatter || useWebGpuScene || useWebGpuCube ? "Accelerated" : "Standard"}
                 </span>
               </>

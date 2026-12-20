@@ -287,6 +287,19 @@ export function binRows(rows: unknown[][], columns: string[], enc: CubeEncoding,
   };
 }
 
+const RESERVOIR_CAP = 2048;
+
+/** Deterministic integer hash for reproducible reservoir sampling (Algorithm R). */
+function reservoirSlot(seen: number): number {
+  let x = (seen * 0x9e3779b1) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x85ebca6b) >>> 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35) >>> 0;
+  x ^= x >>> 16;
+  return x % seen;
+}
+
 /** Running aggregate for one group of rows. */
 class Acc {
   count = 0;
@@ -302,7 +315,12 @@ class Acc {
     if (Number.isFinite(v)) {
       this.valid += 1;
       this.sum += v;
-      if (this.vals.length < 512) this.vals.push(v);
+      if (this.vals.length < RESERVOIR_CAP) {
+        this.vals.push(v);
+      } else {
+        const j = reservoirSlot(this.valid);
+        if (j < RESERVOIR_CAP) this.vals[j] = v;
+      }
       if (v < this.min) this.min = v;
       if (v > this.max) this.max = v;
     }
