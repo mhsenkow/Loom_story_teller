@@ -557,6 +557,7 @@ export function recommendSourceStory(
     return finish("US Weather Alert Analytics", [
         mk("bar", "Alerts by event type", "What kinds of alerts are most common?", 95, "event", null, null, "count", null, { topN: 15 }),
         mk("bar", "Severity × urgency", "Stacked severity, split by urgency", 93, "severity", null, "urgency", "count", null, { barStackMode: "stacked" }),
+        mk("bar", "Severity × area", "Fallback when alert polygons lack centroid coordinates", 92, "area_desc", null, "severity", "count", null, { topN: 15, barStackMode: "stacked" }),
         mk("gantt", "Alert windows", "Each alert from effective to expires", 92, "event", "effective", "severity", null, "expires", { topN: 20 }),
         mk("bar", "Event mix (100%)", "Share of urgency within each event", 91, "event", null, "urgency", "count", null, { topN: 12, barStackMode: "percent" }),
         mk("bar", "Alerts by severity", "Distribution of severity levels", 90, "severity", null, null, "count"),
@@ -814,6 +815,8 @@ export function recommendSourceStory(
   if (kind === "eonet") {
     return finish("Natural events on Earth", [
         mk("geoPoints", "Active events map", "Wildfires, storms, and volcanoes NASA is tracking", 98, "longitude", "latitude", "category"),
+        mk("trailRibbon", "Event track ribbons", "Follow storm and wildfire tracks through time", 96, "longitude", "latitude", "category", null, "magnitude", { timeField: "ts", trailId: "id" }),
+        mk("globeTrail", "Event tracks on the globe", "Great-circle storm and fire paths", 95, "longitude", "latitude", "category", null, "magnitude", { timeField: "ts", trailId: "id" }),
         mk("bar", "Events by type", "What is burning, blowing, or erupting right now?", 94, "category", null, null, "count"),
         mk("globe", "Events on the globe", "Spin to see where nature is active", 92, "longitude", "latitude", "category"),
         mk("geoBubbles", "Events by size", "Bubble size from reported magnitude", 88, "longitude", "latitude", "category", null, "magnitude"),

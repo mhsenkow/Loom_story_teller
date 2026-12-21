@@ -573,13 +573,30 @@ function ringCentroidLonLat(ringRaw: unknown): [number, number] | null {
   return [lon, lat];
 }
 
-/** EONET geometry → [lon, lat]; Polygon / MultiPolygon → centroid of the first ring (matches Rust/GDACS). */
-function eonetLonLat(type: string | undefined, coords: unknown): [number, number] | null {
+/**
+ * GeoJSON geometry → [lon, lat] centroid (Point, MultiPoint, LineString,
+ * MultiLineString, Polygon, MultiPolygon). Used by EONET and NWS alert helpers.
+ */
+export function geometryCentroidLonLat(geometry: unknown): [number, number] | null {
+  if (!geometry || typeof geometry !== "object") return null;
+  const g = geometry as { type?: string; coordinates?: unknown };
+  const { type, coordinates: coords } = g;
   if (type === "Polygon" && Array.isArray(coords) && Array.isArray(coords[0])) {
     return ringCentroidLonLat(coords[0]);
   }
-  if (type === "MultiPolygon" && Array.isArray(coords) && Array.isArray(coords[0]) && Array.isArray(coords[0][0])) {
+  if (
+    type === "MultiPolygon" &&
+    Array.isArray(coords) &&
+    Array.isArray(coords[0]) &&
+    Array.isArray(coords[0][0])
+  ) {
     return ringCentroidLonLat(coords[0][0]);
+  }
+  if (type === "LineString" || type === "MultiPoint") {
+    return ringCentroidLonLat(coords);
+  }
+  if (type === "MultiLineString" && Array.isArray(coords) && Array.isArray(coords[0])) {
+    return ringCentroidLonLat(coords[0]);
   }
   if (Array.isArray(coords) && coords.length >= 2) {
     const lon = Number(coords[0]);
@@ -587,6 +604,54 @@ function eonetLonLat(type: string | undefined, coords: unknown): [number, number
     if (Number.isFinite(lon) && Number.isFinite(lat)) return [lon, lat];
   }
   return null;
+}
+
+/**
+ * Compute centroid `[lon, lat]` for an NWS GeoJSON alert feature.
+ * Ready for map layers once the NWS table schema adds lat/lon columns.
+ */
+export function nwsAlertCentroid(feature: unknown): [number, number] | null {
+  if (!feature || typeof feature !== "object") return null;
+  const f = feature as { geometry?: unknown };
+  return geometryCentroidLonLat(f.geometry);
+}
+
+export interface NwsSeverityAreaBucket {
+  area: string;
+  severity: string;
+  count: number;
+}
+
+/**
+ * Choropleth-style severity × area fallback counts when NWS alerts carry no
+ * polygon/point centroid coordinates (PASS IV #63).
+ */
+export function nwsSeverityAreaFallback(
+  rows: readonly (readonly Cell[])[],
+  columns: readonly string[],
+  limit = 20,
+): NwsSeverityAreaBucket[] {
+  const areaIdx = columns.indexOf("area_desc");
+  const sevIdx = columns.indexOf("severity");
+  if (areaIdx < 0 || sevIdx < 0) return [];
+  const counts = new Map<string, NwsSeverityAreaBucket>();
+  for (const row of rows) {
+    const rawArea = String(row[areaIdx] ?? "").trim();
+    const area = rawArea ? rawArea.split(";")[0]!.trim() : "Unknown area";
+    const severity = String(row[sevIdx] ?? "").trim() || "Unknown";
+    const key = `${area}\0${severity}`;
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else counts.set(key, { area, severity, count: 1 });
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.area.localeCompare(b.area))
+    .slice(0, Math.max(0, limit));
+}
+
+/** EONET geometry → [lon, lat]; Polygon / MultiPolygon → centroid of the first ring (matches Rust/GDACS). */
+function eonetLonLat(type: string | undefined, coords: unknown): [number, number] | null {
+  return geometryCentroidLonLat({ type, coordinates: coords });
 }
 
 function parseCitibike(body: unknown): Cell[][] {

@@ -12,6 +12,7 @@ import {
   discoverChartLabel,
   discoverChartSettings,
   discoverEvidence,
+  discoverFreshnessBadge,
 } from "@/lib/discoverPresentation";
 import { discoverFreshness } from "@/lib/discoverFreshness";
 import { readableDiscoverText, discoverFieldLabel } from "@/lib/discoverEditorial";
@@ -59,6 +60,13 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
 }) {
   const brief = discoverSourceBrief(story.kind);
   const evidence = useMemo(() => discoverEvidence(story), [story]);
+  const freshnessBadge = useMemo(() => discoverFreshnessBadge(story), [story]);
+  const freshnessBadgeClass =
+    freshnessBadge.tier === "live"
+      ? "border-loom-success/40 bg-loom-success/10 text-loom-success"
+      : freshnessBadge.tier === "daily"
+        ? "border-loom-accent/40 bg-loom-accent/10 text-loom-accent"
+        : "border-loom-border bg-loom-elevated text-loom-muted";
   const settings = useMemo(
     () => discoverChartSettings(story.chart),
     [story.chart],
@@ -132,7 +140,7 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
             hero={featured || tier === "lead"}
             yUnit={measureUnit ?? null}
           />
-          <span className="discover-story-kind">
+          <span className="discover-story-kind inline-flex items-center gap-1 rounded-full border border-loom-border bg-loom-surface/90 px-2 py-0.5 text-[10px] font-medium tracking-wide text-loom-text shadow-sm backdrop-blur-sm">
             {discoverChartLabel(story.chartKind)}
           </span>
           {featured && <span className="discover-story-spotlight">Worth a closer look</span>}
@@ -156,17 +164,42 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
           </span>
         </div>
         <div className="discover-story-copy">
-          <p className="discover-story-eyebrow" title={fields}>
-            {pref.reaction === "love" && (
-              <span className="text-loom-accent" title="You love this source" aria-hidden>
-                ♥{" "}
-              </span>
-            )}
-            {story.category}{" "}
-            <span aria-hidden> / </span> {story.fileName}
-          </p>
+          <div className="flex items-center justify-between gap-2 mb-0.5">
+            <p className="discover-story-eyebrow truncate" title={fields}>
+              {pref.reaction === "love" && (
+                <span className="text-loom-accent" title="You love this source" aria-hidden>
+                  ♥{" "}
+                </span>
+              )}
+              {story.category}{" "}
+              <span aria-hidden> / </span> {story.fileName}
+            </p>
+            <span
+              className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[10px] font-medium uppercase tracking-wider leading-4 ${freshnessBadgeClass}`}
+              data-freshness-tier={freshnessBadge.tier}
+              title={`${freshnessBadge.label} feed · ${freshness.title}`}
+            >
+              {freshnessBadge.tier === "live" && (
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-loom-success" aria-hidden />
+              )}
+              {freshnessBadge.label}
+            </span>
+          </div>
           <h3>{story.hook}</h3>
           <p className="discover-story-blurb">{story.blurb}</p>
+          <div
+            className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums text-loom-muted"
+            aria-label="Evidence summary"
+          >
+            <span className="inline-flex items-center rounded border border-loom-border/80 bg-loom-elevated/70 px-1.5 py-0.5 text-loom-text font-medium">
+              {evidence.shortCoverage}
+            </span>
+            {evidence.period && (
+              <span className="truncate max-w-[14rem]" title={evidence.period}>
+                {evidence.period}
+              </span>
+            )}
+          </div>
           {measureUnit && story.chart.yField && (
             <p className="discover-story-unit">
               {discoverFieldLabel(story.chart.yField)} · {measureUnit}
@@ -243,8 +276,6 @@ export const DiscoverStoryCard = memo(function DiscoverStoryCard({
               {freshness.due ? " · due" : ""}
             </span>
           </span>
-          <span aria-hidden> · </span>
-          <span>{evidence.shortCoverage}</span>
         </p>
         {hasVariants && (
           <label className="discover-story-views">

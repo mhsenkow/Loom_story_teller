@@ -25,12 +25,17 @@ import { openDataSources } from "@/components/StartHere";
 import { DiscoverStoryCard } from "@/components/DiscoverStoryCard";
 import {
   DISCOVER_PAGE_SIZE,
+  DISCOVER_QUICK_JUMPS,
+  DISCOVER_SEARCH_SUGGESTIONS,
   DISCOVER_SETTING_FILTERS,
   discoverChartLabel,
+  matchesDiscoverQuickJump,
   matchesDiscoverSearch,
   matchesDiscoverSetting,
+  pickSurpriseStory,
   rankDiscoverStories,
   groupDiscoverStories,
+  type DiscoverQuickJumpId,
   type DiscoverSettingFilter,
 } from "@/lib/discoverPresentation";
 import {
@@ -230,8 +235,11 @@ export function Onboarding() {
   });
   const [chartFilter, setChartFilter] = useState(initialBrowse.chartFilter);
   const [sourceFilter, setSourceFilter] = useState(initialBrowse.sourceFilter);
+  const [quickJump, setQuickJump] = useState<DiscoverQuickJumpId>("all");
   const [sortMode, setSortMode] = useState<SortMode>(initialBrowse.sortMode);
   const [showHiddenSources, setShowHiddenSources] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const seenSurpriseRef = useRef<Set<string>>(new Set());
   const sourcePrefs = useLoomStore((s) => s.sourcePrefs);
   const whatsNewOpen = useLoomStore((s) => s.whatsNewOpen);
   const setViewMode = useLoomStore((s) => s.setViewMode);
@@ -578,6 +586,7 @@ export function Onboarding() {
     if (show !== true) return [];
     let list = stories.filter(
       (story) =>
+        matchesDiscoverQuickJump(story, quickJump) &&
         matchesDiscoverSearch(story, deferredSearch) &&
         matchesDiscoverSetting(story.chart, settingFilter),
     );
@@ -650,6 +659,7 @@ export function Onboarding() {
     sortMode,
     deferredSearch,
     settingFilter,
+    quickJump,
     show,
   ]);
 
@@ -871,6 +881,7 @@ export function Onboarding() {
     setSubjectFilter("all");
     setChartFilter("all");
     setSourceFilter("all");
+    setQuickJump("all");
     setSortMode("score");
     setSearch("");
     setSettingFilter("all");
@@ -881,6 +892,7 @@ export function Onboarding() {
     subjectFilter !== "all" ||
     chartFilter !== "all" ||
     sourceFilter !== "all" ||
+    quickJump !== "all" ||
     settingFilter !== "all" ||
     search.trim() !== "" ||
     sortMode !== "score";
@@ -890,6 +902,7 @@ export function Onboarding() {
     subjectFilter === "all" &&
     chartFilter === "all" &&
     sourceFilter === "all" &&
+    quickJump === "all" &&
     settingFilter === "all" &&
     search.trim() === "" &&
     !showHiddenSources &&
@@ -985,11 +998,44 @@ export function Onboarding() {
   const tierSpan = (tier: DiscoverFlowTier | undefined) =>
     tier === "lead" ? (flowColumns >= 5 ? 3 : 2) : tier === "wide" ? 2 : 1;
 
+  const handleSurprise = useCallback(() => {
+    if (openingId || groups.length === 0) return;
+    const candidates = groups.map(storyForGroup);
+    const pick = pickSurpriseStory(candidates, seenSurpriseRef.current);
+    if (!pick) return;
+    seenSurpriseRef.current.add(pick.id);
+    openStory(pick);
+  }, [openingId, groups, storyForGroup, openStory]);
+
+  // Press "/" anywhere in Discover (outside form controls) to jump straight to search.
+  useEffect(() => {
+    if (show !== true || whatsNewOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (!searchInputRef.current) return;
+      event.preventDefault();
+      searchInputRef.current.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [show, whatsNewOpen]);
+
   const filterKey = JSON.stringify([
     categoryFilter,
     subjectFilter,
     chartFilter,
     sourceFilter,
+    quickJump,
     settingFilter,
     deferredSearch,
     sortMode,
@@ -1128,6 +1174,10 @@ export function Onboarding() {
 
   const activeFilterChips = useMemo(() => {
     const chips: { key: string; label: string; clear: () => void }[] = [];
+    if (quickJump !== "all") {
+      const jumpLabel = DISCOVER_QUICK_JUMPS.find((j) => j.id === quickJump)?.label ?? quickJump;
+      chips.push({ key: "quickJump", label: jumpLabel, clear: () => setQuickJump("all") });
+    }
     if (chartFilter !== "all") {
       const label = chartFilter === "maps"
         ? "Maps & globes"
@@ -1157,7 +1207,7 @@ export function Onboarding() {
       chips.push({ key: "sort", label: SORT_LABELS[sortMode], clear: () => setSortMode("score") });
     }
     return chips;
-  }, [chartFilter, categoryFilter, subjectFilter, sourceFilter, settingFilter, search, sortMode, sources]);
+  }, [quickJump, chartFilter, categoryFilter, subjectFilter, sourceFilter, settingFilter, search, sortMode, sources]);
 
   const isCommunitySort = (COMMUNITY_SORTS as readonly string[]).includes(sortMode);
 
@@ -1232,6 +1282,26 @@ export function Onboarding() {
                 </>
               )}
               <span className="discover-header-chrome">
+              <button
+                type="button"
+                onClick={browseSources}
+                className="inline-flex items-center gap-1 rounded-full border border-loom-border bg-loom-elevated px-2.5 py-1 text-2xs font-medium text-loom-text transition-colors hover:border-loom-accent/60 hover:bg-loom-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent"
+                title="Open your own CSV, TSV, Parquet, XLSX, or JSON file"
+              >
+                <span aria-hidden>↑</span> Open file
+              </button>
+              {showFilters && groups.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSurprise}
+                  disabled={!!openingId}
+                  className="inline-flex items-center gap-1 rounded-full border border-loom-accent/50 bg-loom-accent/10 px-2.5 py-1 text-2xs font-medium text-loom-accent transition-colors hover:bg-loom-accent/20 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent"
+                  aria-label="Surprise me — open a high-scoring unseen story"
+                  title="Open a high-scoring unseen story in one click"
+                >
+                  <span aria-hidden>⚄</span> Surprise me
+                </button>
+              )}
               <ThemeCycleButton />
               {showFilters && (
                 <button
@@ -1306,55 +1376,103 @@ export function Onboarding() {
             Fresh perspectives on open data. Pick a chart. Make it yours.
           </p>
           {showFilters && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label className="discover-search flex-1 min-w-[12rem] max-w-md">
-                <span className="sr-only">
-                  Search stories, sources, charts, and settings
-                </span>
-                <input
-                  type="search"
-                  aria-label="Search stories, sources, charts, and settings"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Find a story, chart, or setting…"
-                />
-                {search ? (
-                  <button
-                    type="button"
-                    className="discover-search-clear"
-                    aria-label="Clear search"
-                    onClick={() => setSearch("")}
-                  >
-                    ×
-                  </button>
-                ) : null}
-                <span aria-hidden className="discover-search-icon">
-                  ⌕
-                </span>
-              </label>
-              {!filtersOpen && activeFilterChips.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Active filters">
-                  {activeFilterChips.map((chip) => (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="discover-search flex-1 min-w-[12rem] max-w-md">
+                  <span className="sr-only">
+                    Search stories, sources, charts, and settings
+                  </span>
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    aria-label="Search stories, sources, charts, and settings"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Find a story, chart, or setting… (press /)"
+                  />
+                  {search ? (
                     <button
-                      key={chip.key}
                       type="button"
-                      onClick={chip.clear}
-                      aria-label={`Remove filter ${chip.label}`}
-                      className="inline-flex items-center gap-1 rounded-full border border-loom-accent/50 bg-loom-accent/10 px-2.5 py-0.5 text-2xs text-loom-accent hover:bg-loom-accent/20"
+                      className="discover-search-clear"
+                      aria-label="Clear search"
+                      onClick={() => setSearch("")}
                     >
-                      <span>{chip.label}</span>
-                      <span aria-hidden>×</span>
+                      ×
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="text-2xs text-loom-muted hover:text-loom-text underline underline-offset-2 px-1"
+                  ) : null}
+                  <span aria-hidden className="discover-search-icon">
+                    ⌕
+                  </span>
+                </label>
+                {search.trim() === "" && (
+                  <div
+                    className="flex flex-wrap items-center gap-1"
+                    role="group"
+                    aria-label="Quick search suggestions"
                   >
-                    Clear all
-                  </button>
-                </div>
-              )}
+                    <span className="text-2xs text-loom-muted mr-0.5" aria-hidden>
+                      Try:
+                    </span>
+                    {DISCOVER_SEARCH_SUGGESTIONS.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => setSearch(term)}
+                        className="rounded-full border border-loom-border bg-loom-surface px-2 py-0.5 text-2xs text-loom-muted transition-colors hover:border-loom-accent/60 hover:text-loom-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!filtersOpen && activeFilterChips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Active filters">
+                    {activeFilterChips.map((chip) => (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        onClick={chip.clear}
+                        aria-label={`Remove filter ${chip.label}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-loom-accent/50 bg-loom-accent/10 px-2.5 py-0.5 text-2xs text-loom-accent hover:bg-loom-accent/20"
+                      >
+                        <span>{chip.label}</span>
+                        <span aria-hidden>×</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="text-2xs text-loom-muted hover:text-loom-text underline underline-offset-2 px-1"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Quick topic filters"
+              >
+                {DISCOVER_QUICK_JUMPS.map((jump) => {
+                  const active = quickJump === jump.id;
+                  return (
+                    <button
+                      key={jump.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setQuickJump(jump.id)}
+                      className={`rounded-full border px-2.5 py-1 text-2xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent ${
+                        active
+                          ? "border-loom-accent bg-loom-accent/15 text-loom-accent"
+                          : "border-loom-border bg-loom-surface text-loom-muted hover:border-loom-accent/50 hover:text-loom-text"
+                      }`}
+                    >
+                      {jump.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
           {showFilters && (
@@ -1554,8 +1672,24 @@ export function Onboarding() {
               <>
                 <h3>No stories match yet.</h3>
                 <p>
-                  Try a broader search or clear a filter to see more perspectives.
+                  Try a broader search, pick a suggestion below, or clear a filter to see more perspectives.
                 </p>
+                <div
+                  className="mt-3 flex flex-wrap items-center justify-center gap-1.5"
+                  role="group"
+                  aria-label="Suggested searches"
+                >
+                  {DISCOVER_SEARCH_SUGGESTIONS.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => setSearch(term)}
+                      className="rounded-full border border-loom-border bg-loom-surface px-2.5 py-1 text-2xs text-loom-text transition-colors hover:border-loom-accent hover:text-loom-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent"
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={clearFilters}
@@ -1715,23 +1849,6 @@ export function Onboarding() {
                 {showHiddenSources
                   ? "Showing hidden sources"
                   : `${hiddenSourceCount} hidden · Show`}
-              </button>
-            )}
-            {groups.length > 3 && (
-              <button
-                type="button"
-                className="discover-header-link"
-                disabled={!!openingId}
-                title="Open a random story from the better half of today’s picks"
-                onClick={() => {
-                  // The better half of what's on offer, never the card already leading the page.
-                  const pool = groups.slice(1, Math.max(4, Math.ceil(groups.length / 2)));
-                  const pick = pool[Math.floor(Math.random() * pool.length)];
-                  const story = pick && storyForGroup(pick);
-                  if (story) openStory(story);
-                }}
-              >
-                <span aria-hidden>⚄</span> Surprise me
               </button>
             )}
             <button

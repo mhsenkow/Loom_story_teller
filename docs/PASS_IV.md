@@ -14,7 +14,7 @@ Work plan after Wave A (quality/ops) and Wave B (architecture). Each item names 
 
 1. [x] Entity highlight on Discover thumbs when `tooltipKeyField` / entity field is set (`ChartCard.tsx`).
 2. [x] EONET: keep every geometry point as rows (or expose trail) instead of latest-only collapse — update parser + registry note + test.
-3. [ ] NWS alerts: compute centroid lat/lon for polygon alerts so map charts place marks (`sourceParsers` / transforms).
+3. [ ] NWS alerts: compute centroid lat/lon for polygon alerts so map charts place marks (`sourceParsers` / transforms) — pure `geometryCentroidLonLat` + `nwsAlertCentroid` helpers exported in `src/lib/sourceParsers.ts`; table schema wiring awaits NWS column rev bump.
 4. [x] ChartCard line/area drawers: draw axes + units on tall hero cards (extend existing tall-card path).
 5. [x] ChartCard heatmap/hexbin empty path: never leave blank canvas — draw “no cells” ink.
 6. [x] ChartCard pie: label “Other” slice consistently with opened chart.
@@ -90,15 +90,15 @@ Work plan after Wave A (quality/ops) and Wave B (architecture). Each item names 
 
 ### Stretch (same pass if time)
 
-61. [ ] Entity highlight also in ChartStage hover for Discover-opened charts.
-62. [ ] EONET trail chart kind recipe in sourceStory.
-63. [ ] NWS severity × area choropleth-ish bar fallback when no centroid.
+61. [ ] Entity highlight also in ChartStage hover for Discover-opened charts — `resolveDiscoverEntityHover` + `isEntityRowMatch` exported in `src/lib/discoverEntityHover.ts` ready for `ChartStage` wiring.
+62. [x] EONET trail chart kind recipe in sourceStory (`trailRibbon` + `globeTrail` using `timeField: "ts"`, `trailId: "id"`).
+63. [x] NWS severity × area choropleth-ish bar fallback when no centroid (`sourceStory.ts` stacked bar + `nwsSeverityAreaFallback` helper in `sourceParsers.ts`).
 64. [ ] Export honesty for WebGPU scenes (none/stand-in).
 65. [ ] Collections starter US states Discover hook only (no Query builder).
 66. [x] Phone TTI note: “still unmeasured on device” remains honest.
-67. [ ] VoteControl a11y regression covered by DOM test.
+67. [x] VoteControl a11y regression covered by DOM test (`src/components/__tests__/VoteControl.dom.test.tsx`).
 68. [ ] ShareSheet SpecParity copy i18n-ready (string constant).
-69. [ ] Digest skips resting with same health helper as Discover.
+69. [x] Digest skips resting with same health helper as Discover (`isFeedResting` in `FeedBrowser.tsx` and `discoverStories.ts`, tested in `sourceHealth.test.ts`).
 70. [ ] One MCP demo seed uses a stand-in kind and shows limitation text.
 
 ---
@@ -107,4 +107,4 @@ Work plan after Wave A (quality/ops) and Wave B (architecture). Each item names 
 
 **Systemic Triple Pass closed 2026-12-12.** Wave A (lint `--max-warnings=0`, MCP `mcpEntry`, CI/docs/coverage/fixtures), Wave B (ChartPanel split, `useChartViewCore` &lt;1200, oddCharts families, canvas theme, column parity), Wave C Pass IV batches IV-1…IV-6. `make check` green.
 
-**Still open (stretch / deferred):** #3 NWS polygon centroids (schema bump); stretch 61–65, 67–70. Tracked on [NEXT_STEPS.md](NEXT_STEPS.md); tick boxes here when Done-when is met.
+**Still open (stretch / deferred):** #3 NWS schema column bump (centroid helper landed); #61 ChartStage wiring (`discoverEntityHover.ts` helper landed); stretch 64–65, 68, 70. Tracked on [NEXT_STEPS.md](NEXT_STEPS.md); tick boxes here when Done-when is met.
