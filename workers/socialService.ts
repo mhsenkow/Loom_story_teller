@@ -54,4 +54,12 @@ export class SocialService {
   moderateComment(commentId: string, hidden: boolean) {
     return this.store.moderateComment(commentId, hidden);
   }
+
+  moderationQueue(limit?: number) {
+    return this.store.moderationQueue(limit);
+  }
+
+  pruneStaleRows(now = Date.now()) {
+    return this.store.pruneStaleRows(now);
+  }
 }

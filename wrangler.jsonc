@@ -18,6 +18,17 @@
       "preview_id": "cd3cf9384ec54444ace1549f2b9dd399"
     }
   ],
+  // Optional R2 bucket for story HTML / .img / .data (breaks KV 1,000 writes/day cap).
+  // Uncomment after creating the bucket (`npx wrangler r2 bucket create loom-stories`).
+  // Code automatically prefers LOOM_R2 when bound and falls back to LOOM_STORIES KV.
+  // "r2_buckets": [
+  //   { "binding": "LOOM_R2", "bucket_name": "loom-stories" }
+  // ],
+  // Optional Cloudflare Rate Limiting binding (breaks KV `rl:*` write pressure).
+  // Uncomment to enforce edge-native per-location caps before KV fallback.
+  // "ratelimits": [
+  //   { "name": "RL_API", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  // ],
   // Community votes + comments (workers/socialHub.ts). SQLite-backed; no account
   // or database to create — the first deploy with this migration provisions it.
   "durable_objects": {

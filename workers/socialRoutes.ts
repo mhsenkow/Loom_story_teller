@@ -8,7 +8,8 @@
 //   POST /api/social/comment   { key, voter, body, name?, link? }
 //   POST /api/social/report    { id, voter }
 //   POST /api/social/delete    { id, voter }                 (own comments only)
-//   POST /api/social/moderate  { id, hidden }               Bearer admin (hide/restore)
+//   POST /api/social/moderate         { id, hidden }         Bearer admin (hide/restore)
+//   GET  /api/social/moderation-queue ?limit=100             Bearer admin (flagged/hidden queue)
 //
 // Browser POSTs need an approved Origin (or the native shells' hosts); /moderate
 // uses Bearer auth instead. Every write carries the device's random voter token in
@@ -31,7 +32,7 @@ import {
   validVote,
   validVoter,
 } from "./socialCore";
-import type { ItemMeta, SocialItem, SocialResult, SocialSummary } from "./socialStore";
+import type { ItemMeta, ModerationQueueItem, SocialItem, SocialResult, SocialSummary } from "./socialStore";
 
 type Reply<T> = T | Promise<T>;
 
@@ -44,6 +45,7 @@ export interface SocialBackend {
   report(id: string, voter: string, ip: string): Reply<SocialResult<unknown>>;
   deleteOwn(id: string, voter: string): Reply<SocialResult<unknown>>;
   moderateComment?(id: string, hidden: boolean): Reply<SocialResult<unknown>>;
+  moderationQueue?(limit?: number): Reply<ModerationQueueItem[]>;
 }
 
 export interface SocialRouteDeps {
@@ -62,8 +64,12 @@ export interface SocialRouteDeps {
   turnstileSecret?: string;
 }
 
-async function verifyTurnstile(secret: string, token: unknown, ip: string): Promise<boolean> {
-  if (typeof token !== "string" || token.length < 10 || token.length > 2048) return false;
+/**
+ * Verify a Cloudflare Turnstile response token against the siteverify API.
+ * Exported for direct testing and reuse across write routes.
+ */
+export async function verifyTurnstileToken(token: unknown, secret: string, ip: string): Promise<boolean> {
+  if (typeof token !== "string" || token.length < 10 || token.length > 2048 || !secret) return false;
   try {
     const form = new URLSearchParams({ secret, response: token, remoteip: ip });
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -143,6 +149,21 @@ export async function handleSocial(request: Request, url: URL, deps: SocialRoute
     return reply(summary, 200, { "Cache-Control": `public, max-age=${SUMMARY_TTL_SECS}` });
   }
 
+  if (path === "/api/social/moderation-queue" && request.method === "GET") {
+    const auth = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+    if (!deps.adminToken || !(await timingSafeBearerEqual(auth, deps.adminToken))) {
+      return reply({ error: "Unauthorized" }, 401);
+    }
+    if (!backend.moderationQueue) return reply({ error: "Moderation queue unavailable" }, 501);
+    const rawLimit = Number(url.searchParams.get("limit") ?? 100);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 100;
+    const items = (await backend.moderationQueue(limit)).map((it) => ({
+      ...it,
+      link: servedLink(it.link, it.key, deps.columnsFor),
+    }));
+    return reply({ items });
+  }
+
   if (request.method !== "POST") return reply({ error: "Not found" }, 404);
 
   // Admin moderation route uses Bearer auth (no browser Origin required).
@@ -185,8 +206,8 @@ export async function handleSocial(request: Request, url: URL, deps: SocialRoute
 
   if (!voter) return reply({ error: "Missing device id — reload and try again." }, 400);
 
-  if (deps.turnstileSecret && (path === "/api/social/comment" || path === "/api/social/report")) {
-    const ok = await verifyTurnstile(deps.turnstileSecret, body.turnstileToken, deps.ip);
+  if (deps.turnstileSecret && (path === "/api/social/vote" || path === "/api/social/comment" || path === "/api/social/report")) {
+    const ok = await verifyTurnstileToken(body.turnstileToken, deps.turnstileSecret, deps.ip);
     if (!ok) return reply({ error: "Verification check failed — please try again." }, 403);
   }
 

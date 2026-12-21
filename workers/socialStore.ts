@@ -51,6 +51,24 @@ export interface SocialSummary {
   recent: SocialComment[];
 }
 
+export interface ModerationQueueItem {
+  id: string;
+  key: string;
+  name: string;
+  body: string;
+  at: number;
+  reports: number;
+  hidden: boolean;
+  link: string | null;
+}
+
+export interface PruneResult {
+  eventsDeleted: number;
+  voteNetsCleared: number;
+  commentNetsCleared: number;
+  staleReportsDeleted: number;
+}
+
 export type SocialResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 
 /** A link already rebuilt by socialCore.canonicalLink for this exact key, or null. */
@@ -60,6 +78,9 @@ export interface ItemMeta {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const STALE_REPORT_AGE = 90 * DAY;
+const SUMMARY_CACHE_TTL_MS = 60_000;
+const SUMMARY_DEBOUNCE_MS = 5_000;
 const ITEM_COLS = `key, kind, link, up, down, comments, active`;
 
 /** Lower bound of the Wilson interval (80%): rewards many positive votes over a lucky few. */
@@ -73,6 +94,8 @@ export function wilsonLower(up: number, down: number, z = 1.28): number {
 export class SocialStore {
   private prunedAt = 0;
   private cachedSummary: { at: number; value: SocialSummary } | null = null;
+  private summaryDirty = false;
+  private lastSummaryInvalidateAt = 0;
 
   constructor(private readonly sql: SqlLike) {
     sql.exec(`CREATE TABLE IF NOT EXISTS items (
@@ -149,7 +172,7 @@ export class SocialStore {
   }
 
   summary(now = Date.now()): SocialSummary {
-    if (this.cachedSummary && now - this.cachedSummary.at < 60_000) {
+    if (this.cachedSummary && !this.summaryDirty && now - this.cachedSummary.at < SUMMARY_CACHE_TTL_MS) {
       return this.cachedSummary.value;
     }
     const counts: SocialSummary["counts"] = {};
@@ -190,7 +213,99 @@ export class SocialStore {
       .map((c) => ({ ...c, body: c.body.slice(0, 200) }));
     const value: SocialSummary = { generatedAt: now, counts, latest, favorites, leastLiked, discussed, recent };
     this.cachedSummary = { at: now, value };
+    this.summaryDirty = false;
     return value;
+  }
+
+  /**
+   * Flagged or hidden comments ordered by report count then recency for admin review.
+   */
+  moderationQueue(limit = 100): ModerationQueueItem[] {
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(limit || 100)));
+    const rows = this.sql
+      .exec<{
+        id: string;
+        key: string;
+        name: string;
+        body: string;
+        at: number;
+        reports: number;
+        hidden: number;
+        link: string | null;
+      }>(
+        `SELECT c.id, c.key, c.name, c.body, c.at, c.reports, c.hidden, i.link
+         FROM comments c
+         LEFT JOIN items i ON i.key = c.key
+         WHERE c.reports > 0 OR c.hidden = 1
+         ORDER BY c.reports DESC, c.at DESC
+         LIMIT ?`,
+        safeLimit,
+      )
+      .toArray();
+    return rows.map((r) => ({
+      id: r.id,
+      key: r.key,
+      name: r.name,
+      body: r.body,
+      at: r.at,
+      reports: r.reports,
+      hidden: Boolean(r.hidden),
+      link: r.link ?? null,
+    }));
+  }
+
+  /**
+   * Debounced summary invalidation signal. Marks the local snapshot dirty so
+   * readers see fresh counts, and returns `true` when enough time has elapsed
+   * since the last invalidation signal to justify purging downstream caches.
+   */
+  invalidateSummary(now = Date.now(), debounceMs = SUMMARY_DEBOUNCE_MS): boolean {
+    this.summaryDirty = true;
+    this.cachedSummary = null;
+    if (now - this.lastSummaryInvalidateAt >= debounceMs) {
+      this.lastSummaryInvalidateAt = now;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Remove stale audit rows: rate-limit events older than 24 h, network hashes
+   * older than 48 h, and aged report rows for non-hidden comments (or orphans).
+   */
+  pruneStaleRows(now = Date.now()): PruneResult {
+    this.prunedAt = now;
+    const eventsDeleted =
+      this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE at < ?`, now - DAY).toArray()[0]?.n ?? 0;
+    const voteNetsCleared =
+      this.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM votes WHERE net != '' AND at < ?`, now - 2 * DAY)
+        .toArray()[0]?.n ?? 0;
+    const commentNetsCleared =
+      this.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM comments WHERE net != '' AND at < ?`, now - 2 * DAY)
+        .toArray()[0]?.n ?? 0;
+    const staleReportsDeleted =
+      this.sql
+        .exec<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM reports r
+           LEFT JOIN comments c ON c.id = r.comment
+           WHERE c.id IS NULL OR (c.hidden = 0 AND r.at < ?)`,
+          now - STALE_REPORT_AGE,
+        )
+        .toArray()[0]?.n ?? 0;
+
+    if (eventsDeleted > 0) this.sql.exec(`DELETE FROM events WHERE at < ?`, now - DAY);
+    if (voteNetsCleared > 0) this.sql.exec(`UPDATE votes SET net = '' WHERE net != '' AND at < ?`, now - 2 * DAY);
+    if (commentNetsCleared > 0) this.sql.exec(`UPDATE comments SET net = '' WHERE net != '' AND at < ?`, now - 2 * DAY);
+    if (staleReportsDeleted > 0) {
+      this.sql.exec(`DELETE FROM reports WHERE comment NOT IN (SELECT id FROM comments)`);
+      this.sql.exec(
+        `DELETE FROM reports WHERE at < ? AND comment IN (SELECT id FROM comments WHERE hidden = 0)`,
+        now - STALE_REPORT_AGE,
+      );
+    }
+    return { eventsDeleted, voteNetsCleared, commentNetsCleared, staleReportsDeleted };
   }
 
   // ---- writes --------------------------------------------------------
@@ -233,7 +348,7 @@ export class SocialStore {
         now,
       );
     this.event(voter, net, "vote", now);
-    this.cachedSummary = null;
+    this.invalidateSummary(now);
     return { ok: true, value: { item: this.item(key)!, myVote: value } };
   }
 
@@ -265,7 +380,7 @@ export class SocialStore {
     );
     this.sql.exec(`UPDATE items SET comments = comments + 1, active = ? WHERE key = ?`, now, key);
     this.event(voter, net, "comment", now);
-    this.cachedSummary = null;
+    this.invalidateSummary(now);
     return { ok: true, value: { id, key, name: shown, body, at: now, own: true } };
   }
 
@@ -289,7 +404,7 @@ export class SocialStore {
     this.sql.exec(`UPDATE comments SET reports = ?, hidden = ? WHERE id = ?`, networks, hide || row.hidden ? 1 : 0, commentId);
     if (hide) {
       this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
-      this.cachedSummary = null;
+      this.invalidateSummary(now);
     }
     this.event(voter, net, "report", now);
     return { ok: true, value: { hidden: hide || !!row.hidden } };
@@ -306,7 +421,7 @@ export class SocialStore {
       this.sql.exec(`UPDATE comments SET hidden = ? WHERE id = ?`, want, commentId);
       const delta = want === 1 ? -1 : 1;
       this.sql.exec(`UPDATE items SET comments = MAX(0, comments + ?) WHERE key = ?`, delta, row.key);
-      this.cachedSummary = null;
+      this.invalidateSummary();
     }
     return { ok: true, value: { id: commentId, hidden } };
   }
@@ -318,7 +433,7 @@ export class SocialStore {
     this.sql.exec(`DELETE FROM reports WHERE comment = ?`, commentId);
     if (!row.hidden) {
       this.sql.exec(`UPDATE items SET comments = MAX(0, comments - 1) WHERE key = ?`, row.key);
-      this.cachedSummary = null;
+      this.invalidateSummary();
     }
     return { ok: true, value: { deleted: true } };
   }
@@ -355,12 +470,7 @@ export class SocialStore {
   private event(voter: string, net: string, kind: string, now: number) {
     this.sql.exec(`INSERT INTO events (voter, net, kind, at) VALUES (?, ?, ?, ?)`, voter, net, kind, now);
     if (now - this.prunedAt > HOUR) {
-      this.prunedAt = now;
-      // Rate-limit history only needs a day, and network hashes on votes and
-      // comments only matter for the daily caps: forget them after two days.
-      this.sql.exec(`DELETE FROM events WHERE at < ?`, now - DAY);
-      this.sql.exec(`UPDATE votes SET net = '' WHERE net != '' AND at < ?`, now - 2 * DAY);
-      this.sql.exec(`UPDATE comments SET net = '' WHERE net != '' AND at < ?`, now - 2 * DAY);
+      this.pruneStaleRows(now);
     }
   }
 }

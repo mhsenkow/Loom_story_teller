@@ -56,4 +56,12 @@ export class SocialHub extends DurableObject<Record<string, unknown>> {
   moderateComment(commentId: string, hidden: boolean) {
     return this.service.moderateComment(commentId, hidden);
   }
+
+  moderationQueue(limit?: number) {
+    return this.service.moderationQueue(limit);
+  }
+
+  pruneStaleRows(now = Date.now()) {
+    return this.service.pruneStaleRows(now);
+  }
 }

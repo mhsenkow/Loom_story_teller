@@ -2090,6 +2090,25 @@ async fn response_bytes_limited(res: reqwest::Response, max: usize) -> Result<Ve
     Ok(bytes.to_vec())
 }
 
+async fn get_json_with_timeout(
+    client: &reqwest::Client,
+    url: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    let res = client
+        .get(url)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| format!("{}: {}", url, e))?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(format!("{}: HTTP {}", url, status));
+    }
+    let bytes = response_bytes_limited(res, MAX_UPSTREAM_BODY).await?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {}", url, e))
+}
+
 async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value, String> {
     let res = client
         .get(url)
@@ -4277,6 +4296,53 @@ const BIKESHARE_SYSTEMS: [(&str, &str); 3] = [
 ];
 /// WebSocket-sampled / fan-out feeds (bluesky, bgp, pokemon, met) come from the Worker.
 const LOOM_WORKER_ORIGIN: &str = "https://loom.ibm.io";
+/// Short budget for Worker-first edge cache reads before falling back to direct upstream.
+const WORKER_FIRST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+pub(crate) fn worker_source_url(kind: &str) -> String {
+    format!("{}/api/source/{}", LOOM_WORKER_ORIGIN, kind)
+}
+
+/// Attempt to read pre-cached JSON from Loom's Worker with a short timeout.
+/// Returns `None` when offline, timed out, non-200, or invalid JSON so callers
+/// fall back cleanly to direct upstream fetchers.
+async fn try_worker_json(client: &reqwest::Client, kind: &str) -> Option<Value> {
+    let url = worker_source_url(kind);
+    match get_json_with_timeout(client, &url, WORKER_FIRST_TIMEOUT).await {
+        Ok(val) => Some(val),
+        Err(e) => {
+            log::debug!(target: "loom", "worker-first {kind}: {e}; falling back to upstream");
+            None
+        }
+    }
+}
+
+/// Prefer a Worker-cached JSON payload when it parses cleanly; otherwise run
+/// the direct upstream fetcher.
+async fn fetch_worker_first_rows<P, F, Fut>(
+    client: &reqwest::Client,
+    kind: &str,
+    parse: P,
+    direct: F,
+) -> Result<Vec<Row>, String>
+where
+    P: Fn(&Value) -> Result<Vec<Row>, String>,
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<Row>, String>>,
+{
+    if let Some(worker_body) = try_worker_json(client, kind).await {
+        match parse(&worker_body) {
+            Ok(rows) if !rows.is_empty() => return Ok(rows),
+            Ok(_) => {
+                log::debug!(target: "loom", "worker-first {kind}: empty rows; falling back to upstream");
+            }
+            Err(e) => {
+                log::debug!(target: "loom", "worker-first {kind}: parse failed ({e}); falling back to upstream");
+            }
+        }
+    }
+    direct().await
+}
 const NOBEL_LAUREATES_URL: &str = "https://api.nobelprize.org/2.1/laureates?limit=1500&format=json";
 const RADIO_TOPVOTE_URL: &str = "https://de1.api.radio-browser.info/json/stations/topvote/500";
 const TRIVIA_PAGE_URL: &str = "https://opentdb.com/api.php?amount=50";
@@ -6615,10 +6681,31 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
     let c = ctx.client.clone();
     let today = today_days();
     match spec.kind {
-        "usgs" => usgs_rows(&get_json(&c, USGS_URL).await?),
-        "eonet" => eonet_rows(&get_json(&c, EONET_URL).await?),
+        "usgs" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, usgs_rows, || async move {
+                usgs_rows(&get_json(&direct, USGS_URL).await?)
+            })
+            .await
+        }
+        "eonet" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, eonet_rows, || async move {
+                eonet_rows(&get_json(&direct, EONET_URL).await?)
+            })
+            .await
+        }
         "gdacs" => gdacs_rows(&get_json(&c, GDACS_URL).await?),
-        "nws" => nws_rows(&get_json(&c, NWS_URL).await?, NWS_MAX_ALERTS),
+        "nws" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(
+                &c,
+                spec.kind,
+                |b| nws_rows(b, NWS_MAX_ALERTS),
+                || async move { nws_rows(&get_json(&direct, NWS_URL).await?, NWS_MAX_ALERTS) },
+            )
+            .await
+        }
         "meteo" => meteo_rows(&get_json(&c, &meteo_url()).await?, CITIES),
         "aq" => aq_rows(&get_json(&c, &aq_url()).await?, CITIES),
         "ukcarbon" => {
@@ -6633,10 +6720,14 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
         }
         "climate" => {
             let (year, _, _) = civil_from_days(today);
-            match get_json(&c, &climate_url(year)).await {
-                Ok(body) => climate_rows(&body),
-                Err(_) => climate_rows(&get_json(&c, &climate_url(year - 1)).await?),
-            }
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, climate_rows, || async move {
+                match get_json(&direct, &climate_url(year)).await {
+                    Ok(body) => climate_rows(&body),
+                    Err(_) => climate_rows(&get_json(&direct, &climate_url(year - 1)).await?),
+                }
+            })
+            .await
         }
         "buoys" => buoys_rows(&get_text(&c, BUOYS_URL).await?),
         "opensky" => fetch_aircraft(ctx).await,
@@ -6663,7 +6754,13 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
             )
         }
         "mbta" => mbta_rows(&get_json(&c, MBTA_URL).await?),
-        "nyc311" => nyc311_rows(&get_json(&c, NYC311_URL).await?),
+        "nyc311" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, nyc311_rows, || async move {
+                nyc311_rows(&get_json(&direct, NYC311_URL).await?)
+            })
+            .await
+        }
         "iss" => {
             let mut rows = Vec::new();
             if !ctx.iss_seeded {
@@ -6684,9 +6781,21 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
             rows.extend(iss_rows(&get_json(&c, ISS_URL).await?)?);
             Ok(rows)
         }
-        "launches" => launches_rows(&get_json(&c, LAUNCHES_URL).await?),
+        "launches" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, launches_rows, || async move {
+                launches_rows(&get_json(&direct, LAUNCHES_URL).await?)
+            })
+            .await
+        }
         "spacex" => spacex_rows(&get_json(&c, SPACEX_URL).await?),
-        "spaceweather" => kp_rows(&get_json(&c, KP_URL).await?),
+        "spaceweather" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, kp_rows, || async move {
+                kp_rows(&get_json(&direct, KP_URL).await?)
+            })
+            .await
+        }
         "aurora" => aurora_rows(&get_json(&c, AURORA_URL).await?),
         "asteroids" => asteroids_rows(&get_json(&c, ASTEROIDS_URL).await?),
         "firms" => firms_rows(&get_text(&c, FIRMS_URL).await?),
@@ -6700,8 +6809,20 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
                 serde_json::from_str(&text).map_err(|e| format!("Starlink JSON: {}", e))?;
             starlink_rows(&body)
         }
-        "hn" => hn_rows(&get_json(&c, HN_URL).await?),
-        "lobsters" => lobsters_rows(&get_json(&c, LOBSTERS_URL).await?),
+        "hn" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, hn_rows, || async move {
+                hn_rows(&get_json(&direct, HN_URL).await?)
+            })
+            .await
+        }
+        "lobsters" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, lobsters_rows, || async move {
+                lobsters_rows(&get_json(&direct, LOBSTERS_URL).await?)
+            })
+            .await
+        }
         "pageviews" => {
             // Top pageviews for day D usually land mid-day UTC on D+1.
             let mut body = None;
@@ -6722,7 +6843,13 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
         "steam" => steam_rows(&get_json(&c, STEAM_URL).await?),
         "crypto" => fetch_crypto(ctx).await,
         "bitcoin" => fetch_bitcoin(&c).await,
-        "fx" => fx_rows(&get_json(&c, &fx_url(today)).await?),
+        "fx" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, fx_rows, || async move {
+                fx_rows(&get_json(&direct, &fx_url(today)).await?)
+            })
+            .await
+        }
         "debt" => debt_rows(&get_json(&c, DEBT_URL).await?),
         "usafacts_states" => fetch_usafacts_states(&c, spec, db).await,
         "usafacts_nation" => fetch_usafacts_nation(&c, spec).await,
@@ -6730,8 +6857,20 @@ async fn fetch_rows(spec: &SourceSpec, ctx: &mut PollCtx, db: &LoomDb) -> Result
         "usafacts_budget" => fetch_usafacts_budget(&c, spec).await,
         "usafacts_budget_lines" => fetch_usafacts_budget_lines(&c, spec).await,
         "usafacts_household" => fetch_usafacts_household(&c, spec).await,
-        "fema" => fema_rows(&get_json(&c, FEMA_URL).await?),
-        "covid" => covid_rows(&get_json(&c, COVID_URL).await?),
+        "fema" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, fema_rows, || async move {
+                fema_rows(&get_json(&direct, FEMA_URL).await?)
+            })
+            .await
+        }
+        "covid" => {
+            let direct = c.clone();
+            fetch_worker_first_rows(&c, spec.kind, covid_rows, || async move {
+                covid_rows(&get_json(&direct, COVID_URL).await?)
+            })
+            .await
+        }
         "countries" => {
             let body = get_json(&c, COUNTRIES_URL).await?;
             let pop = match get_json(&c, WB_POP_LATEST_URL).await {
@@ -6987,3 +7126,21 @@ pub fn source_clear(db: &LoomDb, kind: &str) -> Result<(), String> {
 #[cfg(test)]
 #[path = "sources_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod worker_first_tests {
+    use super::*;
+
+    #[test]
+    fn worker_source_url_matches_loom_origin() {
+        assert_eq!(
+            worker_source_url("usgs"),
+            "https://loom.ibm.io/api/source/usgs"
+        );
+        assert_eq!(
+            worker_source_url("eonet"),
+            "https://loom.ibm.io/api/source/eonet"
+        );
+        assert!(WORKER_FIRST_TIMEOUT <= std::time::Duration::from_secs(5));
+    }
+}
