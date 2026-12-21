@@ -267,7 +267,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Lazy-load `@duckdb/duckdb-wasm` in a dedicated Web Worker (zero impact on First Load JS) when users enter QueryView on non-desktop runtimes, registering the active dataset / live buffer / `combination://` snapshot as `loom_active` (and register `combination://` on desktop too).
   - **Done when:** Users on `loom.ibm.io`, iPad, and Android can execute `SELECT / WHERE / GROUP BY / JOIN` queries against loaded data and combinations.
 
-- [ ] **3.05** `[P1 | L | Metrics UI]` **Ship Phase 4 Query Collection scope & Cross-Feed Metrics Builder UI**
+- [x] **3.05** `[P1 | L | Metrics UI]` **Ship Phase 4 Query Collection scope & Cross-Feed Metrics Builder UI**
   - **Files:** [metrics.ts](../src/lib/metrics.ts#L1-L266), [QueryView.tsx](../src/components/QueryView.tsx), [DATA_FEED_COLLECTIONS_PLAN.md](./DATA_FEED_COLLECTIONS_PLAN.md#L260-L291)
   - **Fix:** Add a **Metrics** builder mode in `QueryView` / Data Library over `runMetric` and `metricToSqlForSources` (pick 2+ feeds/files, aggregate per alias, canonical join grain, formula editor, live match-rate diagnostics), outputting chartable/shareable `metric://` datasets.
   - **Done when:** Users can build "FEMA declarations per 1M residents by state" in UI on web & desktop, see match rates, and chart it directly.
@@ -332,12 +332,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add reading builders for `lollipop`, `dumbbell`, `slope`, `waterfall`, `pareto`, `funnel`, `treemap`, `heatmap`, `pyramid`, and `dataCube`; support facet summaries ("Top/bottom facet") and `comparePrevious` Δ% readouts; add top-3 concentration share and overall slope/CAGR on bar/line readings.
   - **Done when:** At least 17 core chart kinds plus faceted/comparison charts produce accurate, pinnable At a glance cards.
 
-- [ ] **3.18** `[P1 | M | Monitor]` **Expand Monitor sources (files, URLs, SQL) + multi-channel webhook routing & dry-run tests**
+- [x] **3.18** `[P1 | M | Monitor]` **Expand Monitor sources (files, URLs, SQL) + multi-channel webhook routing & dry-run tests**
   - **Files:** [MonitorView.tsx](../src/components/MonitorView.tsx#L177-L180), [ConnectPanel.tsx](../src/components/monitor/ConnectPanel.tsx#L96-L177), [MonitorEditor.tsx](../src/components/monitor/MonitorEditor.tsx#L457-L492), [cloudSync.ts](../src/lib/monitoring/cloudSync.ts#L36-L75)
   - **Fix:** Extend `MetricSpec` with `sourceType?: "feed" | "file" | "url" | "sql"` for in-app monitoring of local files, remote CSVs, and desktop SQL; upgrade single device webhook to named multi-channel configs (`channels: CloudChannel[]`) with per-monitor routing; add `"Test system notification"` in `ConnectPanel` and `"Run test check"` dry-run in `MonitorEditor`.
   - **Done when:** Setting Slack doesn't overwrite ntfy, desktop users can monitor local CSVs/SQL, and users can test OS notifications and checks before saving.
 
-- [ ] **3.19** `[P1 | M | Monitor]` **Upgrade Monitor triage (bulk actions, Snooze, Undo), compound scorecards & resilient cloud sync**
+- [x] **3.19** `[P1 | M | Monitor]` **Upgrade Monitor triage (bulk actions, Snooze, Undo), compound scorecards & resilient cloud sync**
   - **Files:** [MonitorView.tsx](../src/components/MonitorView.tsx#L71-L437), [monitorSlice.ts](../src/lib/store/monitorSlice.ts#L144-L154), [MonitorRunner.tsx](../src/components/MonitorRunner.tsx#L41-L59), [MonitorEditor.tsx](../src/components/monitor/MonitorEditor.tsx#L442-L497)
   - **Fix:** Add bulk Acknowledge/Expected, quick Snooze (`1h/6h/24h`), history search/filter/pagination, and Undo toast on `reviewAlert` (reverting auto-learned `ExpectedWindow`s); add scorecard Pause/Rename/Export + optional `allOf`/`anyOf` composite rules; show inline 15-min clamp note when `Always on` is enabled, persistent Cloud Sync status + Retry button, and exportable/transferable device pairing token.
   - **Done when:** Noisy alerts can be snoozed or bulk-triaged with undo, scorecards act as real units, and always-on sync errors or token loss are visible and recoverable.
@@ -427,7 +427,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Deliver `/preview` seed JSON inside `<script type="application/json" id="seed">` read by an external script so `'unsafe-inline'` can be removed from `/preview` CSP; add `mcp/src/env.d.ts` for `*.html` text modules (deleting all 5 `@ts-expect-error`s) and include `mcp/src` in `npm run lint`.
   - **Done when:** `mcp/src` lints with zero warnings/suppressions and `/preview` enforces strict `script-src 'self'`.
 
-- [ ] **4.16** `[P2 | M | Pass IV Finish]` **Close remaining Pass IV stretch items (NWS centroids, EONET trails, entity hover, stand-in MCP seed)**
+- [x] **4.16** `[P2 | M | Pass IV Finish]` **Close remaining Pass IV stretch items (NWS centroids, EONET trails, entity hover, stand-in MCP seed)**
   - **Files:** [PASS_IV.md](./PASS_IV.md#L16-L103), [sourceParsers.ts](../src/lib/sourceParsers.ts), [sourceStory.ts](../src/lib/recs/sourceStory.ts), [ChartStage.tsx](../src/components/chartView/ChartStage.tsx)
   - **Fix:** Finish open Pass IV items: compute NWS polygon centroids (+ bump `SOURCE_CACHE_KIND_REV`) and severity×area fallback, add EONET trail recipe, wire Discover entity highlight into `ChartStage` hover, align Digest resting helper with Discover, add `VoteControl` a11y DOM test, and add a stand-in MCP demo seed showing limitation text.
   - **Done when:** Every remaining open box in `docs/PASS_IV.md` is ticked with passing tests.
@@ -457,17 +457,17 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
 ## Big Idea 5 — Lean, Resilient & Scalable Foundation
 *Eliminate massive maintenance duplication, remove Worker/KV scaling ceilings, harden security & dependencies, and clean up architectural hotspots.*
 
-- [ ] **5.01** `[P1 | L | Architecture]` **Collapse ~17,300 LOC of duplicated Rust/Worker feed plumbing**
+- [x] **5.01** `[P1 | L | Architecture]` **Collapse ~17,300 LOC of duplicated Rust/Worker feed plumbing**
   - **Files:** [sources.rs](../src-tauri/src/sources.rs), [sources_extra.rs](../src-tauri/src/sources_extra.rs), [sourceRegistry.ts](../src/lib/sourceRegistry.ts)
   - **Fix:** Route Desktop poll feeds through `https://loom.ibm.io/api/source/<kind>` (normalized columnar JSON + edge cache, already proven for `bluesky`/`bgp`/`pokemon`/`met`) by default, keeping direct Rust fetchers only where local access is strictly needed; drive Rust table DDL/ingest from a shared JSON manifest generated from `sourceRegistry.ts`.
   - **Done when:** Adding or updating a poll feed happens in one TypeScript place instead of both Rust and Worker, cutting `sources*.rs` by >70%.
 
-- [ ] **5.02** `[P1 | M | Worker]` **Split 2,900-line `workers/catalog-proxy.ts` monolith & pre-aggregate heavy fan-out feeds**
+- [x] **5.02** `[P1 | M | Worker]` **Split 2,900-line `workers/catalog-proxy.ts` monolith & pre-aggregate heavy fan-out feeds**
   - **Files:** [catalog-proxy.ts](../workers/catalog-proxy.ts#L1-L2900), [wrangler.jsonc](../wrangler.jsonc)
   - **Fix:** Decompose `catalog-proxy.ts` into domain route modules (`workers/routes/{sources,stories,monitors,catalog,feedback,social}.ts`); pre-refresh heavy multi-subrequest feeds (`usafacts_*`, `world_bank`, `bikeshare`, `pokemon`, `fema`) via scheduled cron into R2/KV so user requests spend 0 upstream subrequests and stay far under Cloudflare's 50-subrequest cap.
   - **Done when:** `catalog-proxy.ts` is a thin (<250-line) router and heavy feeds serve from durable cache even on `*.workers.dev` previews.
 
-- [ ] **5.03** `[P0 | L | Worker Scale]` **Break the single `LOOM_STORIES` KV 1,000 writes/day ceiling**
+- [x] **5.03** `[P0 | L | Worker Scale]` **Break the single `LOOM_STORIES` KV 1,000 writes/day ceiling**
   - **Files:** [wrangler.jsonc](../wrangler.jsonc#L13-L19), [catalog-proxy.ts](../workers/catalog-proxy.ts#L436-L477), [monitorCron.ts](../workers/monitorCron.ts)
   - **Fix:** Move rate limiting (`rl:*`) off KV onto Cloudflare's native Rate Limiting binding; move monitor bundles (`mon:*`) to a SQLite Durable Object (or D1); move published story payloads & screenshots to **R2**.
   - **Done when:** 100+ always-on monitor devices and story publishes run without approaching KV write limits or interfering with feed health.
@@ -492,7 +492,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Route desktop feedback + screenshots through the Worker's `POST /api/feedback` (storing images in R2) and delete `upload_feedback_screenshot` so desktop never needs `contents:write` or bloats git history.
   - **Done when:** Desktop feedback creates a clean GitHub issue via Worker without touching repo files.
 
-- [ ] **5.08** `[P1 | M | Social Scale]` **Add `SocialHub` moderation queue, Turnstile enforcement, debounced summaries & row pruning**
+- [x] **5.08** `[P1 | M | Social Scale]` **Add `SocialHub` moderation queue, Turnstile enforcement, debounced summaries & row pruning**
   - **Files:** [socialStore.ts](../workers/socialStore.ts#L140-L364), [socialRoutes.ts](../workers/socialRoutes.ts#L141-L152)
   - **Fix:** Add authenticated `GET /api/social/moderate/queue` listing reported/flagged comments; enforce Turnstile on comments/reports in production; replace per-vote `cachedSummary = null` invalidation with a 30s dirty-flag refresh; add retention pruning on old `items`/`votes`/`comments`/`reports`.
   - **Done when:** Moderators can inspect reported items via API, vote bursts don't trigger full SQLite table scans, and DO storage stays bounded.
@@ -512,27 +512,27 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Re-point `ErrorBoundary`, `CommandPalette`, and `SettingsTab` to `appEvents.ts` (exporting only a tiny `LATEST_RELEASE_ID` constant) and dynamically `import("@/lib/changelog")` strictly inside `WhatsNew` when opened.
   - **Done when:** `changelog.ts` is absent from initial route chunks and First Load JS drops measurably in `npm run bundle-budget`.
 
-- [ ] **5.12** `[P2 | M | CSS/Font Perf]` **Split 200 KB render-blocking CSS (`fonts.css` 80 KB + `globals.css` 120 KB)**
+- [x] **5.12** `[P2 | M | CSS/Font Perf]` **Split 200 KB render-blocking CSS (`fonts.css` 80 KB + `globals.css` 120 KB)**
   - **Files:** [layout.tsx](../src/app/layout.tsx#L9-L10), [fonts.css](../src/styles/fonts.css), [globals.css](../src/styles/globals.css)
   - **Fix:** Keep only default `Inter` latin `@font-face` rules in initial `fonts.css` and dynamically inject `/fonts/<family>.css` when a user picks another typeface or opens the font specimen browser; split `globals.css` into core layout vs lazy theme stylesheets.
   - **Done when:** Initial render-blocking CSS drops >50% while all 16 bundled fonts and 10 themes continue to work offline.
 
-- [ ] **5.13** `[P1 | M | Type Safety]` **Eliminate `ChartViewRuntime = Record<string, any>` & clean up `useChartPaint.ts` 52-dep effect**
+- [x] **5.13** `[P1 | M | Type Safety]` **Eliminate `ChartViewRuntime = Record<string, any>` & clean up `useChartPaint.ts` 52-dep effect**
   - **Files:** [chartViewRuntime.ts](../src/components/chartView/chartViewRuntime.ts#L3), [useChartViewCore.tsx](../src/components/chartView/useChartViewCore.tsx), [ChartStage.tsx](../src/components/chartView/ChartStage.tsx), [useChartPaint.ts](../src/components/chartView/useChartPaint.ts#L166-L236)
   - **Fix:** Replace `Record<string, any>` with a concrete typed interface grouped into 4–5 cohesive sub-objects (`stage`, `gpu`, `interactions`, `overlays`, `cube`); split `ChartStage.tsx` into `StageCanvasStack`, `StageOverlays`, `StageStatusBar`, and `StageDataTable`; simplify `useChartPaint` dependencies and remove `exhaustive-deps` suppression.
   - **Done when:** Renaming any field in `useChartViewCore` triggers a `tsc` compile error immediately.
 
-- [ ] **5.14** `[P2 | M | Maintainability]` **Decompose 4,953-LOC `ChartPanel` & 106-prop `ChartPanelEncoding.tsx` via `CHART_EXTRA_SPECS`**
+- [x] **5.14** `[P2 | M | Maintainability]` **Decompose 4,953-LOC `ChartPanel` & 106-prop `ChartPanelEncoding.tsx` via `CHART_EXTRA_SPECS`**
   - **Files:** [ChartPanelEncoding.tsx](../src/components/detail/chartPanel/ChartPanelEncoding.tsx#L55-L183), [ChartPanelTab.tsx](../src/components/detail/ChartPanelTab.tsx#L213-L524)
   - **Fix:** Create a single schema-driven `CHART_EXTRA_SPECS` metadata map driving `extraFromChart`, `extrasForKind`, and `chartLink.ts`, and split `ChartPanelEncoding` into slice-connected sub-cards (`PrimaryChannelsCard`, `SeriesToolsCard`, `TooltipConfigCard`, `RefLinesCard`, `VegaSpecCard`).
   - **Done when:** `ChartPanelEncoding` drops below 20 props and adding a new encoding extra requires editing 1 spec entry instead of 7 files.
 
-- [ ] **5.15** `[P2 | M | Maintainability]` **Decompose 1,274-LOC `paintActiveChart.ts` & extract single shared `computeStageLayout()`**
+- [x] **5.15** `[P2 | M | Maintainability]` **Decompose 1,274-LOC `paintActiveChart.ts` & extract single shared `computeStageLayout()`**
   - **Files:** [paintActiveChart.ts](../src/components/chartView/paintActiveChart.ts#L1-L1274), [useAxesOverlay.ts](../src/components/chartView/useAxesOverlay.ts), [useChartExport.ts](../src/components/chartView/useChartExport.ts)
   - **Fix:** Extract a single pure `computeStageLayout()` shared across `paintActiveChart`, `useAxesOverlay`, `useGpuRenderers`, and `useChartExport`; replace the 28-branch paint switch with a typed `ChartKind` renderer registry; pass `columnStats`/`sourceKind` explicitly instead of calling `useLoomStore.getState()` mid-paint (`:456`).
   - **Done when:** Layout padding/footnote geometry is computed in one place and `paintActiveChart` contains zero direct store reads.
 
-- [ ] **5.16** `[P2 | S | Store Architecture]` **Clean up Zustand `store/index.ts` `as never` slice wiring & module-global mutable state**
+- [x] **5.16** `[P2 | S | Store Architecture]` **Clean up Zustand `store/index.ts` `as never` slice wiring & module-global mutable state**
   - **Files:** [store/index.ts](../src/lib/store/index.ts#L19-L30), [store/types.ts](../src/lib/store/types.ts), [chartSlice.ts](../src/lib/store/chartSlice.ts#L76-L88), [socialSlice.ts](../src/lib/store/socialSlice.ts#L68-L78)
   - **Fix:** Wire slices with Zustand's standard `StateCreator<LoomState, [], [], Slice>` without `as unknown as LoomState` / `undefined as never`; co-locate slice types with each slice file; move module-level mutable tokens/maps (`deepScanGeneration`, `voteFlow`, `summaryInflight`) into store-scoped controller state so tests stay isolated.
   - **Done when:** Zero `as never` casts remain in `store/index.ts` and parallel tests cannot leak `socialSlice`/`chartSlice` state.

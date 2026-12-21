@@ -19,7 +19,10 @@ import { DetailPanel } from "@/components/DetailPanel";
 import { PreviewFooter } from "@/components/PreviewFooter";
 import { ThemeApplicator } from "@/components/ThemeApplicator";
 import { WebServiceWorker } from "@/components/WebServiceWorker";
-import { DeployMismatchBanner } from "@/components/DeployMismatchBanner";
+const DeployMismatchBanner = dynamic(
+  () => import("@/components/DeployMismatchBanner").then((m) => m.DeployMismatchBanner),
+  { ssr: false },
+);
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { HydrateStore } from "@/components/HydrateStore";
 const MonitorRunner = dynamic(
@@ -49,7 +52,10 @@ import {
   type ShellMode,
 } from "@/lib/shellLayout";
 import { WebSessionResume } from "@/components/WebSessionResume";
-import { NeoSpaceIngest } from "@/components/NeoSpaceIngest";
+const NeoSpaceIngest = dynamic(
+  () => import("@/components/NeoSpaceIngest").then((m) => m.NeoSpaceIngest),
+  { ssr: false },
+);
 import { createGitHubIssue, getGitHubNewIssueUrl, isTauri, openExternalUrl } from "@/lib/tauri";
 import {
   captureChartViewPreview,
