@@ -197,10 +197,16 @@ export function QueryView() {
 
   const handleExecute = useCallback(async () => {
     if (!selectedFile) return;
-    if (!desktop) return;
     if (!validation.valid) {
       setQueryError(validation.error ?? "Invalid query");
       setToast(validation.error ?? "Invalid query");
+      return;
+    }
+    const isCombination = selectedFile.path.startsWith("combination://");
+    const isFallbackFormat = /\.(parquet|json|ndjson|jsonl|xlsx)$/i.test(selectedFile.path);
+    const useBrowserSql = !desktop || isCombination || isFallbackFormat;
+    if (useBrowserSql && !sampleRows?.rows.length) {
+      setToast("Load rows first before running SQL in the browser");
       return;
     }
     setIsQuerying(true);
@@ -210,11 +216,17 @@ export function QueryView() {
     try {
       const isStream = selectedFile.path === "stream://wiki";
       const sourceKind = sourceKindFromPath(selectedFile.path);
-      const result = isStream
-        ? await streamQuery(resolvedSql, QUERY_RESULT_ROW_CAP)
-        : sourceKind
-          ? await sourceQuery(sourceKind, resolvedSql, QUERY_RESULT_ROW_CAP)
-          : await queryFile(selectedFile.path, resolvedSql, QUERY_RESULT_ROW_CAP);
+      let result;
+      if (useBrowserSql) {
+        const { runWebSqlQuery } = await import("@/lib/webSql");
+        result = await runWebSqlQuery(activeTable, sampleRows!, resolvedSql, QUERY_RESULT_ROW_CAP);
+      } else {
+        result = isStream
+          ? await streamQuery(resolvedSql, QUERY_RESULT_ROW_CAP)
+          : sourceKind
+            ? await sourceQuery(sourceKind, resolvedSql, QUERY_RESULT_ROW_CAP)
+            : await queryFile(selectedFile.path, resolvedSql, QUERY_RESULT_ROW_CAP);
+      }
       const ms = Math.max(0, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0));
       setElapsedMs(ms);
       setQueryResult(result);
@@ -222,7 +234,7 @@ export function QueryView() {
       setQueryStatusMessage(
         result.rows.length === 0
           ? `Query finished in ${ms} ms: no rows returned`
-          : `Query finished in ${ms} ms: ${result.rows.length.toLocaleString()} rows returned`,
+          : `Query finished in ${ms} ms: ${result.rows.length.toLocaleString()} rows returned${useBrowserSql ? " (browser DuckDB-WASM)" : ""}`,
       );
       appendQueryHistory(localSql);
     } catch (e) {
@@ -234,26 +246,7 @@ export function QueryView() {
     } finally {
       setIsQuerying(false);
     }
-  }, [selectedFile, desktop, localSql, resolvedSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
-
-  if (selectedFile?.path.startsWith("combination://")) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full p-6 gap-4 text-center">
-        <h2 className="text-lg font-semibold">Explore your combined result</h2>
-        <p className="text-sm text-loom-muted max-w-md">
-          Combinations currently support tables, charts, and Dive. To query this result with SQL,
-          export it as CSV and open the file in the desktop app.
-        </p>
-        <button
-          type="button"
-          className="loom-btn-primary min-h-11"
-          onClick={() => useLoomStore.getState().setViewMode("explorer")}
-        >
-          Back to the table
-        </button>
-      </div>
-    );
-  }
+  }, [selectedFile, desktop, activeTable, sampleRows, localSql, resolvedSql, validation.valid, validation.error, setIsQuerying, setQueryError, setQuerySql, setQueryResult, appendQueryHistory, setToast]);
 
   if (!selectedFile) {
     return (
@@ -416,13 +409,13 @@ export function QueryView() {
           <button
             type="button"
             onClick={handleExecute}
-            disabled={isQuerying || !desktop}
+            disabled={isQuerying || (!desktop && !sampleRows?.rows.length)}
             className="loom-btn-primary text-xs min-h-9 sm:min-h-0 px-3 disabled:opacity-45 disabled:cursor-not-allowed"
-            title={desktop ? "Run query (⌘/Ctrl + Enter)" : "SQL execution requires Loom Desktop (DuckDB)"}
+            title={desktop ? "Run query (⌘/Ctrl + Enter)" : "Run query in browser (lazy DuckDB-WASM)"}
             aria-busy={isQuerying}
           >
-            {isQuerying ? "Running..." : desktop ? "Execute" : "Desktop SQL"}
-            {desktop && <span className="text-2xs opacity-60 ml-1 font-mono hidden sm:inline">&#x21B5;</span>}
+            {isQuerying ? "Running..." : "Execute"}
+            <span className="text-2xs opacity-60 ml-1 font-mono hidden sm:inline">&#x21B5;</span>
           </button>
         </div>
         {/* NL-to-SQL */}

@@ -344,11 +344,12 @@ export function setPersistedQueryViews(items: QueryViewItemPersist[]): boolean {
 
 export interface DashboardSlotPersist {
   id: string;
-  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note";
+  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note" | "dive";
   viewId: string;
   colSpan?: 1 | 2 | 3;
   takeaway?: string;
   noteBody?: string;
+  diveLink?: string;
   kpiValue?: string;
   kpiLabel?: string;
 }

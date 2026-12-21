@@ -144,6 +144,30 @@ pub async fn get_sample_rows(
     .map_err(|e| format!("Sample task: {}", e))?
 }
 
+/// Read raw bytes for a non-CSV file inside the mounted folder so the frontend
+/// `webIngest` fallback can open Parquet, JSON, NDJSON, and XLSX seamlessly on macOS.
+#[tauri::command]
+pub async fn read_mounted_file_bytes(
+    mounted: State<'_, Arc<MountedFolder>>,
+    file_path: String,
+) -> Result<Vec<u8>, String> {
+    const MAX_FALLBACK_BYTES: u64 = 100 * 1024 * 1024;
+    if !mounted.contains(&file_path) {
+        return Err("File is outside the currently mounted folder".to_string());
+    }
+    let meta = std::fs::metadata(&file_path).map_err(|e| format!("Cannot read file: {}", e))?;
+    if !meta.is_file() {
+        return Err("Path is not a regular file".to_string());
+    }
+    if meta.len() > MAX_FALLBACK_BYTES {
+        return Err("File exceeds 100 MB fallback limit".to_string());
+    }
+    tokio::task::spawn_blocking(move || std::fs::read(&file_path))
+        .await
+        .map_err(|e| format!("Read task failed: {}", e))?
+        .map_err(|e| format!("Failed to read file: {}", e))
+}
+
 /// Combined stats + sample in one call — avoids Mutex contention.
 #[tauri::command]
 pub async fn inspect_file(

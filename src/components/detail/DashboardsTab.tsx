@@ -75,9 +75,10 @@ export default function DashboardsTab() {
   const active = dashboards.find((d) => d.id === activeDashboardId);
 
   const getSlotLabel = useCallback(
-    (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note", viewId: string) => {
+    (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note" | "dive", viewId: string) => {
       if (viewType === "kpi") return "KPI";
       if (viewType === "note") return "Note";
+      if (viewType === "dive") return "Dive";
       if (viewType === "table") {
         const v = tableViews.find((x) => x.id === viewId);
         return v ? v.name : viewId;
@@ -177,8 +178,8 @@ export default function DashboardsTab() {
     }
   }, [active, chartViews, tableViews, queryViews, querySnapshots, setToast]);
 
-  const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note", viewId: string) => {
-    if (viewType === "kpi" || viewType === "note") return;
+  const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note" | "dive", viewId: string) => {
+    if (viewType === "kpi" || viewType === "note" || viewType === "dive") return;
     if (viewType === "table") applyTableView(viewId);
     else if (viewType === "chart") applyChartView(viewId);
     else if (viewType === "query") applyQueryView(viewId);

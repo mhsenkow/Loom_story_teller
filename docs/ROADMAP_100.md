@@ -252,7 +252,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Add `"tsv"` to `probe_file` (same `read_csv_auto` branch as CSV); cap `walk_folder_files` recursion depth (8) and file count (2,000) with a truncation notice; avoid full-table `SELECT COUNT(*)` on every CSV at mount time (estimate or compute lazily on inspect).
   - **Done when:** `.tsv` files appear and open in Desktop folders, and mounting large directories completes in <1s without freezing (Cargo test).
 
-- [ ] **3.02** `[P1 | L | Desktop Parity]` **Restore Parquet, JSON/NDJSON, XLSX & SQLite support on Desktop macOS**
+- [x] **3.02** `[P1 | L | Desktop Parity]` **Restore Parquet, JSON/NDJSON, XLSX & SQLite support on Desktop macOS**
   - **Files:** [db.rs](../src-tauri/src/db.rs#L24-L60), [Cargo.toml](../src-tauri/Cargo.toml#L34), [webIngest.ts](../src/lib/webIngest.ts)
   - **Fix:** Upgrade `duckdb` crate to enable static `parquet`/`json` extensions (or add Rust `parquet`/`calamine`/`serde_json` loaders streaming via DuckDB `Appender`, with an immediate frontend `webIngest` fallback when DuckDB reports `NEEDS_HELPER_MSG`).
   - **Done when:** Opening `.parquet`, `.json`, `.ndjson`, and `.xlsx` files on Desktop works seamlessly instead of failing with "Open a CSV for now".
@@ -262,7 +262,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Open a file-backed DuckDB in `app.path().app_data_dir()/loom.duckdb` (falling back to in-memory only on disk error), run schema-drift repair on startup, and expose a "Clear cached feed tables" action in Settings.
   - **Done when:** Collected `wiki_stream` and poll-feed histories survive macOS app restarts.
 
-- [ ] **3.04** `[P1 | L | Web SQL]` **Add on-demand browser SQL execution for Web, iOS & Android (+ `combination://` SQL)**
+- [x] **3.04** `[P1 | L | Web SQL]` **Add on-demand browser SQL execution for Web, iOS & Android (+ `combination://` SQL)**
   - **Files:** [QueryView.tsx](../src/components/QueryView.tsx#L177-L247), [tauri.ts](../src/lib/tauri.ts#L116-L135), [CAPABILITY_MATRIX.md](./CAPABILITY_MATRIX.md)
   - **Fix:** Lazy-load `@duckdb/duckdb-wasm` in a dedicated Web Worker (zero impact on First Load JS) when users enter QueryView on non-desktop runtimes, registering the active dataset / live buffer / `combination://` snapshot as `loom_active` (and register `combination://` on desktop too).
   - **Done when:** Users on `loom.ibm.io`, iPad, and Android can execute `SELECT / WHERE / GROUP BY / JOIN` queries against loaded data and combinations.
@@ -292,7 +292,7 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Parse `{{param:default}}` placeholders in `QueryView` into inline parameter inputs; keep unsaved SQL drafts per dataset and show `elapsedMs`; persist `filePath` + `fileName` on `QueryViewItem` (auto-opening the source on apply) and persist `filePath`, `sortColumn`, `sortDir`, and `querySql` on `TableViewItem`; badge charted SQL outputs with an "Edit SQL" jump-back.
   - **Done when:** Saved Query & Table views retain their file, sort, and SQL across reloads, and reusable parameterized queries run without hand-editing literals.
 
-- [ ] **3.10** `[P1 | M | Dive]` **Add Dive → Chart promotion, `"dive"` Dashboard slots & persisted Saved Dive views**
+- [x] **3.10** `[P1 | M | Dive]` **Add Dive → Chart promotion, `"dive"` Dashboard slots & persisted Saved Dive views**
   - **Files:** [DiveView.tsx](../src/components/DiveView.tsx#L230-L435), [DiveView.tsx](../src/components/DiveView.tsx#L908-L976), [persist.ts](../src/lib/persist.ts#L323), [workspaceBackup.ts](../src/lib/workspaceBackup.ts)
   - **Fix:** Add `"Open in Chart"` in Dive (promoting 1–2D time series or grouped tables into a styled `ChartRecommendation`); add `diveViews: DiveViewItem[]` persisted in `persist.ts` + `workspaceBackup.ts`; add `"dive"` as a supported Dashboard slot type.
   - **Done when:** Any Dive investigation can be saved by name, opened directly in Chart for styling/sharing, or pinned to a Dashboard.
@@ -302,12 +302,12 @@ Run `make check` (or targeted `npx vitest run ...` + `npx tsc --noEmit`) after e
   - **Fix:** Build a dedicated `monitorDraftFromDive(query, path, columnStats)` mapper translating `p50 → median`, `p95 → p95`, `distinct → distinct`, converting Dive's own `query.filters` (not Explorer's `tableColumnFilters`) into `MetricFilter[]`, and explicitly warning when derived columns or multi-group slices cannot map 1:1.
   - **Done when:** Clicking Monitor from a filtered `p95` Dive creates a filtered `p95` monitor draft (unit test).
 
-- [ ] **3.12** `[P1 | M | Dive]` **Add Desktop "Exact via DuckDB" mode in Dive + sampling badges & live derived-column preview**
+- [x] **3.12** `[P1 | M | Dive]` **Add Desktop "Exact via DuckDB" mode in Dive + sampling badges & live derived-column preview**
   - **Files:** [diveSource.ts](../src/lib/diveSource.ts#L24-L92), [DiveView.tsx](../src/components/DiveView.tsx#L504-L509), [DiveView.tsx](../src/components/DiveView.tsx#L1076-L1126)
   - **Fix:** On Desktop when `totalRows > 30_000`, offer an "Exact via DuckDB" toggle running `diveToSql()` directly; prominently badge sampled `COUNT`/`SUM`/`p99` totals everywhere; add click-to-insert column/function chips and a 3-row live value preview to Dive's `DerivedRow` and Explorer's `+ Column` bar.
   - **Done when:** Large desktop files aggregate accurately via DuckDB in Dive, and derived-column expressions preview evaluated values before commit.
 
-- [ ] **3.13** `[P1 | M | Library/Joins]` **Upgrade Combinations & `My data`: catalog feeds, 2-column composite joins, Edit, Refresh & Delete**
+- [x] **3.13** `[P1 | M | Library/Joins]` **Upgrade Combinations & `My data`: catalog feeds, 2-column composite joins, Edit, Refresh & Delete**
   - **Files:** [DataCombinationBuilder.tsx](../src/components/DataCombinationBuilder.tsx#L168-L292), [DataLibraryAssets.tsx](../src/components/DataLibraryAssets.tsx#L71-L233), [DataLibraryAssets.tsx](../src/components/DataLibraryAssets.tsx#L419-L520), [dataLibraryRuntime.ts](../src/lib/dataLibraryRuntime.ts#L103-L140)
   - **Fix:** Populate `DataCombinationBuilder` with searchable `sourceCatalog()` feeds/packs; support optional 2-column composite join keys (e.g., `state` + `year`); add Edit/Duplicate/last-run match stats on saved recipes and an inline "Refresh combination" pill when viewing `combination://`; add Delete (with protection badge), Refresh, and synced timestamp to `My data` cards.
   - **Done when:** Users can join any two catalog/local datasets on `state + year`, edit saved recipes, and delete or refresh uploaded/remote files in `My data`.

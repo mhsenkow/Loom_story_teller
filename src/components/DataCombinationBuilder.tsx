@@ -42,6 +42,8 @@ export function DataCombinationBuilder({
   } | null>(null);
   const [leftKey, setLeftKey] = useState("");
   const [rightKey, setRightKey] = useState("");
+  const [leftKey2, setLeftKey2] = useState("");
+  const [rightKey2, setRightKey2] = useState("");
   const [mode, setMode] = useState<"left" | "inner">("left");
   const [canonicalRole, setCanonicalRole] = useState<JoinRole | "">("");
   const [rightAgg, setRightAgg] = useState<"none" | "sum" | "mean" | "count">("none");
@@ -127,6 +129,7 @@ export function DataCombinationBuilder({
           {
             canonicalRole: canonicalRole || undefined,
             rightAgg,
+            ...(leftKey2 && rightKey2 ? { leftKey2, rightKey2 } : {}),
           },
         ),
       );
@@ -146,6 +149,7 @@ export function DataCombinationBuilder({
       right,
       leftKey,
       rightKey,
+      ...(leftKey2 && rightKey2 ? { leftKey2, rightKey2 } : {}),
       mode,
       ...(canonicalRole ? { canonicalRole } : {}),
       ...(rightAgg !== "none" ? { rightAgg } : {}),
@@ -310,6 +314,46 @@ export function DataCombinationBuilder({
               </div>
             );
           })()}
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="space-y-1 text-2xs text-loom-muted">
+              <span>Second key in {left?.name ?? "first"} (optional)</span>
+              <select
+                className="loom-input w-full"
+                aria-label="Second key in first source"
+                value={leftKey2}
+                onChange={(e) => {
+                  setLeftKey2(e.target.value);
+                  setPreview(null);
+                }}
+              >
+                <option value="">None</option>
+                {loaded.left.sample.columns.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-2xs text-loom-muted">
+              <span>Second key in {right?.name ?? "second"} (optional)</span>
+              <select
+                className="loom-input w-full"
+                aria-label="Second key in second source"
+                value={rightKey2}
+                onChange={(e) => {
+                  setRightKey2(e.target.value);
+                  setPreview(null);
+                }}
+              >
+                <option value="">None</option>
+                {loaded.right.sample.columns.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="space-y-2 text-xs font-medium">
               <span>Match mode (canonical keys)</span>

@@ -22,12 +22,21 @@ import { WebServiceWorker } from "@/components/WebServiceWorker";
 import { DeployMismatchBanner } from "@/components/DeployMismatchBanner";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { HydrateStore } from "@/components/HydrateStore";
-import { MonitorRunner } from "@/components/MonitorRunner";
-import { QuickWatchHost } from "@/components/monitor/QuickWatch";
+const MonitorRunner = dynamic(
+  () => import("@/components/MonitorRunner").then((m) => m.MonitorRunner),
+  { ssr: false },
+);
+const QuickWatchHost = dynamic(
+  () => import("@/components/monitor/QuickWatch").then((m) => m.QuickWatchHost),
+  { ssr: false },
+);
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toast } from "@/components/Toast";
 import { requestWhatsNew } from "@/lib/appEvents";
-import { SuiteMenu } from "@/components/SuiteMenu";
+const SuiteMenu = dynamic(
+  () => import("@/components/SuiteMenu").then((m) => m.SuiteMenu),
+  { ssr: false },
+);
 import { Dialog } from "@/components/ui/Dialog";
 import { useMobileLiveEdit, useShellMode, MOBILE_LIVE_EDIT_SHEET } from "@/lib/useMediaQuery";
 import {
@@ -510,7 +519,26 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                       </button>
                     </div>
                   </div>
-                  {slot.viewType === "note" ? (
+                  {slot.viewType === "dive" ? (
+                    <div className="mt-1 flex-1 min-h-0 flex flex-col items-center justify-center gap-2 rounded bg-loom-bg/40 p-3 text-center">
+                      <span className="text-xs font-medium text-loom-text">{slot.kpiLabel || "Saved Dive"}</span>
+                      <button
+                        type="button"
+                        className="loom-btn-ghost text-2xs border border-loom-accent/40 text-loom-accent px-2.5 py-1"
+                        onClick={async () => {
+                          if (!slot.diveLink) return;
+                          const { decodeDiveLink } = await import("@/lib/dive");
+                          const decoded = decodeDiveLink(slot.diveLink);
+                          if (decoded) {
+                            useLoomStore.getState().setDiveLink(decoded);
+                            useLoomStore.getState().setViewMode("dive");
+                          }
+                        }}
+                      >
+                        Open in Dive
+                      </button>
+                    </div>
+                  ) : slot.viewType === "note" ? (
                     <button
                       type="button"
                       className="mt-1 flex-1 min-h-0 overflow-auto text-xs text-loom-text/90 whitespace-pre-wrap p-2 rounded bg-loom-bg/40 text-left hover:ring-1 hover:ring-loom-accent/35 w-full"

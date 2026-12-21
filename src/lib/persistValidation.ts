@@ -162,8 +162,27 @@ export function parsePersistedDashboards(raw: unknown): DashboardItem[] {
     for (const s of item.slots) {
       if (!isRecord(s) || !isString(s.id) || !isString(s.viewId)) continue;
       const vt = s.viewType;
-      if (vt !== "table" && vt !== "chart" && vt !== "query" && vt !== "snapshot") continue;
-      slots.push({ id: s.id, viewType: vt, viewId: s.viewId });
+      if (
+        vt !== "table" &&
+        vt !== "chart" &&
+        vt !== "query" &&
+        vt !== "snapshot" &&
+        vt !== "kpi" &&
+        vt !== "note" &&
+        vt !== "dive"
+      )
+        continue;
+      slots.push({
+        id: s.id,
+        viewType: vt,
+        viewId: s.viewId,
+        ...(s.colSpan === 1 || s.colSpan === 2 || s.colSpan === 3 ? { colSpan: s.colSpan } : {}),
+        ...(isString(s.takeaway) ? { takeaway: s.takeaway } : {}),
+        ...(isString(s.noteBody) ? { noteBody: s.noteBody } : {}),
+        ...(isString(s.kpiValue) ? { kpiValue: s.kpiValue } : {}),
+        ...(isString(s.kpiLabel) ? { kpiLabel: s.kpiLabel } : {}),
+        ...(isString(s.diveLink) ? { diveLink: s.diveLink } : {}),
+      });
     }
     out.push({ id: item.id, name: item.name, slots });
   }

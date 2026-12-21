@@ -131,7 +131,7 @@ export interface QueryViewItem {
 
 export interface DashboardSlot {
   id: string;
-  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note";
+  viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note" | "dive";
   viewId: string;
   /** Optional flexible grid span (1 = default, 2 = wide, 3 = full row). */
   colSpan?: 1 | 2 | 3;
@@ -141,6 +141,8 @@ export interface DashboardSlot {
   noteBody?: string;
   kpiValue?: string;
   kpiLabel?: string;
+  /** Encoded `#dive=` link when viewType === "dive". */
+  diveLink?: string;
   /** Last time a living-board refresh updated this slot (query re-run or preview). */
   refreshedAt?: number;
 }

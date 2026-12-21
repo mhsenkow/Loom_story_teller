@@ -35,6 +35,9 @@ export interface DataCombination {
   right: LibraryAsset;
   leftKey: string;
   rightKey: string;
+  /** Optional second key pair for composite 2-column joins. */
+  leftKey2?: string;
+  rightKey2?: string;
   mode: "left" | "inner";
   /** Optional canonical join role (state/country/year/month/date) from joinKeys.ts. */
   canonicalRole?: JoinRole;
@@ -173,6 +176,8 @@ export function parseDataLibrary(value: unknown): DataLibrary {
         ["none", "sum", "mean", "count"].includes(v.rightAgg)
           ? (v.rightAgg as "none" | "sum" | "mean" | "count")
           : undefined;
+      const leftKey2 = typeof v.leftKey2 === "string" && v.leftKey2.trim() ? v.leftKey2 : undefined;
+      const rightKey2 = typeof v.rightKey2 === "string" && v.rightKey2.trim() ? v.rightKey2 : undefined;
       result.combinations.push({
         id: v.id,
         name: v.name.slice(0, 120),
@@ -180,6 +185,7 @@ export function parseDataLibrary(value: unknown): DataLibrary {
         right,
         leftKey: v.leftKey,
         rightKey: v.rightKey,
+        ...(leftKey2 && rightKey2 ? { leftKey2, rightKey2 } : {}),
         mode: v.mode as "left" | "inner",
         createdAt: typeof v.createdAt === "number" ? v.createdAt : 0,
         ...(canonicalRole ? { canonicalRole } : {}),
@@ -266,16 +272,32 @@ export function combineData(
   leftKey: string,
   rightKey: string,
   mode: "left" | "inner",
-  options?: { canonicalRole?: JoinRole; rightAgg?: "none" | "sum" | "mean" | "count" },
+  options?: {
+    canonicalRole?: JoinRole;
+    rightAgg?: "none" | "sum" | "mean" | "count";
+    leftKey2?: string;
+    rightKey2?: string;
+  },
 ): CombinationResult {
   const role = options?.canonicalRole;
   const rightAgg = options?.rightAgg ?? "none";
   const li = left.columns.indexOf(leftKey),
     ri = right.columns.indexOf(rightKey);
-  if (li < 0 || ri < 0)
+  const useComposite = !!(options?.leftKey2 && options?.rightKey2);
+  const li2 = useComposite ? left.columns.indexOf(options!.leftKey2!) : -1;
+  const ri2 = useComposite ? right.columns.indexOf(options!.rightKey2!) : -1;
+  if (li < 0 || ri < 0 || (useComposite && (li2 < 0 || ri2 < 0)))
     throw new Error(
       "A matching field is no longer available. Choose the fields again.",
     );
+  const rowJoinKey = (row: QueryResult["rows"][number], i1: number, i2: number): string | null => {
+    const k1 = matchKey(row[i1], role);
+    if (k1 === null) return null;
+    if (!useComposite) return k1;
+    const k2 = matchKey(row[i2]);
+    if (k2 === null) return null;
+    return `${k1}\u0000${k2}`;
+  };
   if (!left.rows.length || !right.rows.length)
     throw new Error(
       "Both sources need loaded rows before they can be combined.",
@@ -290,7 +312,7 @@ export function combineData(
   const index = new Map<string, QueryResult["rows"][number]>();
   if (rightAgg === "none") {
     for (const row of right.rows) {
-      const key = matchKey(row[ri], role);
+      const key = rowJoinKey(row, ri, ri2);
       if (key === null) continue;
       if (index.has(key))
         throw new Error(
@@ -301,7 +323,7 @@ export function combineData(
   } else {
     const grouped = new Map<string, QueryResult["rows"]>();
     for (const row of right.rows) {
-      const key = matchKey(row[ri], role);
+      const key = rowJoinKey(row, ri, ri2);
       if (key === null) continue;
       const bucket = grouped.get(key);
       if (bucket) bucket.push(row);
@@ -346,7 +368,7 @@ export function combineData(
   const rightOnly = new Set<string>();
   const leftMatchedKeys = new Set<string>();
   for (const row of left.rows) {
-    const key = matchKey(row[li], role);
+    const key = rowJoinKey(row, li, li2);
     const other = key === null ? undefined : index.get(key);
     if (other) {
       matched++;

@@ -160,12 +160,32 @@ export async function getSampleRows(
  * growing buffer.
  */
 
+export async function readMountedFileBytes(filePath: string): Promise<Uint8Array> {
+  const bytes = await invoke<number[]>("read_mounted_file_bytes", { filePath });
+  return new Uint8Array(bytes);
+}
+
+const FALLBACK_INGEST_EXT_RE = /\.(parquet|json|ndjson|jsonl|xlsx)$/i;
+
 export async function inspectFile(
   filePath: string,
   limit?: number
 ): Promise<InspectResult> {
   if (isDesktop()) {
-    return invoke<InspectResult>("inspect_file", { filePath, limit });
+    try {
+      return await invoke<InspectResult>("inspect_file", { filePath, limit });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (FALLBACK_INGEST_EXT_RE.test(filePath) && /open a csv for now|helper|extension/i.test(msg)) {
+        const bytes = await readMountedFileBytes(filePath);
+        const name = filePath.split(/[\\/]/).pop() || "dataset";
+        const file = new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name);
+        const { ingestWebFile } = await import("./webIngest");
+        const parsed = await ingestWebFile(file);
+        return { stats: parsed.inspect.stats, sample: parsed.inspect.sample };
+      }
+      throw err;
+    }
   }
   const { mockInspect } = await webMockData();
   return mockInspect(filePath);

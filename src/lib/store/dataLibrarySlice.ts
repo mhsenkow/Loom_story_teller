@@ -32,6 +32,7 @@ export interface DataLibrarySlice {
   setLibrarySection: (section: LibrarySection) => void;
   rememberLibraryAsset: (asset: LibraryAsset) => void;
   saveCombination: (recipe: DataCombination) => void;
+  updateCombination: (id: string, patch: Partial<Omit<DataCombination, "id">>) => void;
   removeCombination: (id: string) => void;
   createCollection: (input: {
     intent: string;
@@ -75,6 +76,15 @@ export function createDataLibrarySlice(
             recipe,
             ...s.dataLibrary.combinations.filter((c) => c.id !== recipe.id),
           ],
+        }),
+      })),
+    updateCombination: (id, patch) =>
+      set((s) => ({
+        dataLibrary: parseDataLibrary({
+          ...s.dataLibrary,
+          combinations: s.dataLibrary.combinations.map((c) =>
+            c.id === id ? { ...c, ...patch, id } : c,
+          ),
         }),
       })),
     removeCombination: (id) =>

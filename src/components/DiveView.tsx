@@ -17,7 +17,7 @@ import { useIsMobile } from "@/lib/useMediaQuery";
 import { StartHere } from "@/components/StartHere";
 import { useLoomStore } from "@/lib/store";
 import { createChartRec, type YAggregateOption } from "@/lib/recommendations";
-import { isDesktop } from "@/lib/tauri";
+import { isDesktop, queryFile, sourceQuery, streamQuery } from "@/lib/tauri";
 import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { monitorDraftFromDive } from "@/lib/monitoring/fromDive";
 import { chartLinkFromState } from "@/lib/chartLink";
@@ -53,7 +53,7 @@ import {
   type DiveQuery,
   type DiveViewKind,
 } from "@/lib/dive";
-import { DIVE_EXPR_FUNCTIONS, applyDerivedColumns, formatExprTime, nextDerivedName, type DiveDerived } from "@/lib/diveExpr";
+import { DIVE_EXPR_FUNCTIONS, applyDerivedColumns, compileDiveExpr, formatExprTime, nextDerivedName, type DiveDerived } from "@/lib/diveExpr";
 import { isLiveDivePath, loadDiveDataset, type DiveDataset } from "@/lib/diveSource";
 import { DiveTimeSeries } from "@/components/DiveTimeSeries";
 import { DiveChipInput } from "@/components/DiveChipInput";
@@ -875,6 +875,7 @@ export function DiveView() {
                   key={i}
                   def={d}
                   columns={data?.columns ?? []}
+                  previewRows={data?.rows.slice(0, 3) ?? []}
                   error={derivedErrors[i] ?? null}
                   onChange={(next) => update((q) => ({ ...q, derived: (q.derived ?? []).map((x, j) => (j === i ? next : x)) }))}
                   onRemove={() => update((q) => ({ ...q, derived: (q.derived ?? []).filter((_, j) => j !== i) }))}
@@ -949,6 +950,11 @@ export function DiveView() {
           </nav>
           {result && (
             <p className="text-2xs text-loom-muted font-mono flex-1 min-w-0 truncate">
+              {ready?.sampled && (
+                <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-loom-warning/20 text-loom-text font-sans">
+                  Sampled · {ready.data.rows.length.toLocaleString()} of {ready.totalRows.toLocaleString()}
+                </span>
+              )}
               <span className="text-loom-text">{result.matched.toLocaleString()}</span> of {result.scanned.toLocaleString()} rows
               {result.compareMatched != null && <> · vs {result.compareMatched.toLocaleString()}</>}
               {result.window && result.bucketMs > 0 && (
@@ -960,6 +966,59 @@ export function DiveView() {
               · {result.elapsedMs.toFixed(1)} ms
               {refreshedAt && ready?.live && live && <> · refreshed {new Date(refreshedAt).toLocaleTimeString()}</>}
             </p>
+          )}
+          {isDesktop() && ready?.sampled && sql && (
+            <button
+              type="button"
+              className="text-2xs px-2 py-1 rounded border border-loom-accent/40 text-loom-accent hover:bg-loom-accent/10 shrink-0"
+              onClick={() => {
+                const st = useLoomStore.getState();
+                st.setQuerySql(sql);
+                const run = path === "stream://wiki"
+                  ? streamQuery(sql, 10_000)
+                  : path && sourceKindFromPath(path)
+                    ? sourceQuery(sourceKindFromPath(path)!, sql, 10_000)
+                    : path
+                      ? queryFile(path, sql, 10_000)
+                      : Promise.reject(new Error("No file selected"));
+                void run
+                  .then((exact) => {
+                    st.setQueryResult(exact);
+                    st.setViewMode("query");
+                    setToast(`Exact (DuckDB) · ${exact.rows.length.toLocaleString()} rows`);
+                  })
+                  .catch((err) => setToast(err instanceof Error ? err.message : "Exact DuckDB query failed"));
+              }}
+              title="Run exact SQL in DuckDB over full file"
+            >
+              Exact via DuckDB
+            </button>
+          )}
+          {query && path && (
+            <button
+              type="button"
+              className="text-2xs px-2 py-1 rounded border border-loom-border text-loom-muted hover:text-loom-text hover:border-loom-accent shrink-0"
+              onClick={() => {
+                const st = useLoomStore.getState();
+                let dashId = st.activeDashboardId;
+                if (!dashId) {
+                  if (st.dashboards.length) dashId = st.dashboards[0]!.id;
+                  else {
+                    st.addDashboard("My board");
+                    dashId = useLoomStore.getState().activeDashboardId;
+                  }
+                }
+                if (!dashId) return;
+                st.addDashboardSlot(dashId, "dive", `dive-${Date.now().toString(36)}`, {
+                  diveLink: encodeDiveLink({ src: path, query }),
+                  kpiLabel: `${selectedFile.name} · Dive`,
+                });
+                setToast("Pinned Dive to Dashboard");
+              }}
+              title="Pin this Dive view to your active Dashboard"
+            >
+              Pin to board
+            </button>
           )}
           <button
             type="button"
@@ -1131,10 +1190,22 @@ function TimeBound({ label, value, onCommit }: { label: string; value: string; o
 }
 
 /** One derived column: name + expression, evaluated after a short pause in typing. */
-function DerivedRow({ def, columns, error, onChange, onRemove }: { def: DiveDerived; columns: string[]; error: string | null; onChange: (d: DiveDerived) => void; onRemove: () => void }) {
+function DerivedRow({ def, columns, previewRows = [], error, onChange, onRemove }: { def: DiveDerived; columns: string[]; previewRows?: (string | number | boolean | null)[][]; error: string | null; onChange: (d: DiveDerived) => void; onRemove: () => void }) {
   const [name, setName] = useState(def.name);
   const [expr, setExpr] = useState(def.expr);
   const [nlPrompt, setNlPrompt] = useState("");
+  const previewValues = useMemo(() => {
+    if (!expr.trim() || !previewRows.length || !columns.length) return null;
+    try {
+      const compiled = compileDiveExpr(expr, columns);
+      return previewRows.slice(0, 3).map((r) => {
+        const v = compiled.evaluate(r);
+        return v === null || v === undefined ? "∅" : String(v).slice(0, 18);
+      });
+    } catch {
+      return null;
+    }
+  }, [expr, previewRows, columns]);
   useEffect(() => setName(def.name), [def.name]);
   useEffect(() => setExpr(def.expr), [def.expr]);
   const latest = useRef(def);
@@ -1200,6 +1271,9 @@ function DerivedRow({ def, columns, error, onChange, onRemove }: { def: DiveDeri
         spellCheck={false}
       />
       {error && def.enabled && <p className="text-2xs text-loom-error">{error}</p>}
+      {!error && previewValues && previewValues.length > 0 && (
+        <p className="text-2xs text-loom-muted font-mono truncate">Preview: {previewValues.join(" · ")}</p>
+      )}
     </div>
   );
 }

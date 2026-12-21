@@ -117,6 +117,7 @@ pub fn run() {
                 commands::get_column_stats,
                 commands::get_sample_rows,
                 commands::inspect_file,
+                commands::read_mounted_file_bytes,
                 commands::save_csv_to_folder,
                 commands::pick_save_path,
                 commands::fetch_data_gov_recent_csv,

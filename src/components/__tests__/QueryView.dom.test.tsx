@@ -134,7 +134,7 @@ describe("QueryView", () => {
     render(<QueryView />);
     expect(screen.queryByText(/Press Execute/i)).toBeNull();
     expect(screen.getByText(/use the editor above to read and copy queries/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Desktop SQL/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execute/i }));
     expect(queryFile).not.toHaveBeenCalled();
     const ta = document.querySelector('[aria-label="SQL query"]') as HTMLTextAreaElement;
     fireEvent.keyDown(ta, { key: "Enter", metaKey: true });
