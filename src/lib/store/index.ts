@@ -1,4 +1,3 @@
-import { createDataLibrarySlice } from "./dataLibrarySlice";
 // =================================================================
 // Loom — Global State (Zustand) — slice composition (LOOM-552)
 // =================================================================
@@ -7,27 +6,30 @@ import { create } from "zustand";
 import type { LoomState } from "./types";
 import { initialState } from "./helpers";
 import { createCoreSlice } from "./coreSlice";
-import { createChartSlice } from "./chartSlice";
+import { createDataLibrarySlice } from "./dataLibrarySlice";
+import { createChartSlice, resetTransientChartState } from "./chartSlice";
 import { createQuerySlice } from "./querySlice";
 import { createTableSlice } from "./tableSlice";
 import { createDashboardSlice } from "./dashboardSlice";
 import { createUiSlice } from "./uiSlice";
 import { createPointerViewsSlice } from "./pointerViewsSlice";
 import { createMonitorSlice } from "./monitorSlice";
-import { createSocialSlice } from "./socialSlice";
+import { createSocialSlice, resetTransientSocialState } from "./socialSlice";
 
-export const useLoomStore = create<LoomState>((set, get) => ({
-  ...(initialState as unknown as LoomState),
+export { resetTransientChartState, resetTransientSocialState };
+
+export const useLoomStore = create<LoomState>()((set, get, store) => ({
+  ...initialState,
   ...createCoreSlice(set, get, initialState),
   ...createDataLibrarySlice(set),
-  ...createChartSlice(set, get),
+  ...createChartSlice(set, get, store),
   ...createQuerySlice(set),
   ...createTableSlice(set),
   ...createDashboardSlice(set),
   ...createPointerViewsSlice(set),
   ...createUiSlice(set, get, initialState),
-  ...createMonitorSlice(set, get, undefined as never),
-  ...createSocialSlice(set, get, undefined as never),
+  ...createMonitorSlice(set, get, store),
+  ...createSocialSlice(set, get, store),
 }));
 
 export type {

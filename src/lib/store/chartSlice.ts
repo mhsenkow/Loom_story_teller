@@ -81,15 +81,21 @@ export function chartInitialState() {
 
 let deepScanGeneration = 0;
 
+/** Test hook: reset module-local deep-scan generation counter for isolated tests. */
+export function resetTransientChartState(): void {
+  deepScanGeneration = 0;
+}
+
 /** Compose-friendly chart actions (LOOM-552). */
 export function createChartSlice(
   set: Parameters<StateCreator<LoomState, [], [], ChartSlice>>[0],
   get: Parameters<StateCreator<LoomState, [], [], ChartSlice>>[1],
+  store: Parameters<StateCreator<LoomState, [], [], ChartSlice>>[2],
 ) {
   return createChartSliceFactory(
     () => deepScanGeneration,
     () => ++deepScanGeneration,
-  )(set, get, undefined as never);
+  )(set, get, store);
 }
 
 export function createChartSliceFactory(

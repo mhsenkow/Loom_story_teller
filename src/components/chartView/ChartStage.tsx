@@ -201,7 +201,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
         `}
       >
         {!socialExportReady && !liveEdit && <ViewCohortBar surface="chart" />}
-        {chartReading && !socialExportReady && !socialExportTarget && !previewCaptureActive && !liveEdit && !arranging && (
+        {activeChart && chartReading && !socialExportReady && !socialExportTarget && !previewCaptureActive && !liveEdit && !arranging && (
           <ChartReading key={activeChart.id} reading={chartReading}
             isPinned={(hit) => {
               const source = canvas2DHitRef.current;
@@ -804,10 +804,10 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 sx={sx}
                 sy={sy}
                 xField={activeChart?.xField}
-                yField={activeChart?.yField}
+                yField={activeChart?.yField ?? undefined}
                 xTypeHint={xType}
                 fontFamily={chartFontFamily}
-                axisFontSize={chartRenderOpts.axisFontSize}
+                axisFontSize={chartRenderOpts.axisFontSize ?? 12}
               />
             );
           })()}
@@ -1118,7 +1118,7 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           tip={hoverTip!}
           presentation={tooltipPresentation}
           fontFamily={chartFontFamily}
-          axisFontSize={chartRenderOpts.axisFontSize}
+          axisFontSize={chartRenderOpts.axisFontSize ?? 12}
           tooltipLink={tooltipLink}
           hoverMark={hoverMark}
           hoverRef={hoverRef}

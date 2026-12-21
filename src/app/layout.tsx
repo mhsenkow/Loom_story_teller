@@ -7,7 +7,11 @@
 
 import type { Metadata, Viewport } from "next";
 import "@/styles/fonts.css";
+import "@/styles/discover.css";
+import "@/styles/library.css";
 import "@/styles/globals.css";
+import "@/styles/social.css";
+import "@/styles/analysis.css";
 import { SHELL_BOOTSTRAP_SCRIPT } from "@/lib/shellBootstrap";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/themeBootstrap";
 

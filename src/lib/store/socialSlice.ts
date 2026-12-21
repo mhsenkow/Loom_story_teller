@@ -85,6 +85,11 @@ export function resetSocialRuntime(): void {
   summaryLoadedAt = 0;
 }
 
+/** Test hook alias: clear transient social module state for isolated tests. */
+export function resetTransientSocialState(): void {
+  resetSocialRuntime();
+}
+
 export const socialInitialState = {
   socialSummary: null as SocialSummary | null,
   socialStatus: "idle" as SocialState["socialStatus"],

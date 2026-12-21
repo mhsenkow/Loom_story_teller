@@ -60,6 +60,15 @@ import {
   type EncodingOption,
 } from "./chartPanelControls";
 import { SpecParityBadge } from "../SpecParityBadge";
+import {
+  CATEGORIES_SORTABLE_KINDS,
+  TRAIL_ENTITY_KINDS,
+  getChartExtraSpecs,
+  patchForChartExtraValue,
+  readChartExtraValue,
+  zChannelInfo,
+  type ChartExtraSpec,
+} from "./chartExtraSpecs";
 
 export type ChartPanelEncodingProps = {
   activeChart: ChartRecommendation;
@@ -333,12 +342,11 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
       setShowCustomDates(true);
     }
   }, [parsedCustom?.start, parsedCustom?.end]); // eslint-disable-line react-hooks/exhaustive-deps -- sync only when bounds change
-  const canSortCategories = ["bar", "lollipop", "pareto", "funnel", "pyramid"].includes(activeChart.kind);
+  const canSortCategories = CATEGORIES_SORTABLE_KINDS.has(activeChart.kind);
   const colorLocked = Boolean(encodingLocks.color || lockedColorField);
 
   const showTrailEntity =
-    chartSupportsTrailId(activeChart.kind) &&
-    (activeChart.kind === "globeTrail" || activeChart.kind === "arcMap");
+    chartSupportsTrailId(activeChart.kind) && TRAIL_ENTITY_KINDS.has(activeChart.kind);
   const trailColOptions = rowOptions;
 
   const yLogBlocked = useMemo(
@@ -363,43 +371,40 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
     setDropAnnounce(`Release to assign column to ${slotLabels[dragOverSlot]}`);
   }, [dragOverSlot, channelLabels, zChannelLabel]);
 
-  const pyramidScaleControls =
-    caps.pyramidScaleMode ? (
-      <div className="flex flex-col gap-1.5 pl-0.5">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-2xs text-loom-muted shrink-0">Scale</span>
-          <EncodingInfoTip
-            label="About mirror scales"
-            text="Same scale makes Left and Right bar lengths comparable. Separate scales keep each arm readable when magnitudes differ (e.g. cases vs deaths). Auto picks separate when one side is ~5× the other."
-          />
-          <div className="loom-seg" role="group" aria-label="Pyramid scale mode">
-            {(
-              [
-                ["auto", "Auto"],
-                ["shared", "Same"],
-                ["independent", "Separate"],
-              ] as const
-            ).map(([mode, label]) => {
-              const cur = activeChart.pyramidScaleMode ?? "auto";
-              const on = cur === mode;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => patchChartExtra({ pyramidScaleMode: mode })}
-                  className="loom-inspector-choice"
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+  const renderExtraSpec = (spec: ChartExtraSpec) => {
+    const cur = readChartExtraValue(activeChart, spec);
+    return (
+      <div key={spec.id} className="flex items-center gap-1.5 flex-wrap pl-0.5">
+        <span className="text-2xs text-loom-muted shrink-0">{spec.label}</span>
+        {spec.info && <EncodingInfoTip label={spec.info.label} text={spec.info.text} />}
+        <div className="loom-seg" role="group" aria-label={spec.ariaLabel}>
+          {spec.options.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={cur === opt.value}
+              onClick={() => patchChartExtra(patchForChartExtraValue(spec, opt.value))}
+              className="loom-inspector-choice"
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
-        {activeChart.yField && activeChart.sizeField && activeChart.kind === "pyramid" && (
+      </div>
+    );
+  };
+
+  const primaryExtraSpecs = getChartExtraSpecs(caps, "primary");
+  const seriesExtraSpecs = getChartExtraSpecs(caps, "seriesTools");
+
+  const primaryExtraControls =
+    primaryExtraSpecs.length > 0 || (caps.pyramidScaleMode && activeChart.yField && activeChart.sizeField && activeChart.kind === "pyramid") ? (
+      <div className="flex flex-col gap-1.5">
+        {primaryExtraSpecs.map(renderExtraSpec)}
+        {caps.pyramidScaleMode && activeChart.yField && activeChart.sizeField && activeChart.kind === "pyramid" && (
           <button
             type="button"
-            className="self-start min-h-8 px-2.5 text-2xs rounded-md text-loom-muted border border-loom-border hover:border-loom-accent/40 hover:text-loom-text"
+            className="self-start ml-0.5 min-h-8 px-2.5 text-2xs rounded-md text-loom-muted border border-loom-border hover:border-loom-accent/40 hover:text-loom-text"
             onClick={() => {
               const rec = createChartRec(
                 activeChart.kind,
@@ -895,39 +900,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   />
                 </label>
               )}
-              {caps.deltaDisplay && (
-                <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
-                  <span className="text-2xs text-loom-muted shrink-0">Delta</span>
-                  <EncodingInfoTip
-                    label="About delta"
-                    text="Annotate each row with the change from Start→End or Left→Right: signed difference (Δ) or percent change. Works on dumbbell, slope, and mirror pyramid."
-                  />
-                  <div className="loom-seg" role="group" aria-label="Delta display">
-                    {(
-                      [
-                        ["off", "Off"],
-                        ["diff", "Δ"],
-                        ["pct", "%"],
-                      ] as const
-                    ).map(([mode, label]) => {
-                      const cur = activeChart.deltaDisplay ?? "off";
-                      const on = cur === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => patchChartExtra({ deltaDisplay: mode })}
-                          className="loom-inspector-choice"
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {pyramidScaleControls}
+              {primaryExtraControls}
               {timeColNames.length > 0 && (
                 <>
                   <EncodingSlot
@@ -1074,13 +1047,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                       : "Invert depth — a high value sits at the low end",
                     onToggle: () => toggleChannelInvert("z"),
                   } : null}
-                  info={
-                    isDataCube
-                      ? "Third cube axis — stacks rows × columns into depth slices."
-                      : activeChart.kind === "quakeTerrain"
-                        ? "Cell height on the isometric floor — mean value per grid cell."
-                        : "Third spatial axis for 3D scatter (numeric)."
-                  }
+                  info={zChannelInfo(activeChart.kind, isDataCube)}
                 />
               )}
               {showSize && sizeInPrimary && (
@@ -1375,61 +1342,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                     </span>
                   </label>
                 )}
-                {caps.wordCloudMode && (
-                  <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
-                    <span className="text-2xs text-loom-muted shrink-0">Layout</span>
-                    <div className="loom-seg" role="group" aria-label="Word cloud layout">
-                      {(
-                        [
-                          ["cloud", "Cloud"],
-                          ["compare", "Compare"],
-                          ["grid", "Grid"],
-                        ] as const
-                      ).map(([mode, label]) => {
-                        const cur = activeChart.wordCloudMode ?? "cloud";
-                        const on = cur === mode;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => patchChartExtra({ wordCloudMode: mode === "cloud" ? null : mode })}
-                            className="loom-inspector-choice"
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {caps.bumpMode && (
-                  <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
-                    <span className="text-2xs text-loom-muted shrink-0">Bump</span>
-                    <div className="loom-seg" role="group" aria-label="Bump mode">
-                      {(
-                        [
-                          ["rank", "Rank"],
-                          ["delta", "Δ rank"],
-                        ] as const
-                      ).map(([mode, label]) => {
-                        const cur = activeChart.bumpMode ?? "rank";
-                        const on = cur === mode;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => patchChartExtra({ bumpMode: mode })}
-                            className="loom-inspector-choice"
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                {seriesExtraSpecs.map(renderExtraSpec)}
               </div>
             )}
 

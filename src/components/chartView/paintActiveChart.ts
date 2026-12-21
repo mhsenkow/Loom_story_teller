@@ -3,28 +3,23 @@ import { drawChartAnomalies } from "@/lib/chartAnalysisOverlay";
 import type { ChartAnomalyReport } from "@/lib/chartAnalysis";
 import { chartDefinition } from "@/lib/chartDefinitions";
 import { chartCapabilities, resolveLayoutDirection } from "@/lib/chartSupport";
-import { categoryIndex, radiusFromPointSize, drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
+import { categoryIndex, drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
 import { groupChartChannels } from "@/lib/channelGroups";
 import { usesScatterNavigation } from "@/lib/chartInteractionSurface";
 import { chartEntranceKey, markChartEntrancePlayed, shouldPlayChartEntrance } from "@/lib/chartEntranceOnce";
 import { notifyChartPainted } from "@/lib/chartPaintSignal";
-import { chartFont, chartTypeRamp } from "@/lib/chartType";
-import { FOOTNOTE_BAND_PX, fitTextEllipsis, resolveChartPad, subsampleRowsForDensity } from "@/lib/chartLayout";
+import { chartFont } from "@/lib/chartType";
+import { fitTextEllipsis, subsampleRowsForDensity } from "@/lib/chartLayout";
 import {
-  chartFootnoteReservePx,
   drawAxisFieldLabels,
   drawAxisFrame,
   drawChartBackground,
   drawChartSourceFootnote,
-  MIN_WRAPPED_TITLE_HEIGHT,
   chartTitleWrapPx,
   drawChartTitleBlock,
 } from "@/lib/chartLooks";
 import { densityPointBudget } from "@/lib/chartStagePixels";
-import { ARRANGE_PLOT_KINDS, arrangementPlot, titleArrangementRect } from "@/lib/canvasArrangement";
 import type { ChartChromeLayout } from "@/lib/chartChromeLink";
-import { automaticPlotBounds } from "@/lib/chartSpace";
-import { drawLegend } from "@/lib/chartLegend";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
 import { valueTitle } from "@/lib/canvasCharts/plumbing";
 import { renderFullSunburst } from "@/lib/canvasCharts/sunburst";
@@ -32,7 +27,7 @@ import { type YScaleKind } from "@/lib/dsTransforms";
 import { analysisScope, analysisUnavailable } from "@/lib/timeSeriesAnalysis";
 import { smartOverlayPalette } from "@/lib/chartSmartOverlayStyle";
 import { chartEntranceReveal, easeOutCubic, traceEntranceClip } from "@/lib/motion";
-import { getThemeUiColors, hexToRgb01 } from "@/lib/chartPalettes";
+import { getThemeUiColors } from "@/lib/chartPalettes";
 import { monitorRefLines } from "@/lib/monitoring/chartBridge";
 import { drawReferenceLines } from "@/lib/canvasCharts/axisHelpers";
 import { drawSmartOverlays } from "@/lib/canvasCharts/primitives";
@@ -44,16 +39,15 @@ import { renderFullBubble, renderFullPie } from "@/lib/canvasCharts/pieBubble";
 import { renderFullLollipop, renderFullRadar, renderFullViolin, renderFullWaterfall } from "@/lib/canvasCharts/violinRadar";
 import { renderFullArcDiagram, renderFullForceBubble, renderFullNetwork, renderFullSankey, renderFullTreemap } from "@/lib/canvasCharts/flowCharts";
 import { renderFullCorrMatrix, renderFullDumbbell, renderFullFunnel, renderFullHexbin, renderFullParallel, renderFullPareto, renderFullRidgeline } from "@/lib/canvasCharts/statCharts";
-import { markSymbols } from "@/lib/markSymbols";
-import { DEFAULT_PAD, offsetHitTargets } from "@/lib/canvasCharts/shared";
+import { offsetHitTargets } from "@/lib/canvasCharts/shared";
 import { clampTopN, countFacetGroupsDropped, DEFAULT_TOP_N, FACET_MAX_PANELS, facetGroupPageCount, layoutFacetCells, partitionRowsByFacet } from "@/lib/chartFacets";
 import type { CartesianXViewSpan } from "@/lib/cartesianXView";
 import type { CartesianPlotRef } from "./useCartesianXInteractions";
 import { computeFacetSharedScatterBounds, computeFacetSharedValueDomain } from "@/lib/chartFacetScales";
 import type { YAggregateOption } from "@/lib/recommendations";
-import { extractGpuScenePoints, fireflyDensity, fireflyGlowPoints, fireflyPalette, fireflyLayout, orbitSceneLayout, normalizeOrbitValue, type OrbitFrame, type GpuSceneKind, isGpuSceneKind, isWebGpuDrawableScene, renderGpuSceneCanvas } from "@/lib/gpuScenes";
+import { extractGpuScenePoints, isGpuSceneKind, isWebGpuDrawableScene, renderGpuSceneCanvas } from "@/lib/gpuScenes";
 import { isGeoMapKind, isWebGpuGlobeKind, renderGeoMapCanvas } from "@/lib/geoMaps";
-import { cubeCellCenter, cubeCellKey, dataCubeChartView, type DataCube, type DataCubeRenderOpts, drawDataCubeBackLayer, drawDataCubeFrontLayer, renderDataCubeCanvas } from "@/lib/dataCube";
+import type { DataCube } from "@/lib/dataCube";
 import { isOddChartKind, renderOddChart } from "@/lib/oddCharts";
 import { buildBarFacetGrid, type Canvas2DHitContext, type HitTarget } from "@/lib/chartTooltip";
 import type { ChartRecommendation } from "@/lib/recommendations";
@@ -63,6 +57,13 @@ import { discoverFieldUnit } from "@/lib/discoverEditorial";
 import { sourceKindFromPath } from "@/lib/sourceRegistry";
 import { FRAMED_KINDS, OWN_FRAME_KINDS, SYMBOL_SERIES_KINDS, stageDpr } from "./constants";
 import type { ChartStageRefs } from "./chartStageRefs";
+import { buildStageChromeLayout, computeStageLayout } from "./stageLayout";
+import {
+  drawGhostWatermark,
+  paintDataCubePass,
+  paintGpuScenePass,
+  resolveAndDrawLegend,
+} from "./paintPasses";
 import type { AtlasBundle } from "@/lib/geoAtlas";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 
@@ -136,16 +137,12 @@ export type ChartPaintParams = {
 export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined {
   const {
     refs: {
-      canvasRef,
       canvas2DRef,
-      axesOverlayRef,
       rendererRef,
       sceneRendererRef,
-      cubeRendererRef,
       scatterDataRef,
       canvas2DHitRef,
       cubeFrameRef,
-      cubeTransitionRef,
     },
     canvasSized,
     activeChart,
@@ -157,11 +154,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
     useWebGPUScatter,
     useWebGpuScene,
     useWebGpuGlobe,
-    useWebGpuCube,
     extractScatterData,
-    continuousStops,
-    forceCanvasCapture,
-    socialExportReady,
     getEffectiveScatterBounds,
     scatterView,
     cartesianXView,
@@ -174,23 +167,15 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
     chartAnomalies,
     themeUi,
     colors,
-    opacity,
-    pointSize,
     isCompact,
     isMobile,
     sceneOrbit,
-    dataCube,
-    cubeHover,
-    cubeSlice,
-    cubeTableOpen,
-    cubeAnim,
     connectScatterTrail,
     showMarginals,
     customRefLines,
     monitorLines,
     geoAtlasBundle,
     reducedMotion,
-    chartFontFamily,
     colorblindCharts,
     reportArrangementLayout: reportArrangementLayoutArg,
     setHitsVersion,
@@ -205,246 +190,17 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
   if (!canvasSized || !activeChart || !sampleRows) return;
   if (!usesScatterNavigation(activeChart)) scatterDataRef.current = null;
   if (activeChart.kind !== "dataCube") cubeFrameRef.current = null;
-  
-  // Data cube: back walls on 2D canvas → voxels on WebGPU (or 2D) → labels on the overlay
+
   if (activeChart.kind === "dataCube") {
-    canvas2DHitRef.current = null;
-    const canvas2D = canvas2DRef.current;
-    const overlay = axesOverlayRef.current;
-    const ctx = canvas2D?.getContext("2d", { willReadFrequently: true });
-    const octx = overlay?.getContext("2d");
-    if (!canvas2D || !ctx) return;
-    const dpr = stageDpr();
-    const w = canvas2D.width / dpr;
-    const h = canvas2D.height / dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (octx && overlay) {
-      octx.setTransform(1, 0, 0, 1, 0, 0);
-      octx.clearRect(0, 0, overlay.width, overlay.height);
-    }
-    if (!dataCube) {
-      cubeFrameRef.current = null;
-      ctx.fillStyle = themeUi.bg;
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = themeUi.muted;
-      ctx.font = chartFont(chartRenderOpts.axisFontSize ?? 12, chartFontFamily);
-      ctx.textAlign = "center";
-      ctx.fillText("No rows land in the cube — try other Rows / Columns / Depth fields", w / 2, h / 2);
-      ctx.textAlign = "left";
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      return;
-    }
-    const tr = cubeTransitionRef.current;
-    const animating = !!tr && tr.cube === dataCube && cubeAnim < 1;
-    const ease = easeOutCubic(cubeAnim);
-    const centerOf = animating
-      ? (cell: DataCube["cells"][number]): [number, number, number] => {
-          const to = cubeCellCenter(dataCube, cell.xi, cell.yi, cell.zi);
-          const from = tr!.from.get(cubeCellKey(dataCube, cell));
-          if (!from) return to;
-          return [from[0] + (to[0] - from[0]) * ease, from[1] + (to[1] - from[1]) * ease, from[2] + (to[2] - from[2]) * ease];
-        }
-      : undefined;
-    const camera = sceneOrbit;
-    const cubeOpts: DataCubeRenderOpts = {
-      ramp: continuousStops,
-      opacity,
-      camera,
-      slice: cubeSlice,
-      contentInsets: !forceCanvasCapture && !socialExportReady ? { top: isMobile ? 56 : 88, bottom: cubeTableOpen ? h * 0.44 : 0 } : undefined,
-      centerOf,
-      fontFamily: chartFontFamily,
-      axisFontSize: chartRenderOpts.axisFontSize,
-      spaceUse: chartVisualOverrides.spaceUse,
-      themeText: themeUi.text,
-      themeMuted: themeUi.label,
-      themeBorder: themeUi.border,
-      themeBg: themeUi.bg,
-      // The HTML pivot bar carries the legend live; Canvas draws it only for capture / export.
-      showLegend: chartVisualOverrides.legendPosition !== "none" && (forceCanvasCapture || !!socialExportReady),
-      hovered: cubeHover,
-      anomalyCells: chartAnomalies?.cells,
-      footerReserve: chartFootnoteReservePx(chartFootnoteText, {
-        hasColorRamp: !!chartColorInfo?.stops?.length,
-        pad: 24,
-        axisFontSize: chartRenderOpts.axisFontSize,
-      }),
-    };
-    cubeFrameRef.current = { cube: dataCube, opts: cubeOpts, w, h, baseCamera: sceneOrbit };
-    reportArrangementLayout({ plot: { x: 24, y: 24, w: w - 48, h: h - 48 } });
-    if (useWebGpuCube && cubeRendererRef.current && octx) {
-      const view = dataCubeChartView(dataCube, w, h, cubeOpts);
-      ctx.fillStyle = themeUi.bg;
-      ctx.fillRect(0, 0, w, h);
-      const far = drawDataCubeBackLayer(ctx, dataCube, view, cubeOpts);
-      cubeRendererRef.current.render(dataCube, view, continuousStops, opacity, cubeOpts);
-      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawDataCubeFrontLayer(octx, dataCube, view, far, cubeOpts);
-      if (chartFootnoteText || chartColorInfo?.stops?.length) {
-        drawChartSourceFootnote(octx, w, h, 24, chartFootnoteText ?? "", {
-          ...footnoteOpts(themeUi.label, themeUi.border),
-        });
-      }
-      octx.setTransform(1, 0, 0, 1, 0, 0);
-    } else {
-      renderDataCubeCanvas(ctx, dataCube, w, h, cubeOpts);
-      if (chartFootnoteText || chartColorInfo?.stops?.length) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        drawChartSourceFootnote(ctx, w, h, 24, chartFootnoteText ?? "", {
-          ...footnoteOpts(themeUi.label, themeUi.border),
-        });
-      }
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    notifyChartPainted();
+    paintDataCubePass(p, reportArrangementLayout);
     return;
   }
-  
-  // WebGPU particle / 3D scenes (scatter3d, firefly) + live globe points
+
   if (
     (useWebGpuScene && isWebGpuDrawableScene(activeChart.kind) && sceneRendererRef.current) ||
     (useWebGpuGlobe && isWebGpuGlobeKind(activeChart.kind) && sceneRendererRef.current)
   ) {
-    // Drop the previous chart's marks so hover / focus / pins never resolve against them.
-    canvas2DHitRef.current = null;
-    const canvas2D = canvas2DRef.current;
-    if (canvas2D) {
-      const ctx = canvas2D.getContext("2d", { willReadFrequently: true });
-      if (ctx) {
-        const dpr = stageDpr();
-        const w = canvas2D.width / dpr;
-        const h = canvas2D.height / dpr;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = themeUi.bg;
-        ctx.fillRect(0, 0, w, h);
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-      }
-    }
-    // Title + credit live on the axes overlay (raised above the GPU canvas) and are
-    // painted by the overlay effect — don't clear it here, or orbiting the scene
-    // (which re-runs this effect, not that one) would wipe the title.
-    const sceneRows = chartSampleRows?.rows ?? sampleRows.rows;
-    const sceneCols = chartSampleRows?.columns ?? sampleRows.columns;
-    const groupedScene = groupChartChannels(sceneRows, sceneCols, activeChart);
-    const packed = extractGpuScenePoints(
-      groupedScene.rows,
-      groupedScene.columns,
-      {
-        xField: activeChart.xField,
-        yField: activeChart.yField,
-        zField: activeChart.zField,
-        colorField: groupedScene.colorField,
-        sizeField: activeChart.sizeField,
-        timeField: activeChart.timeField,
-        trailId: activeChart.trailId,
-        invertSize: !!activeChart.channelInvert?.size,
-        invertZ: !!activeChart.channelInvert?.z,
-      },
-    );
-    if (packed) {
-      const canvas = canvasRef.current;
-      const dpr = stageDpr();
-      const w = canvas ? canvas.width / dpr : 800;
-      const h = canvas ? canvas.height / dpr : 600;
-      const mode = isWebGpuGlobeKind(activeChart.kind)
-        ? "globe"
-        : (activeChart.kind as GpuSceneKind);
-      // Firefly is a flat x × y field: map into the same nice-domain plot rect the
-      // overlay frames with axes (drawFireflyChrome), and glow by size or recency.
-      let points = packed.points;
-      let bounds: { xMin: number; xMax: number; yMin: number; yMax: number; zMin: number; zMax: number } = packed;
-      let plotRect: { left: number; top: number; right: number; bottom: number } | undefined;
-      let orbitFrame: OrbitFrame | undefined;
-      let crowd = { alpha: 1, size: 1 };
-      if (activeChart.kind === "scatter3d") {
-        const orbitPad = resolveChartPad({ kind: activeChart.kind, width: w, height: h, basePad: chartRenderOpts.chartPadding ?? DEFAULT_PAD,
-          titleLayout: chartRenderOpts.titleLayout, tickRotation: chartRenderOpts.tickRotation, chartFrame: chartRenderOpts.chartFrame,
-          isCompact, legendPosition: chartRenderOpts.legendPosition, axisFontSize: chartRenderOpts.axisFontSize,
-          sourceFootnote: chartRenderOpts.sourceFootnote, chromeInfoBand: chartRenderOpts.chromeInfoBand });
-        const orbitHeight = h - ((chartFootnoteText || chartColorInfo?.stops?.length) && (chartVisualOverrides.chromeInfoBand ?? "footer") === "footer" ? FOOTNOTE_BAND_PX : 0);
-        const layout = orbitSceneLayout(packed, w, orbitHeight, orbitPad, sceneOrbit);
-        orbitFrame = layout.frame;
-        // Painter order is required for translucent sprites; source row order
-        // made distant points cover near points. Normalize before float32 upload
-        // so timestamps and close, large-valued coordinates retain their detail.
-        points = layout.projected.map(({ p }) => ({ ...p,
-          x: normalizeOrbitValue(p.x, packed.xMin, packed.xMax),
-          y: normalizeOrbitValue(p.y, packed.yMin, packed.yMax),
-          z: normalizeOrbitValue(p.z, packed.zMin, packed.zMax),
-        }));
-        bounds = { xMin: -1, xMax: 1, yMin: -1, yMax: 1, zMin: -1, zMax: 1 };
-        crowd = { alpha: packed.sizeRange ? 1 : 0, size: points.length > 4000 ? 0.65 : points.length > 1500 ? 0.8 : 1 };
-        const targets: HitTarget[] = layout.projected.map(p => ({ shape: "circle", cx: p.sx, cy: p.sy, r: Math.max(6, radiusFromPointSize(pointSize, 3) * 2), match: [], rowIndex: p.p.row ?? p.p.trail }));
-        canvas2DHitRef.current = { kind: activeChart.kind, frameH: h, rows: sceneRows, columns: sceneCols,
-          rowSourceIndices: chartSampleRows?.rowSourceIndices, pad: orbitPad, w, h: orbitHeight,
-          xIdx: sceneCols.indexOf(activeChart.xField), yIdx: sceneCols.indexOf(activeChart.yField ?? ""),
-          cIdx: sceneCols.indexOf(activeChart.colorField ?? ""), sizeIdx: sceneCols.indexOf(activeChart.sizeField ?? ""), targets };
-      }
-      if (activeChart.kind === "firefly") {
-        const ffPad = resolveChartPad({
-          kind: activeChart.kind,
-          width: w,
-          height: h,
-          basePad: chartRenderOpts.chartPadding ?? DEFAULT_PAD,
-          titleLayout: chartRenderOpts.titleLayout,
-          tickRotation: chartRenderOpts.tickRotation,
-          chartFrame: chartRenderOpts.chartFrame,
-          isCompact,
-          legendPosition: chartRenderOpts.legendPosition,
-          axisFontSize: chartRenderOpts.axisFontSize,
-          sourceFootnote: chartRenderOpts.sourceFootnote,
-          chromeInfoBand: chartRenderOpts.chromeInfoBand,
-        });
-        const ffHeight = h - ((chartFootnoteText || chartColorInfo?.stops?.length) && (chartVisualOverrides.chromeInfoBand ?? "footer") === "footer" ? FOOTNOTE_BAND_PX : 0);
-        const lay = fireflyLayout(packed, w, ffHeight, ffPad, false, chartRenderOpts.axisFontSize);
-        points = fireflyGlowPoints(packed);
-        bounds = { xMin: lay.xs.min, xMax: lay.xs.max, yMin: lay.ys.min, yMax: lay.ys.max, zMin: 0, zMax: 1 };
-        plotRect = { left: lay.left, top: lay.top, right: lay.right, bottom: lay.bottom };
-        crowd = fireflyDensity(points.length, lay.right - lay.left, lay.bottom - lay.top);
-        // Same circles the Canvas fallback registers (gpuScenes.ts), so firefly answers hover on GPU too.
-        const sceneRows = chartSampleRows?.rows ?? sampleRows.rows;
-        const sceneCols = sampleRows.columns;
-        const targets: HitTarget[] = points.map((p) => ({ shape: "circle", cx: lay.sx(p.x), cy: lay.sy(p.y), r: 6, match: [], rowIndex: p.row ?? p.trail }));
-        canvas2DHitRef.current = {
-          kind: activeChart.kind,
-          frameH: h,
-          rows: sceneRows,
-          columns: sceneCols,
-          rowSourceIndices: chartSampleRows?.rowSourceIndices,
-          pad: ffPad,
-          w,
-          h: ffHeight,
-          xIdx: sceneCols.indexOf(activeChart.xField),
-          yIdx: activeChart.yField ? sceneCols.indexOf(activeChart.yField) : -1,
-          cIdx: activeChart.colorField ? sceneCols.indexOf(activeChart.colorField) : -1,
-          sizeIdx: activeChart.sizeField ? sceneCols.indexOf(activeChart.sizeField) : -1,
-          targets,
-        };
-      }
-      sceneRendererRef.current.uploadData(points, bounds, {
-        plotRect,
-        orbitFrame,
-        pointSize: activeChart.kind === "scatter3d" ? radiusFromPointSize(pointSize, 3) * 2 : activeChart.kind === "firefly" ? radiusFromPointSize(pointSize, 3) * 5.2 * crowd.size : pointSize * (activeChart.kind === "globe" ? 1.6 : 1),
-        opacity,
-        glowDensity: crowd.alpha,
-        sizeScale: activeChart.kind === "scatter3d" ? crowd.size : chartVisualOverrides.sizeScale ?? 1,
-        palette: activeChart.kind === "firefly" ? fireflyPalette(colors, themeUi.bg) : colors,
-        clearColor: hexToRgb01(themeUi.bg),
-        yaw: sceneOrbit.yaw,
-        pitch: sceneOrbit.pitch,
-        zoom: sceneOrbit.zoom,
-        mode,
-      });
-      sceneRendererRef.current.setCamera(sceneOrbit.yaw, sceneOrbit.pitch, sceneOrbit.zoom);
-      sceneRendererRef.current.render(w, h);
-    } else {
-      sceneRendererRef.current.uploadData([], { xMin: 0, xMax: 1, yMin: 0, yMax: 1, zMin: 0, zMax: 1 }, { clearColor: hexToRgb01(themeUi.bg) });
-      sceneRendererRef.current.render((canvasRef.current?.width ?? 1) / stageDpr(), (canvasRef.current?.height ?? 1) / stageDpr());
-    }
-    setHitsVersion((v) => v + 1);
-    notifyChartPainted();
+    paintGpuScenePass(p);
     return;
   }
   
@@ -465,17 +221,35 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
   if (typeof cw !== "number" || typeof ch !== "number" || cw <= 0 || ch <= 0) return;
   const w = cw / dpr;
   const hFull = ch / dpr;
-  // Footer info owns a carved bottom band; header info grows top pad via margins instead.
-  const infoBandOn =
-    !!chartFootnoteText || !!chartColorInfo?.stops?.length;
-  const chromeBand = chartVisualOverrides.chromeInfoBand ?? "footer";
-  const footBand = infoBandOn && chromeBand === "footer" ? FOOTNOTE_BAND_PX : 0;
-  const h = hFull - footBand;
-  
+  const hasInfoBand = !!chartFootnoteText || !!chartColorInfo?.stops?.length;
+  // The footnote band is already carved off h — renderers shouldn't reserve it again
+  const opts: ChartRenderOpts = { ...chartRenderOpts, sourceFootnote: false };
+  const layout = computeStageLayout({
+    kind: activeChart.kind,
+    rowField: activeChart.rowField,
+    width: w,
+    heightFull: hFull,
+    hasInfoBand,
+    chromeInfoBand: chartVisualOverrides.chromeInfoBand,
+    opts,
+    visualOverrides: chartVisualOverrides,
+    isCompact,
+    measureTitleWrapPx: (basePadPx) =>
+      chartTitleWrapPx(
+        ctx,
+        w,
+        basePadPx,
+        chartTitleOverrides[activeChart.id] ?? activeChart.title,
+        activeChart.subtitle,
+        opts,
+      ),
+  });
+  const { infoBandOn, height: h, pad } = layout;
+
   const rowsAll = chartSampleRows?.rows;
   const sourceCols = chartSampleRows?.columns;
   if (!Array.isArray(rowsAll) || !Array.isArray(sourceCols)) return;
-  
+
   const zoomScale = usesScatterNavigation(activeChart) ? scatterView.scale : 1;
   const densityKinds =
     activeChart.kind === "scatter" || activeChart.kind === "bubble" || activeChart.kind === "parallel";
@@ -492,43 +266,14 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       };
   const rows = sub.rows;
   const cols = grouped.columns;
-  
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, hFull);
-  
-  // The footnote band is already carved off h — renderers shouldn't reserve it again
-  const opts: ChartRenderOpts = { ...chartRenderOpts, sourceFootnote: false };
   ctx.lineCap = opts.lineCap ?? "round";
   ctx.lineJoin = opts.lineJoin ?? "round";
-  const padArgs = {
-    kind: activeChart.kind,
-    width: w,
-    height: h,
-    basePad: opts.chartPadding ?? DEFAULT_PAD,
-    titleLayout: opts.titleLayout,
-    tickRotation: opts.tickRotation,
-    chartFrame: opts.chartFrame,
-    isCompact,
-    legendPosition: opts.legendPosition,
-    axisFontSize: opts.axisFontSize,
-    sourceFootnote: infoBandOn && chromeBand === "header",
-    chromeInfoBand: chromeBand,
-  };
-  const basePadPx = resolveChartPad(padArgs);
-  // A long headline (Discover hooks often are) wraps above its subtitle — give it the room
-  const titleWrapPx = h < MIN_WRAPPED_TITLE_HEIGHT ? 0 : chartTitleWrapPx(
-    ctx,
-    w,
-    basePadPx,
-    chartTitleOverrides[activeChart.id] ?? activeChart.title,
-    activeChart.subtitle,
-    opts,
-  );
-  const pad = titleWrapPx ? resolveChartPad({ ...padArgs, titleWrapPx }) : basePadPx;
-  if (ARRANGE_PLOT_KINDS.has(activeChart.kind) && !activeChart.rowField) {
-    const arranged = arrangementPlot(w, h, chartVisualOverrides);
-    opts.plotBounds = arranged ?? automaticPlotBounds({ ...padArgs, titleWrapPx }, chartVisualOverrides.spaceUse);
-    opts.lineEndLabels = !arranged;
+  if (layout.plotBounds) {
+    opts.plotBounds = layout.plotBounds;
+    opts.lineEndLabels = layout.lineEndLabels;
   }
   const xIdx = cols.indexOf(activeChart.xField);
   const yIdx = activeChart.yField ? cols.indexOf(activeChart.yField) : -1;
@@ -1101,53 +846,33 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         ...(hits.length ? { targets: hits } : {}),
       };
   
-      // Legend: prefer what the renderer reported; otherwise fall back to color-field categories
-      let legendEntries = ropts.legend;
-      // Odd and scene renderers draw their own keys; maps only draw ramps, so
-      // categorical color on point / bubble / globe / arc maps uses this legend.
-      const categoricalMap = isGeoMapKind(kind) && kind !== "geoHex";
-      const symbolField = activeChart.emojiField ?? activeChart.shapeField;
-      if (legendEntries == null && symbolField && (categoricalMap || kind === "scatter")) {
-        const symbols = markSymbols(
-          { ...opts, shapeField: grouped.shapeField, emojiField: activeChart.emojiField, emojiMap: activeChart.emojiMap },
-          cols,
-          rows,
-          rows.length,
-        );
-        const colorSeen = new Map<string, number>();
-        if (cIdx >= 0) for (const r of rows) if (!colorSeen.has(String(r[cIdx]))) colorSeen.set(String(r[cIdx]), colorSeen.size);
-        legendEntries = symbols.legend((r) =>
-          opts.colors[(cIdx >= 0 ? (colorSeen.get(String(r[cIdx])) ?? 0) : 0) % opts.colors.length]!,
-        );
-      }
-      if (legendEntries == null && cIdx >= 0 && (!paintsOwnBackground || categoricalMap) && !isOddChartKind(kind)) {
-        const seen = categoryIndex(rows, cIdx);
-        legendEntries = [...seen.entries()].map(([label, i]) => ({ label, color: opts.colors[i % opts.colors.length]! }));
-      }
-      const legendPos = opts.legendPosition ?? "auto";
-      let legendRect: ReturnType<typeof drawLegend> = null;
-      if (legendPos !== "none" && legendEntries && legendEntries.length > 1) {
-        const legendTitle =
-          kind === "waterfall" || kind === "dumbbell"
-            ? undefined
-            : activeChart.emojiField ?? activeChart.shapeField ?? activeChart.colorField ?? undefined;
-        // Renderers with a label gutter report their real plot rect — keep the key inside it
-        const plotRect = !useFacets && ropts.scales?.rect ? ropts.scales.rect
-          : categoricalMap && legendPos === "auto" ? { left: 12, top: pad, right: w - 12, bottom: h - 12 } : pad;
-        // Point / bubble maps draw their size key bottom-left
-        const avoid = activeChart.sizeField ? (categoricalMap ? ["bottom-left"] : kind === "bubble" ? ["bottom-right"] : []) : [];
-        legendRect = drawLegend(ctx, legendEntries, legendPos, w, h, plotRect, fontFamily, opts.themeBg, opts.themeBorder, opts.themeText, legendTitle, avoid, { x: chartVisualOverrides.legendOffsetX, y: chartVisualOverrides.legendOffsetY, width: chartVisualOverrides.legendWidth, height: chartVisualOverrides.legendHeight }, opts.axisFontSize);
-      }
-      const actualPlot = !useFacets && ropts.scales?.rect ? ropts.scales.rect : (opts.plotBounds ?? { left: pad, top: pad, right: w - pad, bottom: h - pad });
-      const chromeLayout: ChartChromeLayout = {
-        plot: { x: actualPlot.left, y: actualPlot.top, w: actualPlot.right - actualPlot.left, h: actualPlot.bottom - actualPlot.top },
-        plotEdit: opts.plotBounds ? { x: opts.plotBounds.left, y: opts.plotBounds.top, w: opts.plotBounds.right - opts.plotBounds.left, h: opts.plotBounds.bottom - opts.plotBounds.top } : { x: pad, y: pad, w: w - 2 * pad, h: h - 2 * pad },
-        title: titleArrangementRect(w, h, pad, chartVisualOverrides),
-        legend: legendRect ? { x: legendRect.x, y: legendRect.y, w: legendRect.w, h: legendRect.h } : null,
-        legendSwatches: legendRect?.swatches,
-        xAxis: { x: pad, y: h - pad, w: Math.max(0, w - 2 * pad), h: pad },
-        yAxis: { x: 0, y: pad, w: pad, h: Math.max(0, h - 2 * pad) },
-      };
+      const legendRect = resolveAndDrawLegend({
+        ctx,
+        activeChart,
+        opts,
+        ropts,
+        rows: rows as (string | number | boolean | null)[][],
+        cols,
+        cIdx,
+        groupedShapeField: grouped.shapeField,
+        paintsOwnBackground,
+        useFacets,
+        w,
+        h,
+        pad,
+        fontFamily,
+        visualOverrides: chartVisualOverrides,
+      });
+      const chromeLayout = buildStageChromeLayout({
+        width: w,
+        height: h,
+        pad,
+        plotBounds: opts.plotBounds,
+        scaleRect: ropts.scales?.rect ?? null,
+        useFacets,
+        visualOverrides: chartVisualOverrides,
+        legendRect,
+      });
       canvas2DHitRef.current = {
         ...baseHit,
         chromeLayout,
@@ -1178,27 +903,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       if (!useFacets && refLines.length && ropts.scales) {
         drawReferenceLines(ctx, refLines, ropts.scales, opts);
       }
-      if (opts.ghostEnabled) {
-        const weight = opts.ghostWeight === "whisper" ? 0.12 : opts.ghostWeight === "firm" ? 0.35 : 0.22;
-        const place = opts.ghostPlace ?? "se";
-        const gw = Math.min(160, w * 0.28);
-        const gh = 48;
-        const gx =
-          place === "sw" || place === "nw" ? pad : w - pad - gw;
-        const gy =
-          place === "ne" || place === "nw" ? pad + 8 : h - pad - gh - 8;
-        ctx.save();
-        ctx.globalAlpha = weight;
-        ctx.fillStyle = opts.themeText ?? themeUi.text;
-        ctx.font = chartFont(28, fontFamily, 600);
-        ctx.textAlign = place.endsWith("e") ? "right" : "left";
-        const tx = place.endsWith("e") ? gx + gw : gx;
-        ctx.fillText(String(sub.total), tx, gy + 30);
-        ctx.globalAlpha = weight * 0.8;
-        ctx.font = chartFont(chartTypeRamp(opts.axisFontSize).mark, fontFamily);
-        ctx.fillText("rows", tx, gy + 44);
-        ctx.restore();
-      }
+      drawGhostWatermark(ctx, opts, sub.total, w, h, pad, fontFamily, themeUi.text);
       if (chartAnomalies?.overlay === "marks" && chartAnomalies.flagged.length) {
         const flagged = new Set(chartAnomalies.rowIndices.map(i => chartSampleRows?.rowSourceIndices?.[i] ?? i));
         const seriesKeys = chartDefinition(activeChart.kind).analysis.basis === "series" ? new Set(chartAnomalies.flagged.flatMap(p => {
