@@ -16,8 +16,32 @@ import { metricSeries, simulate, spanLabel } from "@/lib/monitoring/backfill";
 import { MonitorPreviewChart } from "./MonitorPreviewChart";
 import { useFeedSample } from "./useFeedSample";
 import { NumberField } from "./NumberField";
-import { CLOUD_MIN_INTERVAL_MINUTES, WEBHOOK_KIND_LABEL, loadWebhook } from "@/lib/monitoring/cloudSync";
-import type { ExpectedWindow, MetricFilter, MonitorAgg, MonitorRule, MonitorSchedule } from "@/lib/monitoring/types";
+import {
+  CLOUD_MIN_INTERVAL_MINUTES,
+  WEBHOOK_KIND_LABEL,
+  formatDryRunWebhookResult,
+  loadWebhook,
+  webhookKindFor,
+  type DryRunWebhookResult,
+} from "@/lib/monitoring/cloudSync";
+import type {
+  CloudWebhook,
+  CloudWebhookKind,
+  ExpectedWindow,
+  MetricFilter,
+  MonitorAgg,
+  MonitorRule,
+  MonitorSchedule,
+  MonitorSeverity,
+  MonitorSourceKind,
+} from "@/lib/monitoring/types";
+
+const SOURCE_KINDS: { id: MonitorSourceKind; label: string; hint: string }[] = [
+  { id: "feed", label: "Live feed", hint: "Polled Loom data feed" },
+  { id: "file", label: "Local file", hint: "CSV or Parquet path" },
+  { id: "url", label: "URL", hint: "HTTPS JSON/CSV endpoint" },
+  { id: "sql", label: "SQL query", hint: "DuckDB query (desktop)" },
+];
 
 const AGGS: { id: MonitorAgg; label: string }[] = [
   { id: "latest", label: "Latest value" },
@@ -97,6 +121,8 @@ export function MonitorEditor() {
   const [newWin, setNewWin] = useState<{ label: string; mode: "recurring" | "once"; weekdays: number[]; from: string; to: string; start: string; end: string }>(
     { label: "", mode: "recurring", weekdays: [1, 2, 3, 4, 5], from: "2", to: "4", start: "", end: "" },
   );
+  const [dryRunResult, setDryRunResult] = useState<DryRunWebhookResult | null>(null);
+  const sourceKind: MonitorSourceKind = d.metric.sourceKind ?? "feed";
 
   const def = SOURCE_BY_KIND[d.metric.source];
   const cols = useMemo(() => def.columns.map((c, i) => ({ name: c, type: def.types[i]! })), [def]);
@@ -145,6 +171,13 @@ export function MonitorEditor() {
   const problems: string[] = [];
   if (!d.name.trim()) problems.push("Give it a name");
   if (!d.decision.trim()) problems.push("Say what you'll do when it fires");
+  if (sourceKind === "file" && !d.metric.filePath?.trim()) problems.push("Enter a file path");
+  if (sourceKind === "url") {
+    const raw = d.metric.url?.trim() ?? "";
+    if (!raw) problems.push("Enter a URL");
+    else if (!/^https?:\/\//i.test(raw)) problems.push("URL must start with https:// or http://");
+  }
+  if (sourceKind === "sql" && !d.metric.sql?.trim()) problems.push("Enter a SQL query");
   if (d.metric.agg !== "count" && !d.metric.column) problems.push("Pick a column");
   if (d.rule.kind === "stale" && !d.metric.timeColumn) problems.push("“Feed went quiet” needs a time column");
   if (d.rule.kind === "range" && d.rule.low >= d.rule.high) problems.push("Low must be below high");
@@ -260,13 +293,79 @@ export function MonitorEditor() {
 
         <section className="space-y-3">
           <h3 className="text-sm font-medium text-loom-text">What to measure</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="col-span-2">
-              <label className={label} htmlFor="mon-src">Feed</label>
-              <select aria-label="Feed" id="mon-src" className="loom-input w-full" value={d.metric.source} onChange={(e) => changeSource(e.target.value as SourceKind)}>
-                {SOURCE_DEFS.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}
-              </select>
+          <div className="space-y-1.5">
+            <span className={label}>Source type</span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="radiogroup" aria-label="Source type">
+              {SOURCE_KINDS.map((sk) => (
+                <button
+                  key={sk.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={sourceKind === sk.id}
+                  className={`text-left rounded-md border px-2 py-1.5 ${
+                    sourceKind === sk.id ? "border-loom-accent bg-loom-accent/10" : "border-loom-border"
+                  }`}
+                  onClick={() =>
+                    setMetric({
+                      sourceKind: sk.id === "feed" ? undefined : sk.id,
+                    })
+                  }
+                >
+                  <span className="block text-xs font-medium text-loom-text">{sk.label}</span>
+                  <span className="block text-2xs text-loom-muted">{sk.hint}</span>
+                </button>
+              ))}
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {sourceKind === "feed" && (
+              <div className="col-span-2">
+                <label className={label} htmlFor="mon-src">Feed</label>
+                <select aria-label="Feed" id="mon-src" className="loom-input w-full" value={d.metric.source} onChange={(e) => changeSource(e.target.value as SourceKind)}>
+                  {SOURCE_DEFS.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}
+                </select>
+              </div>
+            )}
+            {sourceKind === "file" && (
+              <div className="col-span-2">
+                <label className={label} htmlFor="mon-file">File path</label>
+                <input
+                  id="mon-file"
+                  aria-label="File path"
+                  className="loom-input w-full font-mono text-xs"
+                  placeholder="/path/to/metrics.csv"
+                  value={d.metric.filePath ?? ""}
+                  onChange={(e) => setMetric({ filePath: e.target.value })}
+                />
+              </div>
+            )}
+            {sourceKind === "url" && (
+              <div className="col-span-2">
+                <label className={label} htmlFor="mon-url">Endpoint URL</label>
+                <input
+                  id="mon-url"
+                  aria-label="Endpoint URL"
+                  type="url"
+                  className="loom-input w-full font-mono text-xs"
+                  placeholder="https://example.com/status.json"
+                  value={d.metric.url ?? ""}
+                  onChange={(e) => setMetric({ url: e.target.value })}
+                />
+              </div>
+            )}
+            {sourceKind === "sql" && (
+              <div className="col-span-2">
+                <label className={label} htmlFor="mon-sql">SQL query</label>
+                <textarea
+                  id="mon-sql"
+                  aria-label="SQL query"
+                  className="loom-input w-full font-mono text-xs min-h-20"
+                  placeholder="SELECT count(*) AS val FROM events WHERE ..."
+                  value={d.metric.sql ?? ""}
+                  onChange={(e) => setMetric({ sql: e.target.value })}
+                />
+              </div>
+            )}
             <div>
               <label className={label} htmlFor="mon-agg">Calculation</label>
               <select aria-label="Calculation" id="mon-agg" className="loom-input w-full" value={d.metric.agg} onChange={(e) => setMetric({ agg: e.target.value as MonitorAgg })}>
@@ -275,15 +374,27 @@ export function MonitorEditor() {
             </div>
             <div>
               <label className={label} htmlFor="mon-col">Column</label>
-              <select aria-label="Column"
-                id="mon-col"
-                className="loom-input w-full"
-                disabled={d.metric.agg === "count"}
-                value={d.metric.column ?? ""}
-                onChange={(e) => { setReseed(true); setMetric({ column: e.target.value, unit: def.units?.[e.target.value] ?? d.metric.unit }); }}
-              >
-                {(d.metric.agg === "distinct" ? cols : numericCols).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-              </select>
+              {sourceKind === "feed" ? (
+                <select aria-label="Column"
+                  id="mon-col"
+                  className="loom-input w-full"
+                  disabled={d.metric.agg === "count"}
+                  value={d.metric.column ?? ""}
+                  onChange={(e) => { setReseed(true); setMetric({ column: e.target.value, unit: def.units?.[e.target.value] ?? d.metric.unit }); }}
+                >
+                  {(d.metric.agg === "distinct" ? cols : numericCols).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              ) : (
+                <input
+                  id="mon-col"
+                  aria-label="Column"
+                  className="loom-input w-full font-mono text-xs"
+                  disabled={d.metric.agg === "count"}
+                  placeholder="value"
+                  value={d.metric.column ?? ""}
+                  onChange={(e) => setMetric({ column: e.target.value || undefined })}
+                />
+              )}
             </div>
             <div>
               <label className={label} htmlFor="mon-time">Time column</label>
@@ -532,6 +643,151 @@ export function MonitorEditor() {
               </span>
             </span>
           </label>
+          <div className="space-y-2 border border-dashed border-loom-border rounded-md p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={label + " mb-0"}>Webhook channels (severity routing)</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border"
+                  onClick={() => {
+                    const next: CloudWebhook = {
+                      id: `wh_${Date.now().toString(36)}`,
+                      kind: "slack",
+                      url: "",
+                      label: "",
+                      minSeverity: "warning",
+                      enabled: true,
+                    };
+                    set({ webhooks: [...(d.webhooks ?? []), next] });
+                    setDryRunResult(null);
+                  }}
+                >
+                  + Add channel
+                </button>
+                <button
+                  type="button"
+                  className="loom-btn text-2xs px-2 py-1 rounded-md"
+                  onClick={() => {
+                    const configured: CloudWebhook[] =
+                      d.webhooks && d.webhooks.length > 0
+                        ? d.webhooks
+                        : hook
+                          ? [{ kind: hook.kind, url: hook.url, label: "Default channel", minSeverity: "info", enabled: true }]
+                          : [];
+                    const result = formatDryRunWebhookResult(d, configured, {
+                      value: nowValue?.value ?? null,
+                    });
+                    setDryRunResult(result);
+                  }}
+                >
+                  Test webhook (dry-run)
+                </button>
+              </div>
+            </div>
+            {(d.webhooks ?? []).length === 0 ? (
+              <p className="text-2xs text-loom-muted">
+                No per-monitor channels yet. Add Slack, Discord, ntfy, or JSON endpoints routed by minimum severity, or leave blank to use your default channel.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {(d.webhooks ?? []).map((wh, idx) => (
+                  <div key={wh.id ?? idx} className="grid grid-cols-12 gap-1.5 items-center">
+                    <input
+                      type="checkbox"
+                      className="col-span-1"
+                      aria-label={`Enable webhook ${idx + 1}`}
+                      checked={wh.enabled !== false}
+                      onChange={(e) => {
+                        set({
+                          webhooks: (d.webhooks ?? []).map((x, j) => (j === idx ? { ...x, enabled: e.target.checked } : x)),
+                        });
+                        setDryRunResult(null);
+                      }}
+                    />
+                    <select
+                      className="loom-input col-span-3 text-xs"
+                      aria-label={`Webhook kind ${idx + 1}`}
+                      value={wh.kind}
+                      onChange={(e) => {
+                        set({
+                          webhooks: (d.webhooks ?? []).map((x, j) => (j === idx ? { ...x, kind: e.target.value as CloudWebhookKind } : x)),
+                        });
+                        setDryRunResult(null);
+                      }}
+                    >
+                      <option value="slack">Slack</option>
+                      <option value="discord">Discord</option>
+                      <option value="ntfy">ntfy</option>
+                      <option value="json">JSON</option>
+                    </select>
+                    <input
+                      type="url"
+                      className="loom-input col-span-5 text-xs font-mono"
+                      aria-label={`Webhook URL ${idx + 1}`}
+                      placeholder="https://..."
+                      value={wh.url}
+                      onChange={(e) => {
+                        const url = e.target.value;
+                        const guessed = url.startsWith("https://") ? webhookKindFor(url) : wh.kind;
+                        set({
+                          webhooks: (d.webhooks ?? []).map((x, j) => (j === idx ? { ...x, url, kind: guessed } : x)),
+                        });
+                        setDryRunResult(null);
+                      }}
+                    />
+                    <select
+                      className="loom-input col-span-2 text-xs"
+                      aria-label={`Minimum severity ${idx + 1}`}
+                      value={wh.minSeverity ?? "info"}
+                      onChange={(e) => {
+                        set({
+                          webhooks: (d.webhooks ?? []).map((x, j) => (j === idx ? { ...x, minSeverity: e.target.value as MonitorSeverity } : x)),
+                        });
+                        setDryRunResult(null);
+                      }}
+                    >
+                      <option value="info">info+</option>
+                      <option value="warning">warn+</option>
+                      <option value="critical">crit</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="loom-btn-ghost col-span-1 px-1 rounded text-2xs text-loom-muted hover:text-loom-error"
+                      aria-label={`Remove webhook ${idx + 1}`}
+                      onClick={() => {
+                        set({ webhooks: (d.webhooks ?? []).filter((_, j) => j !== idx) });
+                        setDryRunResult(null);
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {dryRunResult && (
+              <div
+                className="rounded border border-loom-border bg-loom-bg/70 p-2 space-y-1 text-2xs"
+                role="status"
+                aria-label="Webhook dry-run result"
+              >
+                <p className="font-medium text-loom-text">{dryRunResult.summary}</p>
+                {dryRunResult.skipped.length > 0 && (
+                  <ul className="text-loom-muted space-y-0.5">
+                    {dryRunResult.skipped.map((s, i) => (
+                      <li key={i}>
+                        Skipped {s.webhook.label?.trim() || WEBHOOK_KIND_LABEL[s.webhook.kind]}: {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <pre className="p-1.5 rounded bg-loom-surface overflow-x-auto font-mono text-2xs text-loom-text">
+                  {JSON.stringify(dryRunResult.payload, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
           <div>
             <label className={label} htmlFor="mon-card">Scorecard</label>
             <input aria-label="Scorecard" id="mon-card" className="loom-input w-full" list="mon-cards" value={d.scorecard ?? ""} placeholder="Group related metrics, e.g. City heat health" onChange={(e) => set({ scorecard: e.target.value || undefined })} />

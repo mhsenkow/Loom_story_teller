@@ -20,10 +20,21 @@ import { openMonitorChart } from "@/lib/monitoring/openChart";
 import { seedDiveFromMonitor } from "@/lib/monitoring/seedDiveFromMonitor";
 import { exportMonitorsJson, parseMonitorsJson } from "@/lib/monitoring/storage";
 import { downloadBlob } from "@/lib/download";
-import { ALERT_OUTCOME_LABELS, type AlertOutcome, type CheckRecord, type CheckStatus, type Monitor, type MonitorAlert } from "@/lib/monitoring/types";
+import {
+  ALERT_OUTCOME_LABELS,
+  SEVERITY_RANK,
+  SNOOZE_PRESETS,
+  isAlertSnoozed,
+  type AlertOutcome,
+  type CheckRecord,
+  type CheckStatus,
+  type Monitor,
+  type MonitorAlert,
+} from "@/lib/monitoring/types";
 import { MonitorEditor } from "./monitor/MonitorEditor";
 import { ConnectPanel } from "./monitor/ConnectPanel";
 import { MomentsSection } from "./monitor/MomentsSection";
+import { HealthScorecard } from "./monitor/HealthScorecard";
 import { MonitorPreviewChart } from "./monitor/MonitorPreviewChart";
 import { useFeedSample } from "./monitor/useFeedSample";
 import { metricSeries, simulate, spanLabel } from "@/lib/monitoring/backfill";
@@ -47,8 +58,6 @@ const STATUS_STYLE: Record<CheckStatus | "idle" | "paused", { dot: string; label
   paused: { dot: "bg-loom-border", label: "Paused" },
 };
 
-const SEVERITY_RANK = { info: 0, warning: 1, critical: 2 } as const;
-
 function ago(t: number, now: number): string {
   const s = Math.round((now - t) / 1000);
   if (Math.abs(s) < 60) return s >= 0 ? "just now" : "in under a minute";
@@ -69,25 +78,96 @@ function useNow(ms = 15_000) {
   return now;
 }
 
-function AlertReview({ alert, monitor }: { alert: MonitorAlert; monitor?: Monitor }) {
+function AlertReview({
+  alert,
+  monitor,
+  selected,
+  onToggleSelect,
+}: {
+  alert: MonitorAlert;
+  monitor?: Monitor;
+  selected: boolean;
+  onToggleSelect: (id: string) => void;
+}) {
   const reviewAlert = useLoomStore((s) => s.reviewAlert);
+  const acknowledgeAlerts = useLoomStore((s) => s.acknowledgeAlerts);
+  const snoozeAlerts = useLoomStore((s) => s.snoozeAlerts);
+  const unsnoozeAlerts = useLoomStore((s) => s.unsnoozeAlerts);
+  const dismissAlerts = useLoomStore((s) => s.dismissAlerts);
   const [note, setNote] = useState("");
   const [learn, setLearn] = useState(true);
   const now = useNow();
+  const snoozed = isAlertSnoozed(alert, now);
   const pick = (o: AlertOutcome) => reviewAlert(alert.id, o, note, learn);
   const sev = alert.severity === "critical" ? "border-loom-error" : alert.severity === "warning" ? "border-loom-warning" : "border-loom-accent";
   return (
     <li className={`border-l-2 ${sev} bg-loom-surface/60 rounded-md p-3 space-y-2`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-loom-text">{monitor?.name ?? "Deleted monitor"}</p>
-          <p className="text-xs text-loom-text/90">{alert.reason}</p>
-          <p className="text-2xs text-loom-muted">
-            Opened {ago(alert.openedAt, now)}{alert.closedAt ? ` · back to normal ${ago(alert.closedAt, now)}` : " · still firing"}
-            {alert.peakValue != null && ` · peak ${fmtValue(alert.peakValue, monitor?.metric.unit)}`}
-          </p>
+        <div className="flex items-start gap-2 min-w-0">
+          <input
+            type="checkbox"
+            className="mt-1 shrink-0"
+            checked={selected}
+            onChange={() => onToggleSelect(alert.id)}
+            aria-label={`Select alert ${monitor?.name ?? alert.id}`}
+          />
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-loom-text">
+              {monitor?.name ?? "Deleted monitor"}
+              {alert.acknowledgedAt && <span className="loom-badge ml-1.5 align-middle">Acknowledged</span>}
+              {snoozed && <span className="loom-badge ml-1.5 align-middle">Snoozed</span>}
+            </p>
+            <p className="text-xs text-loom-text/90">{alert.reason}</p>
+            <p className="text-2xs text-loom-muted">
+              Opened {ago(alert.openedAt, now)}{alert.closedAt ? ` · back to normal ${ago(alert.closedAt, now)}` : " · still firing"}
+              {alert.peakValue != null && ` · peak ${fmtValue(alert.peakValue, monitor?.metric.unit)}`}
+              {snoozed && alert.snoozedUntil ? ` · snoozed until ${new Date(alert.snoozedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+            </p>
+          </div>
         </div>
         <span className="loom-badge shrink-0 capitalize">{alert.severity}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {!alert.acknowledgedAt && (
+          <button
+            type="button"
+            className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border"
+            onClick={() => acknowledgeAlerts([alert.id])}
+          >
+            Acknowledge
+          </button>
+        )}
+        {snoozed ? (
+          <button
+            type="button"
+            className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border"
+            onClick={() => unsnoozeAlerts([alert.id])}
+          >
+            Unsnooze
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-2xs text-loom-muted">
+            Snooze:
+            {SNOOZE_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="loom-btn-ghost text-2xs px-1.5 py-0.5 rounded border border-loom-border"
+                aria-label={`Snooze alert for ${p.label}`}
+                onClick={() => snoozeAlerts([alert.id], p.ms)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </span>
+        )}
+        <button
+          type="button"
+          className="loom-btn-ghost text-2xs px-2 py-1 rounded-md border border-loom-border text-loom-error"
+          onClick={() => dismissAlerts([alert.id])}
+        >
+          Dismiss
+        </button>
       </div>
       {monitor?.decision && <p className="text-xs text-loom-muted"><span className="text-loom-label">Planned action:</span> {monitor.decision}</p>}
       {monitor && (
@@ -305,20 +385,46 @@ export function MonitorView() {
   const monitors = useLoomStore((s) => s.monitors);
   const checks = useLoomStore((s) => s.monitorChecks);
   const alerts = useLoomStore((s) => s.monitorAlerts);
+  const dismissUndo = useLoomStore((s) => s.monitorDismissUndo);
   const editingId = useLoomStore((s) => s.monitorEditingId);
   const editorMode = useLoomStore((s) => s.monitorEditorMode);
-  const { openMonitorEditor, addMonitor, setToast } = useLoomStore.getState();
+  const {
+    openMonitorEditor,
+    addMonitor,
+    setToast,
+    acknowledgeAlerts,
+    snoozeAlerts,
+    dismissAlerts,
+    undoDismissAlerts,
+    clearDismissUndo,
+  } = useLoomStore.getState();
+  const now = useNow();
   const [perm, setPerm] = useState<NotifyPermission>("unsupported");
   const [showHistory, setShowHistory] = useState(false);
+  const [showSnoozed, setShowSnoozed] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const hasFeedOpen = useLoomStore((s) => !!s.selectedFile?.path?.startsWith("stream://"));
 
   useEffect(() => { void notificationPermission().then(setPerm); }, []);
+  useEffect(() => {
+    if (!dismissUndo) return;
+    const t = setTimeout(() => clearDismissUndo(), 10_000);
+    return () => clearTimeout(t);
+  }, [dismissUndo, clearDismissUndo]);
 
   const byId = useMemo(() => new Map(monitors.map((m) => [m.id, m])), [monitors]);
-  const toReview = alerts
+  const unreviewed = alerts
     .filter((a) => !a.outcome)
     .sort((a, b) => (Number(!!a.closedAt) - Number(!!b.closedAt)) || SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || b.openedAt - a.openedAt);
+  const snoozedAlerts = unreviewed.filter((a) => isAlertSnoozed(a, now));
+  const activeAlerts = unreviewed.filter((a) => !isAlertSnoozed(a, now));
+  const toReview = showSnoozed ? unreviewed : activeAlerts;
+  const visibleSlice = toReview.slice(0, 20);
+  const selectedVisible = selectedIds.filter((id) => unreviewed.some((a) => a.id === id));
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const allVisibleSelected = visibleSlice.length > 0 && visibleSlice.every((a) => selectedVisible.includes(a.id));
   const reviewed = alerts.filter((a) => a.outcome);
   const groups = useMemo(() => {
     const g = new Map<string, Monitor[]>();
@@ -372,12 +478,131 @@ export function MonitorView() {
           </div>
         </header>
 
-        {toReview.length > 0 && (
+        <HealthScorecard monitors={monitors} checks={checks} alerts={alerts} now={now} />
+
+        {dismissUndo && dismissUndo.alerts.length > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 rounded-md border border-loom-border bg-loom-surface px-3 py-2 text-xs"
+          >
+            <span className="text-loom-text">
+              Dismissed {dismissUndo.alerts.length} alert{dismissUndo.alerts.length === 1 ? "" : "s"}.
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="loom-btn-ghost text-xs font-medium text-loom-accent-text px-2 py-1 rounded"
+                onClick={undoDismissAlerts}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="loom-btn-ghost text-xs text-loom-muted px-1.5 py-1 rounded"
+                aria-label="Close undo message"
+                onClick={clearDismissUndo}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(toReview.length > 0 || snoozedAlerts.length > 0) && (
           <section aria-labelledby="mon-inbox" className="space-y-2">
-            <h2 id="mon-inbox" className="text-sm font-medium text-loom-text">To review <span className="text-loom-muted font-normal">({toReview.length})</span></h2>
-            <ul className="space-y-2">
-              {toReview.slice(0, 20).map((a) => <AlertReview key={a.id} alert={a} monitor={byId.get(a.monitorId)} />)}
-            </ul>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 id="mon-inbox" className="text-sm font-medium text-loom-text">
+                  To review <span className="text-loom-muted font-normal">({activeAlerts.length})</span>
+                </h2>
+                {visibleSlice.length > 0 && (
+                  <label className="flex items-center gap-1.5 text-2xs text-loom-muted cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={() =>
+                        setSelectedIds(allVisibleSelected ? [] : visibleSlice.map((a) => a.id))
+                      }
+                      aria-label="Select all alerts"
+                    />
+                    Select all
+                  </label>
+                )}
+              </div>
+              {snoozedAlerts.length > 0 && (
+                <button
+                  type="button"
+                  className="loom-btn-ghost text-2xs px-2 py-1 rounded border border-loom-border"
+                  onClick={() => setShowSnoozed((x) => !x)}
+                >
+                  {showSnoozed ? "Hide snoozed" : `Show ${snoozedAlerts.length} snoozed`}
+                </button>
+              )}
+            </div>
+
+            {selectedVisible.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-loom-accent/40 bg-loom-accent/10 px-3 py-2 text-xs">
+                <span className="font-medium text-loom-text">{selectedVisible.length} selected</span>
+                <button
+                  type="button"
+                  className="loom-btn text-2xs px-2 py-1 rounded-md"
+                  onClick={() => {
+                    acknowledgeAlerts(selectedVisible);
+                    setSelectedIds([]);
+                  }}
+                >
+                  Acknowledge
+                </button>
+                <span className="inline-flex items-center gap-1 text-2xs text-loom-muted">
+                  Snooze:
+                  {SNOOZE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="loom-btn-ghost text-2xs px-1.5 py-0.5 rounded border border-loom-border"
+                      onClick={() => {
+                        snoozeAlerts(selectedVisible, p.ms);
+                        setSelectedIds([]);
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </span>
+                <button
+                  type="button"
+                  className="loom-btn-ghost text-2xs px-2 py-1 rounded-md text-loom-error border border-loom-border"
+                  onClick={() => {
+                    dismissAlerts(selectedVisible);
+                    setSelectedIds([]);
+                  }}
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  className="loom-btn-ghost text-2xs px-2 py-1 rounded-md ml-auto"
+                  onClick={() => setSelectedIds([])}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {visibleSlice.length > 0 && (
+              <ul className="space-y-2">
+                {visibleSlice.map((a) => (
+                  <AlertReview
+                    key={a.id}
+                    alert={a}
+                    monitor={byId.get(a.monitorId)}
+                    selected={selectedVisible.includes(a.id)}
+                    onToggleSelect={toggleSelect}
+                  />
+                ))}
+              </ul>
+            )}
           </section>
         )}
 

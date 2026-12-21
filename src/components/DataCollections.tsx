@@ -4,6 +4,7 @@
 // A span of 3, 6, or 9 months lets an untouched one leave. ∞ keeps it.
 import { useEffect, useId, useMemo, useState } from "react";
 import { FilterChip, FilterMenu, toggleFilter } from "./LibraryFilterMenu";
+import { CrossFeedMetricsBuilder } from "./CrossFeedMetricsBuilder";
 import { useLoomStore } from "@/lib/store";
 import {
   catalogEntryFor,
@@ -73,6 +74,7 @@ export function DataCollections() {
   const searchId = useId();
   const [browse, setBrowse] = useState<CollectionBrowse>(DEFAULT_COLLECTION_BROWSE);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [metricBuilderId, setMetricBuilderId] = useState<string | null>(null);
   const [addQuery, setAddQuery] = useState("");
   const [chartSearch, setChartSearch] = useState("");
   const [addTopics, setAddTopics] = useState<SourceTopic[]>([]);
@@ -679,6 +681,14 @@ export function DataCollections() {
                     <button
                       type="button"
                       className="loom-btn-ghost min-h-11"
+                      aria-expanded={metricBuilderId === c.id}
+                      onClick={() => setMetricBuilderId(metricBuilderId === c.id ? null : c.id)}
+                    >
+                      {metricBuilderId === c.id ? "Hide metric builder" : "Build cross-feed metric"}
+                    </button>
+                    <button
+                      type="button"
+                      className="loom-btn-ghost min-h-11"
                       aria-label={`Remove collection ${c.intent}`}
                       onClick={() => {
                         removeCollection(c.id);
@@ -688,6 +698,12 @@ export function DataCollections() {
                       Remove collection
                     </button>
                   </div>
+                  {metricBuilderId === c.id && (
+                    <CrossFeedMetricsBuilder
+                      collection={c}
+                      onClose={() => setMetricBuilderId(null)}
+                    />
+                  )}
                 </div>
               )}
             </article>

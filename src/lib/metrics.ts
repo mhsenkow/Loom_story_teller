@@ -8,6 +8,7 @@
 import type { JoinRole } from "./sourceRegistry";
 import { SOURCE_TABLES } from "./diveSource";
 import { canonicalize } from "./joinKeys";
+import type { QueryResult } from "./queryTypes";
 
 export type AggFn = "count" | "sum" | "mean" | "min" | "max";
 
@@ -706,5 +707,82 @@ export function co2PerGdp(
   return {
     rows,
     matchRate: result.diagnostics.matched / Math.max(1, result.diagnostics.matched + result.diagnostics.unmatched),
+  };
+}
+
+// ---- Cross-feed Metrics Builder output helper ----
+
+export type MetricBuilderMode = "formula" | "compare";
+
+export interface BuiltMetricOutput {
+  result: QueryResult;
+  metricResult: MetricResult;
+  sql: string;
+}
+
+/**
+ * Execute a cross-feed `MetricDef` in either `"formula"` mode (grain columns +
+ * per-input aggregates + evaluated formula column) or `"compare"` mode (grain
+ * columns + per-input aggregates + diff & ratio between the first two inputs).
+ */
+export function buildMetricQueryResult(
+  def: MetricDef,
+  mode: MetricBuilderMode,
+  kindByAlias: Record<string, string> = {},
+): BuiltMetricOutput {
+  const safeExpr =
+    mode === "formula"
+      ? def.expression.trim() || def.inputs[0]?.alias || "0"
+      : def.inputs.length >= 2
+        ? `${def.inputs[0]!.alias} - ${def.inputs[1]!.alias}`
+        : def.inputs[0]?.alias || "0";
+  const effectiveDef: MetricDef = { ...def, expression: safeExpr };
+  const metricResult = runMetric(effectiveDef);
+
+  const columns: string[] = [...def.grain];
+  const types: string[] = def.grain.map((r) => (r === "year" ? "INTEGER" : "VARCHAR"));
+
+  for (const input of def.inputs) {
+    columns.push(`${input.alias}_value`);
+    types.push("DOUBLE");
+  }
+
+  if (mode === "formula") {
+    columns.push("metric");
+    types.push("DOUBLE");
+  } else if (def.inputs.length >= 2) {
+    columns.push("diff", "ratio");
+    types.push("DOUBLE", "DOUBLE");
+  }
+
+  const rows: (string | number | boolean | null)[][] = [];
+  for (let i = 0; i < metricResult.grainKeys.length; i++) {
+    const keys = metricResult.grainKeys[i]!;
+    const joinedKey = keys.join("|");
+    const row: (string | number | boolean | null)[] = def.grain.map((role, gi) => {
+      const raw = keys[gi] ?? null;
+      return role === "year" && raw != null && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+    });
+    const inputVals: (number | null)[] = [];
+    for (const input of def.inputs) {
+      const v = metricResult.inputAggregates.get(input.alias)?.get(joinedKey) ?? null;
+      inputVals.push(v);
+      row.push(v);
+    }
+    if (mode === "formula") {
+      row.push(metricResult.values[i] ?? null);
+    } else if (def.inputs.length >= 2) {
+      const a = inputVals[0];
+      const b = inputVals[1];
+      row.push(a != null && b != null ? a - b : null);
+      row.push(a != null && b != null && b !== 0 ? a / b : null);
+    }
+    rows.push(row);
+  }
+
+  return {
+    result: { columns, types, rows, total_rows: rows.length },
+    metricResult,
+    sql: metricToSqlForSources(effectiveDef, kindByAlias),
   };
 }

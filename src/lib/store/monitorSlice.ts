@@ -22,11 +22,18 @@ export const MAX_ALERTS = 300;
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
+export interface DismissedAlertsUndo {
+  alerts: MonitorAlert[];
+  dismissedAt: number;
+}
+
 export interface MonitorState {
   monitors: Monitor[];
   /** monitorId → checks, oldest → newest (capped). */
   monitorChecks: Record<string, CheckRecord[]>;
   monitorAlerts: MonitorAlert[];
+  /** Recently dismissed alerts awaiting optional Undo. */
+  monitorDismissUndo: DismissedAlertsUndo | null;
   /** Snapshots of what each alert looked like (newest first). */
   monitorMoments: Moment[];
   /** Moments the person deleted (so a cloud pull doesn't bring them back). */
@@ -52,6 +59,12 @@ export interface MonitorState {
   setMonitorRunning: (id: string, running: boolean) => void;
   recordCheck: (id: string, record: CheckRecord, alert: MonitorAlert | undefined) => void;
   reviewAlert: (alertId: string, outcome: AlertOutcome, note?: string, learnExpected?: boolean) => void;
+  acknowledgeAlerts: (alertIds: string[], now?: number) => void;
+  snoozeAlerts: (alertIds: string[], durationMs: number, now?: number) => void;
+  unsnoozeAlerts: (alertIds: string[]) => void;
+  dismissAlerts: (alertIds: string[], now?: number) => void;
+  undoDismissAlerts: () => void;
+  clearDismissUndo: () => void;
   addExpectedWindow: (monitorId: string, w: Omit<ExpectedWindow, "id">) => void;
   removeExpectedWindow: (monitorId: string, windowId: string) => void;
   openMonitorEditor: (id: string | "new" | null, seed?: MonitorDraft | null, mode?: "quick" | "full") => void;
@@ -64,6 +77,7 @@ export const monitorInitialState = {
   monitors: [] as Monitor[],
   monitorChecks: {} as Record<string, CheckRecord[]>,
   monitorAlerts: [] as MonitorAlert[],
+  monitorDismissUndo: null as DismissedAlertsUndo | null,
   monitorMoments: [] as Moment[],
   monitorDismissedMoments: [] as string[],
   focusedMomentId: null as string | null,
@@ -153,12 +167,69 @@ export const createMonitorSlice: StateCreator<LoomState, [], [], Omit<MonitorSta
       const alert = s.monitorAlerts.find((a) => a.id === alertId);
       if (!alert) return s;
       const now = Date.now();
-      const reviewed: MonitorAlert = { ...alert, outcome, note: note?.trim() || undefined, acknowledgedAt: alert.acknowledgedAt ?? now };
+      const reviewed: MonitorAlert = { ...alert, outcome, note: note?.trim() || undefined, acknowledgedAt: alert.acknowledgedAt ?? now, snoozedUntil: undefined };
       const monitors = learnExpected && (outcome === "expected" || outcome === "deliberate")
         ? s.monitors.map((m) => (m.id === alert.monitorId ? { ...m, expected: [...m.expected, windowFromReview(alert, uid("exp"), note, m.tz)] } : m))
         : s.monitors;
       return { monitorAlerts: s.monitorAlerts.map((a) => (a.id === alertId ? reviewed : a)), monitors };
     }),
+  acknowledgeAlerts: (alertIds, now = Date.now()) => {
+    const idSet = new Set(alertIds);
+    if (!idSet.size) return;
+    set((s) => ({
+      monitorAlerts: s.monitorAlerts.map((a) =>
+        idSet.has(a.id) ? { ...a, acknowledgedAt: a.acknowledgedAt ?? now } : a,
+      ),
+    }));
+  },
+  snoozeAlerts: (alertIds, durationMs, now = Date.now()) => {
+    const idSet = new Set(alertIds);
+    if (!idSet.size) return;
+    const snoozedUntil = durationMs > 0 ? now + durationMs : undefined;
+    set((s) => ({
+      monitorAlerts: s.monitorAlerts.map((a) =>
+        idSet.has(a.id) ? { ...a, snoozedUntil } : a,
+      ),
+    }));
+  },
+  unsnoozeAlerts: (alertIds) => {
+    const idSet = new Set(alertIds);
+    if (!idSet.size) return;
+    set((s) => ({
+      monitorAlerts: s.monitorAlerts.map((a) =>
+        idSet.has(a.id) ? { ...a, snoozedUntil: undefined } : a,
+      ),
+    }));
+  },
+  dismissAlerts: (alertIds, now = Date.now()) => {
+    const idSet = new Set(alertIds);
+    if (!idSet.size) return;
+    const current = get().monitorAlerts;
+    const removed = current.filter((a) => idSet.has(a.id));
+    if (!removed.length) return;
+    set({
+      monitorAlerts: current.filter((a) => !idSet.has(a.id)),
+      monitorDismissUndo: { alerts: removed, dismissedAt: now },
+    });
+    get().setToast(
+      `Dismissed ${removed.length} alert${removed.length === 1 ? "" : "s"}. Undo available in Monitor.`,
+      { undo: true },
+    );
+  },
+  undoDismissAlerts: () => {
+    const undo = get().monitorDismissUndo;
+    if (!undo?.alerts.length) return;
+    set((s) => {
+      const existingIds = new Set(s.monitorAlerts.map((a) => a.id));
+      const restored = undo.alerts.filter((a) => !existingIds.has(a.id));
+      const merged = [...restored, ...s.monitorAlerts]
+        .sort((a, b) => b.openedAt - a.openedAt)
+        .slice(0, MAX_ALERTS);
+      return { monitorAlerts: merged, monitorDismissUndo: null };
+    });
+    get().setToast(`Restored ${undo.alerts.length} alert${undo.alerts.length === 1 ? "" : "s"}.`);
+  },
+  clearDismissUndo: () => set({ monitorDismissUndo: null }),
   addExpectedWindow: (monitorId, w) =>
     set((s) => ({ monitors: s.monitors.map((m) => (m.id === monitorId ? { ...m, expected: [...m.expected, { ...w, id: uid("exp") }] } : m)) })),
   removeExpectedWindow: (monitorId, windowId) =>

@@ -18,9 +18,31 @@ export interface MetricFilter {
   value: string;
 }
 
-/** One number computed from a feed snapshot. */
+export type MonitorSourceKind = "feed" | "file" | "url" | "sql";
+
+export type CloudWebhookKind = "ntfy" | "slack" | "discord" | "json";
+
+export interface CloudWebhook {
+  id?: string;
+  kind: CloudWebhookKind;
+  url: string;
+  label?: string;
+  /** Only deliver alerts at or above this severity (defaults to "info"). */
+  minSeverity?: MonitorSeverity;
+  enabled?: boolean;
+}
+
+/** One number computed from a feed snapshot (or optional file / URL / SQL source). */
 export interface MetricSpec {
   source: SourceKind;
+  /** Optional non-feed source selector (defaults to "feed" for backwards compatibility). */
+  sourceKind?: MonitorSourceKind;
+  /** Path for `sourceKind: "file"`. */
+  filePath?: string;
+  /** Endpoint URL for `sourceKind: "url"`. */
+  url?: string;
+  /** DuckDB SQL query for `sourceKind: "sql"`. */
+  sql?: string;
   agg: MonitorAgg;
   /** Not needed for `count`. */
   column?: string;
@@ -122,6 +144,8 @@ export interface Monitor {
   tz?: string;
   /** Always on: evaluated by the Worker cron (app closed too) and alerts go to the webhook. */
   cloud?: boolean;
+  /** Optional multi-channel webhooks with per-channel severity routing. */
+  webhooks?: CloudWebhook[];
   createdAt: number;
   /** Next due time (ms) — maintained by the runner. */
   nextRunAt?: number;
@@ -159,8 +183,26 @@ export interface MonitorAlert {
   severity: MonitorSeverity;
   lastNotifiedAt?: number;
   acknowledgedAt?: number;
+  /** Hide this alert from the active inbox until this epoch ms timestamp. */
+  snoozedUntil?: number;
   outcome?: AlertOutcome;
   note?: string;
+}
+
+export const SNOOZE_PRESETS = [
+  { id: "1h", label: "1h", ms: 3_600_000 },
+  { id: "6h", label: "6h", ms: 21_600_000 },
+  { id: "24h", label: "24h", ms: 86_400_000 },
+] as const;
+
+export const SEVERITY_RANK: Record<MonitorSeverity, number> = {
+  info: 0,
+  warning: 1,
+  critical: 2,
+};
+
+export function isAlertSnoozed(alert: Pick<MonitorAlert, "snoozedUntil">, now = Date.now()): boolean {
+  return typeof alert.snoozedUntil === "number" && alert.snoozedUntil > now;
 }
 
 export const ALERT_OUTCOME_LABELS: Record<AlertOutcome, string> = {

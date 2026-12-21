@@ -10,9 +10,29 @@
 
 import { apiUrl } from "../openDataCatalog";
 import { useLoomStore } from "../store";
-import type { Monitor } from "./types";
-import type { CheckRecord, MonitorAlert } from "./types";
+import type { Monitor, CheckRecord, MonitorAlert, CloudWebhook, CloudWebhookKind } from "./types";
 import type { Moment } from "./moments";
+import {
+  WEBHOOK_KIND_LABEL,
+  filterWebhooksForSeverity,
+  formatDryRunWebhookResult,
+  webhookKindFor,
+  webhookProblem,
+  type DryRunSkippedWebhook,
+  type DryRunWebhookResult,
+} from "./webhooks";
+
+export {
+  WEBHOOK_KIND_LABEL,
+  filterWebhooksForSeverity,
+  formatDryRunWebhookResult,
+  webhookKindFor,
+  webhookProblem,
+  type CloudWebhook,
+  type CloudWebhookKind,
+  type DryRunSkippedWebhook,
+  type DryRunWebhookResult,
+};
 
 /** One-off extras sent with an upload. */
 export interface CloudUploadExtras {
@@ -31,10 +51,7 @@ interface PushSubscriptionJSON { endpoint: string; keys: { p256dh: string; auth:
 const DEVICE_KEY = "loom-monitor-device";
 const WEBHOOK_KEY = "loom-monitor-webhook";
 
-export type CloudWebhookKind = "ntfy" | "slack" | "discord" | "json";
 export interface CloudWebhookConfig { kind: CloudWebhookKind; url: string }
-/** Display names for each channel kind (never show the raw id). */
-export const WEBHOOK_KIND_LABEL: Record<CloudWebhookKind, string> = { ntfy: "ntfy (phone)", slack: "Slack", discord: "Discord", json: "Webhook" };
 
 /** Cloud cron runs interval monitors at most this often. */
 export const CLOUD_MIN_INTERVAL_MINUTES = 15;
@@ -73,29 +90,96 @@ export function saveWebhook(w: CloudWebhookConfig | null) {
   } catch { /* storage unavailable */ }
 }
 
-/** Guess the channel from a pasted URL. */
-export function webhookKindFor(url: string): CloudWebhookKind {
-  try {
-    const h = new URL(url).hostname;
-    if (h === "hooks.slack.com") return "slack";
-    if (h === "discord.com" || h === "discordapp.com") return "discord";
-    if (h === "ntfy.sh" || h.startsWith("ntfy.")) return "ntfy";
-  } catch { /* fallthrough */ }
-  return "json";
+export interface RetryBackoffOptions {
+  /** Total attempts including the first try (default 3). */
+  maxAttempts?: number;
+  /** Initial delay in ms before retry #1 (default 300). */
+  baseDelayMs?: number;
+  /** Maximum delay cap in ms (default 5000). */
+  maxDelayMs?: number;
+  /** Fractional jitter added on top of the exponential delay, 0–1 (default 0.2). */
+  jitter?: number;
+  /** Decide whether an error should trigger another attempt. */
+  shouldRetry?: (err: unknown, attempt: number) => boolean;
+  /** Injectable sleep for deterministic tests. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Injectable RNG in [0, 1) for deterministic jitter tests. */
+  random?: () => number;
+}
+
+export class CloudHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "CloudHttpError";
+    this.status = status;
+  }
+}
+
+/** Compute exponential backoff delay in ms for 0-indexed retry attempt. */
+export function backoffDelayMs(
+  attempt: number,
+  baseDelayMs = 300,
+  maxDelayMs = 5000,
+  jitter = 0.2,
+  random: () => number = Math.random,
+): number {
+  const safeAttempt = Math.max(0, Math.floor(attempt));
+  const raw = Math.min(maxDelayMs, baseDelayMs * 2 ** safeAttempt);
+  const spread = Math.max(0, Math.min(1, jitter));
+  if (spread === 0) return raw;
+  return Math.min(maxDelayMs, Math.round(raw * (1 + spread * random())));
+}
+
+function defaultShouldRetry(err: unknown): boolean {
+  if (err instanceof CloudHttpError) {
+    return err.status === 429 || err.status >= 500;
+  }
+  return err instanceof TypeError || (err instanceof Error && /network|fetch|timeout/i.test(err.message));
+}
+
+/** Run an async operation with exponential backoff retries on transient failures. */
+export async function retryWithBackoff<T>(
+  fn: () => Promise<T>,
+  opts: RetryBackoffOptions = {},
+): Promise<T> {
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
+  const baseDelayMs = opts.baseDelayMs ?? 300;
+  const maxDelayMs = opts.maxDelayMs ?? 5000;
+  const jitter = opts.jitter ?? 0.2;
+  const shouldRetry = opts.shouldRetry ?? defaultShouldRetry;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const random = opts.random ?? Math.random;
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxAttempts - 1 || !shouldRetry(err, attempt)) {
+        throw err;
+      }
+      await sleep(backoffDelayMs(attempt, baseDelayMs, maxDelayMs, jitter, random));
+    }
+  }
+  throw lastErr;
 }
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const token = deviceToken();
   if (!token) throw new Error("Storage is unavailable, so always-on monitors can't be linked to this device");
-  const res = await fetch(apiUrl(path), {
-    ...init,
-    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
+  return retryWithBackoff(async () => {
+    const res = await fetch(apiUrl(path), {
+      ...init,
+      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
+    });
+    if (!res.ok) {
+      const msg = await res.json().then((j: { error?: string }) => j.error).catch(() => null);
+      throw new CloudHttpError(res.status, msg || `Always-on service returned ${res.status}`);
+    }
+    return res;
   });
-  if (!res.ok) {
-    const msg = await res.json().then((j: { error?: string }) => j.error).catch(() => null);
-    throw new Error(msg || `Always-on service returned ${res.status}`);
-  }
-  return res;
 }
 
 /** Upload all always-on monitors (an empty list removes this device from the cron). */
@@ -135,18 +219,6 @@ export async function testCloudWebhook(w: CloudWebhookConfig): Promise<boolean> 
 export function cloudSignature(monitors: Monitor[], acks: string[]): string {
   const list = monitors.filter((m) => m.cloud).map(({ nextRunAt: _n, ...m }) => m);
   return JSON.stringify([list, loadWebhook(), [...acks].sort(), useLoomStore.getState().monitorDismissedMoments.slice(0, 50)]);
-}
-
-/** Same rules as the Worker's `validateWebhook`: https, and Slack / Discord on their own hosts. */
-export function webhookProblem(url: string): string | null {
-  let u: URL;
-  try { u = new URL(url); } catch { return "That isn't a URL"; }
-  if (u.protocol !== "https:") return "Use an https:// URL";
-  const kind = webhookKindFor(url);
-  if (/hooks\.slack|slack\.com/.test(u.hostname) && kind !== "slack") return "Slack webhooks live on hooks.slack.com";
-  if (/discord/.test(u.hostname) && kind !== "discord") return "Discord webhooks live on discord.com";
-  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(u.hostname)) return "Private network addresses can't receive alerts";
-  return null;
 }
 
 let lastPushed: string | null = null;
