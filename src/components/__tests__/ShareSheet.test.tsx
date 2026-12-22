@@ -224,3 +224,22 @@ it("opens LinkedIn link card synchronously on click before copying caption", asy
   );
   await waitFor(() => expect(copyTextToClipboard).toHaveBeenCalled());
 });
+
+it("shows Finish on LinkedIn handoff with saved PNG fallback instead of yanking focus to a blank tab", async () => {
+  vi.mocked(window.open).mockClear();
+  const where = await openDestinations();
+  const featured = within(where).getByRole("group", { name: "Featured" });
+  const liBtn = within(featured).getByRole("button", { name: /^LinkedIn/ });
+  fireEvent.click(liBtn);
+  expect(await screen.findByText("Finish on LinkedIn")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open LinkedIn" })).toHaveAttribute(
+    "href",
+    "https://www.linkedin.com/feed/?shareActive=true",
+  );
+  expect(screen.getByRole("link", { name: "Open with link card" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("https://www.linkedin.com/sharing/share-offsite/?url="),
+  );
+  expect(window.open).not.toHaveBeenCalled();
+  expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/-linkedin\.png$/));
+});

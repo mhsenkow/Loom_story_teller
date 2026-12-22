@@ -266,6 +266,8 @@ function ShareSheetBody() {
   const [busy, setBusy] = useState<null | "share" | "neospace" | "instagram" | "seenu" | "system" | "delete">(null);
   /** After a desktop SeenU handoff: what landed, plus redo buttons. */
   const [seenuHelp, setSeenuHelp] = useState<{ saved: boolean; copied: boolean } | null>(null);
+  /** After a desktop LinkedIn image handoff: clipboard/download status + honest next steps. */
+  const [linkedInHelp, setLinkedInHelp] = useState<{ copiedImage: boolean; savedImage: boolean; copiedCaption: boolean } | null>(null);
   const [instagramOpen, setInstagramOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pending, setPending] = useState<PendingShare | null>(null);
@@ -322,11 +324,11 @@ function ShareSheetBody() {
     return promise;
   }, []);
 
-  // Pre-warm the 4:5 portrait render once destinations open on touch devices so
-  // tapping LinkedIn invokes navigator.share() inside the live user gesture.
+  // Pre-warm the 4:5 portrait render once destinations open so tapping LinkedIn
+  // uses the cached blob immediately (phone gesture safety + fast desktop clipboard copy).
   useEffect(() => {
-    if (destinations && systemFirst) void portraitCapture().catch(() => null);
-  }, [destinations, systemFirst, portraitCapture]);
+    if (destinations) void portraitCapture().catch(() => null);
+  }, [destinations, portraitCapture]);
 
   // ---- Words: insight, caption, alt, source --------------------------------
   const sourceLabel = useMemo(() => cleanSourceLabel(selectedFile), [selectedFile]);
@@ -950,14 +952,43 @@ function ShareSheetBody() {
     })();
   };
 
+  const copyLinkedInImage = async (img: Blob): Promise<boolean> => {
+    if (!canCopyImage) return false;
+    try {
+      const pngBlob = img.type === "image/png" ? img : await new Promise<Blob>((resolve, reject) => {
+        const url = URL.createObjectURL(img);
+        const el = new Image();
+        el.onload = () => {
+          URL.revokeObjectURL(url);
+          const canvas = document.createElement("canvas");
+          canvas.width = el.naturalWidth || el.width;
+          canvas.height = el.naturalHeight || el.height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) { reject(new Error("no 2d")); return; }
+          ctx.drawImage(el, 0, 0);
+          canvas.toBlob((out) => (out ? resolve(out) : reject(new Error("toBlob failed"))), "image/png");
+        };
+        el.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
+        el.src = url;
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   /**
    * LinkedIn image post.
    * - Phones: use pre-warmed 4:5 blob synchronously inside the click gesture,
    *   keep `files + text` (no separate `url` field first — LinkedIn's mobile
    *   share extension frequently drops or fails posts with both `files` and
    *   `url`), and handle `blocked` / `unsupported` explicitly.
-   * - Desktop: open the composer synchronously before awaiting clipboard write
-   *   so popup blockers never swallow LinkedIn.
+   * - Desktop: LinkedIn's web composer cannot receive an auto-attached image
+   *   and `navigator.clipboard.write()` requires focus on this tab — so resolve
+   *   and copy the PNG *before* navigating, fall back to saving the PNG if
+   *   clipboard copy fails, and show the inline "Finish on LinkedIn" card with
+   *   a fresh-gesture Open LinkedIn link instead of dumping into a blank tab.
    */
   const openLinkedInImage = () => {
     if (!blob) return;
@@ -1010,41 +1041,52 @@ function ShareSheetBody() {
       }
       return;
     }
-    if (!canCopyImage) {
-      void (async () => {
-        const saved = await downloadBlob(blob, filename("-linkedin"));
-        if (text) await copyTextToClipboard(text);
-        const opened = await openExternal(link ? linkedInShareHref(link) : linkedInUrl);
-        setToast(
-          saved === "downloaded"
-            ? opened
-              ? "Image saved and caption copied — attach it in LinkedIn"
-              : "Image saved and caption copied — open LinkedIn to post"
-            : "This browser can’t copy images — use Save image, then attach it in LinkedIn",
-        );
-      })();
-      return;
-    }
-    const openedSync = !desktopApp ? window.open(linkedInUrl, "_blank", "noopener,noreferrer") : null;
-    const png = portraitCapture().then((b) => b ?? blob);
-    let write: Promise<void>;
-    try {
-      write = navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-    } catch (e) {
-      write = Promise.reject(e);
-    }
     void (async () => {
-      const ok = await write.then(() => true, () => false);
-      if (!ok && text) await copyTextToClipboard(text);
-      const opened = desktopApp ? await openExternal(linkedInUrl) : Boolean(openedSync) || isCapacitor();
+      const img = (await portraitCapture().catch(() => null)) ?? blob;
+      // Copy while the Loom tab still holds document focus (tab switch rejects clipboard.write!).
+      const copiedImage = await copyLinkedInImage(img);
+      let savedImage = false;
+      let copiedCaption = false;
+      if (!copiedImage) {
+        const saved = await downloadBlob(img, filename("-linkedin"));
+        savedImage = saved === "downloaded" || saved === "shared";
+        if (text) copiedCaption = await copyTextToClipboard(text);
+      }
+      setLinkedInHelp({ copiedImage, savedImage, copiedCaption });
       setToast(
-        ok
-          ? opened
-            ? "Image copied — paste into the post, then add the caption"
-            : "Image copied — open LinkedIn and paste it into a post"
-          : "Couldn’t copy the image — caption copied; use Save image, then attach it in LinkedIn",
+        copiedImage
+          ? "Image copied — click Open LinkedIn, then press ⌘V / Ctrl+V"
+          : savedImage
+            ? "Image saved — open LinkedIn and attach the downloaded PNG"
+            : "Use Save image below, then attach it in LinkedIn",
       );
     })();
+  };
+
+  const copyLinkedInImageAgain = async () => {
+    const img = (await portraitCapture().catch(() => null)) ?? blob;
+    if (!img) return;
+    const ok = await copyLinkedInImage(img);
+    setLinkedInHelp((prev) => ({ copiedImage: ok, savedImage: prev?.savedImage ?? false, copiedCaption: prev?.copiedCaption ?? false }));
+    setToast(ok ? "4:5 image copied — press ⌘V / Ctrl+V in LinkedIn" : "Couldn’t copy image — use Save image");
+  };
+
+  const saveLinkedInImage = async () => {
+    const img = (await portraitCapture().catch(() => null)) ?? blob;
+    if (!img) return;
+    const saved = await downloadBlob(img, filename("-linkedin"));
+    if (saved === "downloaded" || saved === "shared") {
+      setLinkedInHelp((prev) => ({ copiedImage: prev?.copiedImage ?? false, savedImage: true, copiedCaption: prev?.copiedCaption ?? false }));
+      setToast("Saved 4:5 image for LinkedIn");
+    }
+  };
+
+  const copyLinkedInCaption = async () => {
+    const text = postText(caption, link);
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    setLinkedInHelp((prev) => ({ copiedImage: prev?.copiedImage ?? false, savedImage: prev?.savedImage ?? false, copiedCaption: ok }));
+    setToast(ok ? "Caption copied — paste it into your LinkedIn post" : "Couldn’t copy caption");
   };
 
   /** Link-card destinations: open the composer, report whether it opened. */
@@ -1720,6 +1762,55 @@ function ShareSheetBody() {
           />
           <button type="submit" className="loom-btn-primary min-h-10 px-3 text-sm rounded-[var(--radius-md)]">Post</button>
         </form>
+      ) : null}
+      {linkedInHelp ? (
+        <div className="mt-2 rounded-[var(--radius-md)] border border-loom-accent/40 bg-loom-bg/50 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status" aria-live="polite">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <p className="text-loom-text font-medium">Finish on LinkedIn</p>
+            <button type="button" className="text-loom-muted hover:text-loom-text px-1" aria-label="Dismiss LinkedIn instructions" onClick={() => setLinkedInHelp(null)}>×</button>
+          </div>
+          <p className="mb-1.5">LinkedIn’s web composer cannot auto-attach images from another site:</p>
+          <ol className="list-decimal pl-4 space-y-0.5">
+            <li>
+              {linkedInHelp.copiedImage
+                ? "Your 4:5 chart image is copied to the clipboard."
+                : linkedInHelp.savedImage
+                  ? "Your 4:5 chart image was saved to Downloads."
+                  : "Save the 4:5 chart image below."}
+            </li>
+            <li>
+              Click <strong>Open LinkedIn</strong>, then{" "}
+              {linkedInHelp.copiedImage ? "paste (⌘V / Ctrl+V) inside the post box." : "attach the downloaded PNG."}
+            </li>
+            <li>
+              {linkedInHelp.copiedCaption ? "Your caption is copied — paste it above the image." : "Use Copy caption below if you want the text too."}
+            </li>
+          </ol>
+          <div className="mt-2 flex gap-2 flex-wrap items-center">
+            <a
+              className="loom-btn-primary inline-flex items-center min-h-8 px-3 rounded-[var(--radius-md)] text-xs font-medium"
+              href="https://www.linkedin.com/feed/?shareActive=true"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open LinkedIn
+            </a>
+            {link ? (
+              <a
+                className="loom-btn-ghost inline-flex items-center min-h-8 px-2.5 rounded-[var(--radius-md)] border border-loom-border text-xs text-loom-text"
+                href={linkedInShareHref(link)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open with link card
+              </a>
+            ) : null}
+            <button type="button" className="text-loom-accent min-h-8 px-1" onClick={() => void copyLinkedInCaption()}>Copy caption</button>
+            <button type="button" className="text-loom-accent min-h-8 px-1" onClick={() => void copyLinkedInImageAgain()}>Copy image</button>
+            <button type="button" className="text-loom-accent min-h-8 px-1" onClick={() => void saveLinkedInImage()}>Save image</button>
+            {altChip}
+          </div>
+        </div>
       ) : null}
       {seenuHelp ? (
         <div className="mt-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status" aria-live="polite">
