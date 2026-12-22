@@ -24,6 +24,8 @@ import {
   encodingDirectionTip,
   encodingDirectionTitle,
   encodingPanelHints,
+  getActiveChartTweaks,
+  RESET_ALL_TWEAKS_PATCH,
   CHART_LAYOUT_DIRECTIONS,
   CHART_Y_SCALE_OPTIONS,
   yLogScaleBlockedReason,
@@ -296,7 +298,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
     applySplitMode,
     applyGroupInto,
     applyTopN,
-    applyComparePrevious,
+    applyComparePrevious: _applyComparePrevious,
     applyTimeWindow,
     applyTrailId,
     patchChartExtra,
@@ -371,6 +373,28 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
     setDropAnnounce(`Release to assign column to ${slotLabels[dragOverSlot]}`);
   }, [dragOverSlot, channelLabels, zChannelLabel]);
 
+  const patchExtra = (patch: Parameters<typeof createChartRec>[6]) => {
+    const safe = patch ? { ...patch } : {};
+    if ("compareMode" in safe && safe.compareMode === undefined) {
+      delete safe.compareMode;
+    } else if (!("compareMode" in safe)) {
+      if (safe.comparePrevious === false) safe.compareMode = null;
+      else if (activeChart.compareMode) safe.compareMode = activeChart.compareMode;
+    }
+    patchChartExtra(safe);
+  };
+
+  const resetTweak = (patch: Partial<ChartRecommendation>) => {
+    const safe = { ...patch } as NonNullable<Parameters<typeof createChartRec>[6]>;
+    if (patch.barStackMode === null) safe.barStackMode = undefined;
+    patchExtra(safe);
+    if ("timeWindow" in patch && patch.timeWindow === null && timeFieldActive) {
+      applyTimeWindow({ field: timeFieldActive, range: "all" });
+    }
+  };
+
+  const activeTweaks = useMemo(() => getActiveChartTweaks(activeChart), [activeChart]);
+
   const renderExtraSpec = (spec: ChartExtraSpec) => {
     const cur = readChartExtraValue(activeChart, spec);
     return (
@@ -383,7 +407,8 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
               key={opt.value}
               type="button"
               aria-pressed={cur === opt.value}
-              onClick={() => patchChartExtra(patchForChartExtraValue(spec, opt.value))}
+              title={opt.title}
+              onClick={() => patchExtra(patchForChartExtraValue(spec, opt.value))}
               className="loom-inspector-choice"
             >
               {opt.label}
@@ -395,6 +420,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
   };
 
   const primaryExtraSpecs = getChartExtraSpecs(caps, "primary");
+  const compareExtraSpecs = getChartExtraSpecs(caps, "compare");
   const seriesExtraSpecs = getChartExtraSpecs(caps, "seriesTools");
 
   const primaryExtraControls =
@@ -505,6 +531,35 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   onToggle: () => toggleEncodingLock(c.id as keyof EncodingShuffleLocks),
                 }))}
             />
+
+            {activeTweaks.length > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-1 rounded-md border border-loom-border/70 bg-loom-elevated/40 px-2 py-1.5"
+                role="group"
+                aria-label="Active tweaks"
+              >
+                {activeTweaks.map((tweak) => (
+                  <button
+                    key={tweak.id}
+                    type="button"
+                    onClick={() => resetTweak(tweak.resetPatch)}
+                    title={`Reset ${tweak.label}`}
+                    aria-label={`Reset ${tweak.label}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-loom-accent/35 bg-loom-accent/10 px-2 py-0.5 text-2xs text-loom-text hover:bg-loom-accent/20"
+                  >
+                    <span>{tweak.label}</span>
+                    <span aria-hidden className="text-loom-muted leading-none">×</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => resetTweak(RESET_ALL_TWEAKS_PATCH)}
+                  className="ml-auto text-2xs font-medium text-loom-accent hover:underline px-1"
+                >
+                  Reset tweaks
+                </button>
+              </div>
+            )}
 
             <EncodingSectionLabel>Channels</EncodingSectionLabel>
             <div className="space-y-2">
@@ -776,7 +831,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                     value={activeChart.sortOrder ?? "auto"}
                     onChange={(e) => {
                       const val = e.target.value as ChartSortOrder;
-                      patchChartExtra({ sortOrder: val === "auto" ? null : val });
+                      patchExtra({ sortOrder: val === "auto" ? null : val });
                     }}
                     className="loom-input loom-panel-select flex-1"
                     title="Order categories by value, label, or source order"
@@ -884,22 +939,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                   onChange={(v) => applyEncodingExtra("y2", v === "" ? "__none__" : v)}
                 />
               )}
-              {caps.comparePrevious && (
-                <label className="flex items-center gap-1.5 text-2xs text-loom-muted cursor-pointer pl-0.5">
-                  <input
-                    type="checkbox"
-                    aria-label="Overlay earlier half (compare)"
-                    checked={!!activeChart.comparePrevious}
-                    onChange={(e) => applyComparePrevious(e.target.checked)}
-                    className="rounded border-loom-border accent-loom-accent"
-                  />
-                  Overlay earlier half (compare)
-                  <EncodingInfoTip
-                    label="About earlier-half compare"
-                    text="Splits ordered categories or time along X in half and draws the earlier half as a ghost overlay on the later half — a quick before/after without a second measure."
-                  />
-                </label>
-              )}
+              {compareExtraSpecs.map(renderExtraSpec)}
               {primaryExtraControls}
               {timeColNames.length > 0 && (
                 <>
@@ -1244,75 +1284,14 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
             {showSeriesTools && (
               <div className="space-y-2 border-t border-loom-border/70 pt-2">
                 <EncodingSectionLabel>Series tools</EncodingSectionLabel>
-                {caps.rollingWindow && (
-                  <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
-                    <span className="text-2xs text-loom-muted shrink-0">Rolling</span>
-                    <div className="loom-seg" role="group" aria-label="Rolling mean window">
-                      {(
-                        [
-                          [null, "Off"],
-                          [7, "7"],
-                          [30, "30"],
-                        ] as const
-                      ).map(([w, label]) => {
-                        const on = (activeChart.rollingWindow ?? null) === w;
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => patchChartExtra({ rollingWindow: w })}
-                            className="loom-inspector-choice"
-                            title={w ? `${w}-point rolling mean along X` : "No rolling mean"}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {caps.seriesNormalize && (
-                  <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
-                    <span className="text-2xs text-loom-muted shrink-0">Normalize</span>
-                    <div className="loom-seg" role="group" aria-label="Series normalize">
-                      {(
-                        [
-                          [null, "Off"],
-                          ["index100", "Index 100"],
-                          ["zscore", "Z-score"],
-                        ] as const
-                      ).map(([mode, label]) => {
-                        const on = (activeChart.seriesNormalize ?? null) === mode;
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => patchChartExtra({ seriesNormalize: mode })}
-                            className="loom-inspector-choice"
-                            title={
-                              mode === "index100"
-                                ? "Rebase each series so the first point is 100"
-                                : mode === "zscore"
-                                  ? "Z-score each series for a common scale"
-                                  : "Raw values"
-                            }
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                {seriesExtraSpecs.map(renderExtraSpec)}
                 {caps.residualOverlay && (
                   <label className="flex items-center gap-1.5 text-2xs text-loom-muted cursor-pointer pl-0.5 min-h-8">
                     <input
                       type="checkbox"
                       aria-label="Residual stems"
                       checked={!!activeChart.residualOverlay}
-                      onChange={(e) => patchChartExtra({ residualOverlay: e.target.checked })}
+                      onChange={(e) => patchExtra({ residualOverlay: e.target.checked })}
                       className="rounded border-loom-border accent-loom-accent"
                     />
                     <span className="flex items-center gap-1">
@@ -1330,7 +1309,7 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                       type="checkbox"
                       aria-label="Highlight anomalies"
                       checked={!!activeChart.anomalyHighlight}
-                      onChange={(e) => patchChartExtra({ anomalyHighlight: e.target.checked })}
+                      onChange={(e) => patchExtra({ anomalyHighlight: e.target.checked })}
                       className="rounded border-loom-border accent-loom-accent"
                     />
                     <span className="flex items-center gap-1">
@@ -1342,7 +1321,6 @@ export default function ChartPanelEncoding(p: ChartPanelEncodingProps) {
                     </span>
                   </label>
                 )}
-                {seriesExtraSpecs.map(renderExtraSpec)}
               </div>
             )}
 

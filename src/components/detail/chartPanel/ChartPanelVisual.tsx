@@ -31,6 +31,8 @@ import { type ChartRecommendation } from "@/lib/recommendations";
 import { Y_AGGREGATE_OPTIONS } from "@/lib/recommendations";
 import { resolveChartFontFamily } from "@/lib/fontCatalog";
 import { getThemeUiColors, AXIS_LABEL_COLOR_SWATCHES, AXIS_LINE_COLOR_SWATCHES } from "@/lib/chartPalettes";
+import { parseCustomColors } from "@/lib/chartCustomColors";
+import { contrastRatio } from "@/lib/wcagColor";
 import { resolveThemeChartStyle } from "@/lib/themeChartStyle";
 import { chartSpacePadding } from "@/lib/chartSpace";
 import { ATLAS_OPTIONS } from "@/lib/geoAtlasMeta";
@@ -118,6 +120,13 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
     removeChartAnnotation,
   } = props;
 
+  const themeBg = getThemeUiColors(effectiveTheme).bg;
+  const customColors = parseCustomColors(chartVisualOverrides.customColors);
+  const minCustomContrast = customColors?.length
+    ? Math.min(...customColors.map((c) => contrastRatio(c, themeBg)))
+    : null;
+  const notesForChart = chartAnnotations[activeChart.id] ?? [];
+
   const visualSectionContent: Record<ChartVisualSectionId, () => ReactNode> = {
     personal: () => (<>
               <ChartLookLibrary />
@@ -197,6 +206,20 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
             </>),
     color: () => (<>
               <ChartColorControls chart={activeChart} columns={columnStats} rows={sampleRows} visual={chartVisualOverrides} theme={effectiveTheme} colorblind={!!appSettings.colorblindCharts} onChange={editChartVisualOverrides} />
+              {minCustomContrast != null && (
+                <p
+                  role="status"
+                  className={`text-2xs rounded-md border px-2 py-1.5 leading-snug ${
+                    minCustomContrast < 3
+                      ? "border-loom-warning/40 bg-loom-warning/10 text-loom-warning-text"
+                      : "border-loom-border/60 bg-loom-elevated/40 text-loom-muted"
+                  }`}
+                >
+                  {minCustomContrast < 3
+                    ? `Low contrast (${minCustomContrast.toFixed(1)}:1 vs background) — pick a stronger shade for readability (≥3:1 marks, ≥4.5:1 text).`
+                    : `Custom palette contrast OK (${minCustomContrast.toFixed(1)}:1 min vs background).`}
+                </p>
+              )}
             </>),
     look: () => (<>
               {activeChart && ["bar", "pie"].includes(activeChart.kind) && <label className="block text-2xs text-loom-muted">Mark material
@@ -571,6 +594,13 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                       </div>
                       <p className="text-2xs text-loom-muted">Outline color{!chartVisualOverrides.markStrokeColor || chartVisualOverrides.markStrokeColor === "auto" ? " · follows each mark" : " · custom"}</p>
                       <ChartColorInput label="Outline color" value={chartVisualOverrides.markStrokeColor && chartVisualOverrides.markStrokeColor !== "auto" ? chartVisualOverrides.markStrokeColor : getThemeUiColors(effectiveTheme).text} onChange={(color) => updateOverride("markStrokeColor", color)} />
+                      {chartVisualOverrides.markStrokeColor &&
+                        chartVisualOverrides.markStrokeColor !== "auto" &&
+                        contrastRatio(chartVisualOverrides.markStrokeColor, themeBg) < 3 && (
+                          <p role="status" className="text-2xs text-loom-warning-text">
+                            Outline contrast is low ({contrastRatio(chartVisualOverrides.markStrokeColor, themeBg).toFixed(1)}:1 vs background).
+                          </p>
+                        )}
                       <button type="button" className="loom-btn-ghost text-2xs min-h-9" onClick={() => updateOverride("markStrokeColor", undefined)}>Match mark color</button>
                     </div>
                   )}
@@ -704,6 +734,13 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                 onChange={(v) => updateOverride("axisLabelColor", v === "theme" ? undefined : v)}
                 options={AXIS_LABEL_COLOR_SWATCHES}
               />
+              {chartVisualOverrides.axisLabelColor &&
+                chartVisualOverrides.axisLabelColor !== "theme" &&
+                contrastRatio(chartVisualOverrides.axisLabelColor, themeBg) < 4.5 && (
+                  <p role="status" className="text-2xs text-loom-warning-text leading-snug">
+                    Axis label contrast is {contrastRatio(chartVisualOverrides.axisLabelColor, themeBg).toFixed(1)}:1 vs background — aim for ≥4.5:1.
+                  </p>
+                )}
 
               {caps.grid && <label
                 id={chromeDomId("grid")}
@@ -813,7 +850,9 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                   </button>
                 )}
                 {!caps.legend && (
-                  <p className="text-2xs text-loom-muted mt-0.5">Legend isn’t used for this chart type.</p>
+                  <p className="text-2xs text-loom-muted mt-0.5 leading-snug">
+                    This chart type doesn’t draw a separate legend key.
+                  </p>
                 )}
               </div>
               {caps.dataLabels && (
@@ -926,7 +965,12 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                 >
                   Add note
                 </button>
-                {(chartAnnotations[activeChart.id] ?? []).map((a) => (
+                {notesForChart.length === 0 && (
+                  <p className="text-2xs text-loom-muted leading-snug">
+                    No notes yet — add a callout pinned to this chart.
+                  </p>
+                )}
+                {notesForChart.map((a) => (
                   <div key={a.id} className="space-y-1 text-2xs text-loom-text bg-loom-elevated/50 rounded px-2 py-1.5">
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate min-w-0 font-medium">{a.text}</span>
@@ -960,24 +1004,35 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                         </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Note tone">
                       {(["neutral", "accent", "warn"] as const).map((tone) => (
                         <button
                           key={tone}
                           type="button"
                           aria-pressed={(a.tone ?? "neutral") === tone}
                           onClick={() => useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, { tone })}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${
                             (a.tone ?? "neutral") === tone
                               ? "border-loom-accent bg-loom-accent/15 text-loom-accent"
                               : "border-loom-border text-loom-muted hover:text-loom-text"
                           }`}
                         >
+                          <span
+                            aria-hidden
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              tone === "accent"
+                                ? "bg-loom-accent"
+                                : tone === "warn"
+                                  ? "bg-loom-warning"
+                                  : "bg-loom-muted"
+                            }`}
+                          />
                           {tone === "neutral" ? "Neutral" : tone === "accent" ? "Accent" : "Warn"}
                         </button>
                       ))}
                       <button
                         type="button"
+                        aria-pressed={Boolean(a.arrowTo)}
                         onClick={() => {
                           const hasArrow = Boolean(a.arrowTo);
                           useLoomStore.getState().updateChartAnnotation(activeChart.id, a.id, {
@@ -989,6 +1044,11 @@ export default function ChartPanelVisual(props: ChartPanelVisualProps) {
                         {a.arrowTo ? "Clear arrow" : "Add arrow"}
                       </button>
                     </div>
+                    {a.arrowTo && (
+                      <p className="text-[10px] text-loom-muted tabular-nums">
+                        Arrow → {Math.round(a.arrowTo.x * 100)}%, {Math.round(a.arrowTo.y * 100)}% · drag in Arrange mode
+                      </p>
+                    )}
                   </div>
                 ))}
               </>),

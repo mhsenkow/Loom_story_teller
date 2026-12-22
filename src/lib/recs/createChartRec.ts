@@ -13,7 +13,7 @@ import { buildGeoMapRec, isGeoMapKind } from "../geoMapsRec";
 import { buildGpuSceneRec, isGpuSceneKind } from "../gpuScenesRec";
 import { buildOddChartRec, isOddChartKind } from "../oddChartsRec";
 import { type ColumnInfo } from "../queryTypes";
-import { CHART_KIND_OPTIONS, type ChartKind, type ChartRecommendation, type YAggregateOption } from "./types";
+import { CHART_KIND_OPTIONS, type ChartCompareMode, type ChartKind, type ChartRecommendation, type YAggregateOption } from "./types";
 import { vegaBaseConfigForTheme } from "../vegaThemeConfig";
 
 export function baseConfig() {
@@ -298,6 +298,7 @@ export function createChartRec(
     groupInto?: number | null;
     y2Field?: string | null;
     comparePrevious?: boolean | null;
+    compareMode?: ChartCompareMode | null;
     tooltipFields?: string[] | null;
     tooltipKeyField?: string | null;
     barStackMode?: "grouped" | "stacked" | "percent";
@@ -335,7 +336,27 @@ export function createChartRec(
   const groupInto = clampGroupInto(extra?.groupInto) ?? undefined;
   const withGroup = <T extends ChartRecommendation>(rec: T): T => (groupInto ? { ...rec, groupInto } : rec);
   const y2Field = extra?.y2Field && numCols.some((c) => c.name === extra.y2Field) ? extra.y2Field : null;
-  const comparePrevious = extra?.comparePrevious ?? null;
+  const explicitCompareMode = extra?.compareMode;
+  const compareMode: ChartCompareMode | null =
+    explicitCompareMode === "off" ||
+    explicitCompareMode === "half" ||
+    explicitCompareMode === "yoy" ||
+    explicitCompareMode === "mom" ||
+    explicitCompareMode === "wow"
+      ? explicitCompareMode
+      : null;
+  const comparePrevious =
+    compareMode != null ? compareMode !== "off" : (extra?.comparePrevious ?? null);
+  const compareLabel =
+    compareMode === "yoy"
+      ? "YoY compare"
+      : compareMode === "mom"
+        ? "MoM compare"
+        : compareMode === "wow"
+          ? "WoW compare"
+          : comparePrevious
+            ? "vs earlier half"
+            : null;
   const barStackMode = extra?.barStackMode ?? "grouped";
   const rollingWindow = extra?.rollingWindow ?? null;
   const yScale = extra?.yScale ?? null;
@@ -433,7 +454,7 @@ export function createChartRec(
     `${residualOverlay ? "-resid" : ""}` +
     `${anomalyHighlight ? "-anom" : ""}` +
     `${bumpMode === "delta" ? "-delta" : ""}` +
-    `${comparePrevious ? "-prev" : ""}` +
+    `${compareMode && compareMode !== "off" && compareMode !== "half" ? `-${compareMode}` : comparePrevious ? "-prev" : ""}` +
     `${y2Field ? `-y2:${y2Field}` : ""}` +
     `${timeWindow && timeWindowField ? `-tw:${timeWindowField}:${timeWindow}` : ""}`;
   const id = `${kind}-${xField}-${yField ?? "n"}-${colorField ?? "n"}${rowField ? `-row:${rowField}` : ""}${barFacetId ? `-${barStackMode}` : ""}${dsId}`;
@@ -506,7 +527,7 @@ export function createChartRec(
         if (rowField) bits.push(`by ${rowField}`);
         else if (colorField) bits.push(`split by ${colorField}`);
         if (y2Field) bits.push(`vs ${y2Field}`);
-        if (comparePrevious) bits.push("vs earlier half");
+        if (compareLabel) bits.push(compareLabel);
         subtitle = bits.length ? bits.join("; ") : "time trend";
       }
       break;
@@ -554,7 +575,7 @@ export function createChartRec(
         if (rowField) bits.push(`by ${rowField}`);
         else if (colorField) bits.push(`stacked by ${colorField}`);
         if (y2Field) bits.push(`vs ${y2Field}`);
-        if (comparePrevious) bits.push("vs earlier half");
+        if (compareLabel) bits.push(compareLabel);
         subtitle = bits.length ? bits.join("; ") : "area";
       }
       break;
@@ -909,7 +930,7 @@ export function createChartRec(
     if (seriesNormalize === "zscore") bits.push("z-scored series");
     if (yScale && yScale !== "linear") bits.push(`${yScale} Y`);
     if (anomalyHighlight) bits.push("anomaly rings");
-    if (comparePrevious) bits.push("vs earlier half");
+    if (compareLabel) bits.push(compareLabel);
     if (timeBit) bits.push(timeBit);
     subtitle = bits.filter(Boolean).join(" · ") || subtitle;
   } else if (timeBit) {
@@ -945,6 +966,7 @@ export function createChartRec(
     topN: topN ?? undefined,
     y2Field: y2Field ?? undefined,
     comparePrevious: comparePrevious || undefined,
+    compareMode: compareMode && compareMode !== "off" ? compareMode : undefined,
     barStackMode: kind === "bar" && barFacetId ? barStackMode : undefined,
     rollingWindow: (kind === "line" || kind === "area") && rollingWindow ? rollingWindow : undefined,
     yScale:

@@ -64,6 +64,38 @@ export const CHART_SORT_ORDERS: { value: ChartSortOrder; label: string }[] = [
   { value: "source", label: "Source order" },
 ];
 
+/** Comparison overlay mode for ordered line / area / bar charts. */
+export type ChartCompareMode = "off" | "half" | "yoy" | "mom" | "wow";
+
+export const CHART_COMPARE_MODES: readonly {
+  readonly value: ChartCompareMode;
+  readonly label: string;
+  readonly short: string;
+  readonly title: string;
+}[] = [
+  { value: "off", label: "Off", short: "Off", title: "No comparison overlay" },
+  { value: "half", label: "Earlier half", short: "Prev ½", title: "Overlay the earlier half of ordered X as a ghost comparison" },
+  { value: "yoy", label: "Year over year", short: "YoY", title: "Compare against the prior year period (falls back to earlier half when span is shorter)" },
+  { value: "mom", label: "Month over month", short: "MoM", title: "Compare against the prior month period (falls back to earlier half when span is shorter)" },
+  { value: "wow", label: "Week over week", short: "WoW", title: "Compare against the prior week period (falls back to earlier half when span is shorter)" },
+];
+
+/** Resolve effective comparison mode while honoring legacy `comparePrevious`. */
+export function resolveChartCompareMode(
+  chart: Pick<ChartRecommendation, "compareMode" | "comparePrevious">,
+): ChartCompareMode {
+  if (
+    chart.compareMode === "off" ||
+    chart.compareMode === "half" ||
+    chart.compareMode === "yoy" ||
+    chart.compareMode === "mom" ||
+    chart.compareMode === "wow"
+  ) {
+    return chart.compareMode;
+  }
+  return chart.comparePrevious ? "half" : "off";
+}
+
 /** Display options for chart-type selector (dot/line/rect/pie etc). */
 export const CHART_KIND_OPTIONS: { value: ChartKind; label: string }[] = CHART_DEFINITION_LIST.map(({kind, label}) => ({value: kind, label}));
 
@@ -112,6 +144,8 @@ export interface ChartRecommendation {
   y2Field?: string | null;
   /** Overlay the earlier half of a time series as “previous” (line / area). */
   comparePrevious?: boolean | null;
+  /** Comparison period mode; keeps `comparePrevious` synced as `mode !== "off"`. */
+  compareMode?: ChartCompareMode | null;
   /** Bar + Color: grouped (dodge), stacked, or 100% stacked. */
   barStackMode?: "grouped" | "stacked" | "percent" | null;
   /** Rolling mean window on line / area (points along X). */

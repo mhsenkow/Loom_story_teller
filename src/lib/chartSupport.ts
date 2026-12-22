@@ -5,7 +5,7 @@
 // validation logic out of large React components.
 // =================================================================
 
-import type { ChartKind, ChartRecommendation } from "./recommendations";
+import { resolveChartCompareMode, type ChartKind, type ChartRecommendation } from "./recs/types";
 import type { ColumnInfo, QueryResult } from "./queryTypes";
 import { chartDefinition, chartFieldAllowed } from "./chartDefinitions";
 import type { ChartCapabilities } from "./chartDefinitions";
@@ -691,6 +691,192 @@ export function encodingKindBlurb(kind: ChartKind): string | null {
 }
 
 export { resolveIsoFloorOrient, orientIsoCell } from "./isoOrient";
+
+/** Single non-default encoding tweak displayed as a removable chip. */
+export interface ActiveChartTweak {
+  id: string;
+  label: string;
+  resetPatch: Partial<ChartRecommendation>;
+}
+
+/** Patch that clears every tweak chip back to chart defaults (undoable). */
+export const RESET_ALL_TWEAKS_PATCH: Partial<ChartRecommendation> = {
+  yScale: null,
+  topN: null,
+  groupInto: null,
+  rollingWindow: null,
+  seriesNormalize: null,
+  normalizeBaseKey: null,
+  compareMode: null,
+  comparePrevious: false,
+  y2Field: null,
+  sortOrder: null,
+  layoutDirection: null,
+  barStackMode: "grouped",
+  deltaDisplay: "off",
+  pyramidScaleMode: "auto",
+  wordCloudMode: null,
+  bumpMode: "rank",
+  residualOverlay: false,
+  anomalyHighlight: false,
+  timeWindow: null,
+  corrMethod: null,
+};
+
+const SORT_TWEAK_LABEL: Record<string, string> = {
+  "value-desc": "Sorted desc",
+  "value-asc": "Sorted asc",
+  "label-asc": "Sorted A–Z",
+  "label-desc": "Sorted Z–A",
+  source: "Source order",
+};
+
+const DIR_TWEAK_LABEL: Record<string, string> = {
+  up: "Dir ↑",
+  down: "Dir ↓",
+  right: "Dir →",
+  left: "Dir ←",
+};
+
+const COMPARE_TWEAK_LABEL: Record<string, string> = {
+  half: "Prev ½",
+  yoy: "YoY",
+  mom: "MoM",
+  wow: "WoW",
+};
+
+/** Extract non-default chart parameters as compact chips with one-click reset patches. */
+export function getActiveChartTweaks(chart: ChartRecommendation): ActiveChartTweak[] {
+  const tweaks: ActiveChartTweak[] = [];
+  if (chart.yScale === "log" || chart.yScale === "symlog") {
+    tweaks.push({
+      id: "yScale",
+      label: chart.yScale === "log" ? "Log Y" : "Symlog Y",
+      resetPatch: { yScale: null },
+    });
+  }
+  if (chart.topN != null) {
+    tweaks.push({
+      id: "topN",
+      label: `Top ${chart.topN}`,
+      resetPatch: { topN: null },
+    });
+  }
+  if (chart.groupInto != null) {
+    tweaks.push({
+      id: "groupInto",
+      label: `Group ${chart.groupInto}`,
+      resetPatch: { groupInto: null },
+    });
+  }
+  if (chart.rollingWindow === 7 || chart.rollingWindow === 30) {
+    tweaks.push({
+      id: "rollingWindow",
+      label: `${chart.rollingWindow}-pt rolling`,
+      resetPatch: { rollingWindow: null },
+    });
+  }
+  if (chart.seriesNormalize === "index100" || chart.seriesNormalize === "zscore") {
+    tweaks.push({
+      id: "seriesNormalize",
+      label: chart.seriesNormalize === "index100" ? "Index 100" : "Z-score",
+      resetPatch: { seriesNormalize: null, normalizeBaseKey: null },
+    });
+  }
+  const cmp = resolveChartCompareMode(chart);
+  if (cmp !== "off") {
+    tweaks.push({
+      id: "compareMode",
+      label: COMPARE_TWEAK_LABEL[cmp] ?? "Compare",
+      resetPatch: { compareMode: null, comparePrevious: false },
+    });
+  }
+  if (chart.y2Field) {
+    tweaks.push({
+      id: "y2Field",
+      label: `vs ${chart.y2Field}`,
+      resetPatch: { y2Field: null },
+    });
+  }
+  if (chart.sortOrder && chart.sortOrder !== "auto") {
+    tweaks.push({
+      id: "sortOrder",
+      label: SORT_TWEAK_LABEL[chart.sortOrder] ?? chart.sortOrder,
+      resetPatch: { sortOrder: null },
+    });
+  }
+  if (chart.layoutDirection && chart.layoutDirection !== "auto") {
+    tweaks.push({
+      id: "layoutDirection",
+      label: DIR_TWEAK_LABEL[chart.layoutDirection] ?? chart.layoutDirection,
+      resetPatch: { layoutDirection: null },
+    });
+  }
+  if (chart.kind === "bar" && chart.barStackMode && chart.barStackMode !== "grouped") {
+    tweaks.push({
+      id: "barStackMode",
+      label: chart.barStackMode === "percent" ? "100% stack" : "Stacked",
+      resetPatch: { barStackMode: "grouped" },
+    });
+  }
+  if (chart.deltaDisplay === "diff" || chart.deltaDisplay === "pct") {
+    tweaks.push({
+      id: "deltaDisplay",
+      label: chart.deltaDisplay === "pct" ? "Delta %" : "Delta Δ",
+      resetPatch: { deltaDisplay: "off" },
+    });
+  }
+  if (chart.pyramidScaleMode === "shared" || chart.pyramidScaleMode === "independent") {
+    tweaks.push({
+      id: "pyramidScaleMode",
+      label: chart.pyramidScaleMode === "shared" ? "Same scale" : "Separate scales",
+      resetPatch: { pyramidScaleMode: "auto" },
+    });
+  }
+  if (chart.wordCloudMode === "compare" || chart.wordCloudMode === "grid") {
+    tweaks.push({
+      id: "wordCloudMode",
+      label: chart.wordCloudMode === "compare" ? "Compare cloud" : "Grid cloud",
+      resetPatch: { wordCloudMode: null },
+    });
+  }
+  if (chart.bumpMode === "delta") {
+    tweaks.push({
+      id: "bumpMode",
+      label: "Δ rank",
+      resetPatch: { bumpMode: "rank" },
+    });
+  }
+  if (chart.residualOverlay) {
+    tweaks.push({
+      id: "residualOverlay",
+      label: "Residuals",
+      resetPatch: { residualOverlay: false },
+    });
+  }
+  if (chart.anomalyHighlight) {
+    tweaks.push({
+      id: "anomalyHighlight",
+      label: "Anomalies",
+      resetPatch: { anomalyHighlight: false },
+    });
+  }
+  if (chart.timeWindow && chart.timeWindow !== "all") {
+    tweaks.push({
+      id: "timeWindow",
+      label: `Window ${chart.timeWindow}`,
+      resetPatch: { timeWindow: null },
+    });
+  }
+  if (chart.corrMethod === "spearman") {
+    tweaks.push({
+      id: "corrMethod",
+      label: "Spearman",
+      resetPatch: { corrMethod: null },
+    });
+  }
+  return tweaks;
+}
 
 /** Whether SVG export is meaningful for the current Vega spec (Canvas is authoritative). */
 export function svgExportMode(vegaSpec: unknown, kind?: ChartKind): "off" | "approx" {
