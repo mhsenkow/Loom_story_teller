@@ -103,6 +103,11 @@ export function _clearVoronoiTreemapMemo(): void {
   MEMO.clear();
 }
 
+/** Test hook: number of cached layouts. */
+export function _voronoiTreemapMemoSize(): number {
+  return MEMO.size;
+}
+
 /** Monotone-chain convex hull (keeps the screen-clockwise winding of circlePolygon). */
 function convexHull(pts: Pt[]): Poly {
   const p = pts.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)).sort((a, b) => a.x - b.x || a.y - b.y);

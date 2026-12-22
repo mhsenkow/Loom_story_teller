@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { renderOddChart } from "../../../oddCharts";
 import type { HitTarget } from "../../../chartTooltip";
 import { circlePolygon, polygonArea, pointInPolygon, polygonBBox } from "../blobShared";
-import { _clearVoronoiTreemapMemo, partitionPolygon, voronoiTreemapLayout } from "../voronoiTreemap";
+import { _clearVoronoiTreemapMemo, _voronoiTreemapMemoSize, partitionPolygon, voronoiTreemapLayout } from "../voronoiTreemap";
 
 type Call = { op: string; args: unknown[] };
 
@@ -245,14 +245,15 @@ describe("voronoiTreemap paint", () => {
 
   it("stays fast for 200 rows (cold) and repaints from the layout cache", () => {
     const big: unknown[][] = Array.from({ length: 200 }, (_, i) => [`K${i % 40}`, `G${i % 5}`, 1 + (i % 13)]);
+    _clearVoronoiTreemapMemo();
     const t0 = performance.now();
     render(big);
     const cold = performance.now() - t0;
-    const t1 = performance.now();
-    render(big);
-    const warm = performance.now() - t1;
     expect(cold).toBeLessThan(400);
-    expect(warm).toBeLessThan(cold);
+    expect(_voronoiTreemapMemoSize()).toBe(1);
+    // Repaint reuses the cached layout (checked directly; wall-clock ordering is flaky under parallel load).
+    render(big);
+    expect(_voronoiTreemapMemoSize()).toBe(1);
     const t2 = performance.now();
     render(big, { mini: true });
     expect(performance.now() - t2).toBeLessThan(60);
