@@ -23,6 +23,7 @@ import { orderDiscoverStories } from "./discoverRanking";
 import { isGeoFamilyKind } from "./geoMaps";
 import { isDiscoverPackKind } from "./discoverPacks";
 import { SOURCE_BY_KIND, type SourceKind } from "./sourceRegistry";
+import { isPictureChartKind } from "./discoverPictureCharts";
 import { freshnessForPoll, matchesCatalogSearch } from "./sourceCatalog";
 
 /** Desktop opening page; phone uses the same constant but gallery height is tighter. */
@@ -43,6 +44,7 @@ export const DISCOVER_QUICK_JUMPS = [
   { id: "earth-space", label: "Earth & Space" },
   { id: "maps", label: "Maps" },
   { id: "3d", label: "3D & Cubes" },
+  { id: "picture", label: "Picture charts" },
 ] as const;
 
 export type DiscoverQuickJumpId = (typeof DISCOVER_QUICK_JUMPS)[number]["id"];
@@ -67,6 +69,7 @@ export function matchesDiscoverQuickJump(
   if (jump === "all") return true;
   if (jump === "maps") return isGeoFamilyKind(story.chartKind);
   if (jump === "3d") return DISCOVER_3D_KINDS.has(story.chartKind);
+  if (jump === "picture") return isPictureChartKind(story.chartKind);
   const topics = SOURCE_BY_KIND[story.kind as SourceKind]?.topics ?? [];
   const cat = story.category;
   if (jump === "economy") {

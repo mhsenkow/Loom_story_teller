@@ -84,6 +84,7 @@ import {
 import { isGeoFamilyKind } from "@/lib/geoMaps";
 import { DISCOVER_FAMILIES, discoverFamily } from "@/lib/discoverChartCatalog";
 import { demoteSparseOpening, discoverSpotlights, surfaceDiscoverPacks } from "@/lib/discoverRanking";
+import { weavePictureCharts } from "@/lib/discoverPictureCharts";
 import { discoverPacksForScan, isDiscoverPackKind } from "@/lib/discoverPacks";
 import {
   resolveStartupIntent,
@@ -686,8 +687,12 @@ export function Onboarding() {
         : 0;
       return best + (affinity === HIDDEN_RANK_PENALTY ? 0 : affinity) + fresh + community;
     }).map((story) => byStory.get(story)!);
-    return demoteSparseOpening(surfaceDiscoverPacks(ranked));
-  }, [visible, sortMode, sourceAffinity, rankedAt, socialCounts]);
+    const opening = demoteSparseOpening(surfaceDiscoverPacks(ranked));
+    // A few picture charts (art + blob kinds) lead cards through the first page.
+    // Skip when the user narrowed to one chart kind or is searching.
+    if (chartFilter !== "all" || deferredSearch.trim() || quickJump === "picture") return opening;
+    return weavePictureCharts(opening, new Date(rankedAt || 0).toISOString().slice(0, 10));
+  }, [visible, sortMode, sourceAffinity, rankedAt, socialCounts, chartFilter, deferredSearch, quickJump]);
   const spotlights = useMemo(
     () => discoverSpotlights(groups.map((g) => g.stories[0]!)),
     [groups],

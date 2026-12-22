@@ -31,6 +31,10 @@ export const CHANGELOG: ChangelogRelease[] = [
     summary: "Ten soft, squishy chart types under Creative. They look organic, but every blob's size still comes from your numbers, and each one says in a note what it left out.",
     items: [
       {
+        title: "Picture charts in Discover",
+        detail: "Discover now mixes a few picture and blob charts into its first page, each paired with data that suits it. Tap Picture charts to see them all.",
+      },
+      {
         title: "Goo clusters",
         detail: "Each category is a glossy jelly blob sized by its value. Blobs in the same group melt together into one mass.",
       },
