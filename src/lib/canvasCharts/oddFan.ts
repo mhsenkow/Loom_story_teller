@@ -11,6 +11,7 @@ import {
   fieldName,
   gridLook,
   hitCircle,
+  oddFont,
   orderedKeys,
   type OddEnv,
 } from "./oddShared";
@@ -105,7 +106,23 @@ export function drawFan(
   for (const p of pts) {
     hitCircle(env, sx(p.pos), sy(p.m), 4, [[xi, p.k]], undefined, {
       columns: [fieldName(env, xi), fieldName(env, yi), si >= 0 ? fieldName(env, si) : "high"],
-      row: [p.k, formatDataValue(p.m), si >= 0 ? formatDataValue(p.hi) : null],
+      row: [p.k, p.m, si >= 0 ? p.hi : null],
+    });
+  }
+  if (!mini && env.opts.showDataLabels && pts.length > 0) {
+    ctx.font = oddFont(env, 9, 600);
+    ctx.textBaseline = "bottom";
+    const endpoints = pts.length === 1 ? [pts[0]!] : [pts[0]!, pts[pts.length - 1]!];
+    endpoints.forEach((p, idx) => {
+      const lbl = formatDataValue(p.m);
+      const px = sx(p.pos);
+      const py = Math.max(plot.top + 11, sy(p.m) - 6);
+      ctx.textAlign = idx === 0 ? "left" : "right";
+      ctx.strokeStyle = env.ink.bg;
+      ctx.lineWidth = 3;
+      ctx.strokeText(lbl, px, py);
+      ctx.fillStyle = env.ink.text;
+      ctx.fillText(lbl, px, py);
     });
   }
 

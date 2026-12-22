@@ -50,7 +50,8 @@ export function drawBump(ctx: CanvasRenderingContext2D, rows: unknown[][], env: 
     cell.set(key, l);
     totals.set(s, (totals.get(s) ?? 0) + v);
   }
-  const series = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([s]) => s);
+  const bumpCap = env.opts.topN != null ? Math.max(2, Math.min(16, Math.round(env.opts.topN))) : 8;
+  const series = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, bumpCap).map(([s]) => s);
   if (series.length < 2) return "Bump chart needs at least two series to rank";
   const ranks = model.keys.map((x) => {
     const scored = series
@@ -96,6 +97,8 @@ export function drawBump(ctx: CanvasRenderingContext2D, rows: unknown[][], env: 
     if (deltaMode) {
       for (const d of [-deltaSpan, 0, deltaSpan]) {
         const y = Math.round(yAtDelta(d)) + 0.5;
+        ctx.strokeStyle = d === 0 ? inkTint(ink, ink.light ? 0.32 : 0.4) : inkTint(ink, ink.light ? 0.1 : 0.12);
+        ctx.lineWidth = d === 0 ? 1.25 : 1;
         ctx.beginPath();
         ctx.moveTo(plot.left, y);
         ctx.lineTo(plot.right, y);
@@ -150,9 +153,24 @@ export function drawBump(ctx: CanvasRenderingContext2D, rows: unknown[][], env: 
     ctx.stroke();
     ctx.globalAlpha = 1;
     if (!mini) {
+      const pr = radiusFromPointSize(env.opts.pointSize, 3.2);
       model.keys.forEach((_, i) => {
         const v = values[i]!.get(s);
-        if (v != null) mark(ctx, env, seriesRow.get(s), xAt(i), deltaMode ? yAtDelta(v) : yAt(v), radiusFromPointSize(env.opts.pointSize, 3.2), color, 1, ink.bg);
+        if (v == null) return;
+        const px = xAt(i);
+        const py = deltaMode ? yAtDelta(v) : yAt(v);
+        mark(ctx, env, seriesRow.get(s), px, py, pr, color, 1, ink.bg);
+        if (env.opts.showDataLabels && model.keys.length <= 14) {
+          const lbl = deltaMode ? (v === 0 ? "0" : v > 0 ? `↑${v}` : `↓${Math.abs(v)}`) : `#${v}`;
+          ctx.font = oddFont(env, 9);
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.strokeStyle = ink.bg;
+          ctx.lineWidth = 3;
+          ctx.strokeText(lbl, px, py - pr - 2);
+          ctx.fillStyle = ink.text;
+          ctx.fillText(lbl, px, py - pr - 2);
+        }
       });
     }
     const sRow = seriesRow.get(s);
@@ -198,9 +216,10 @@ export function drawStream(ctx: CanvasRenderingContext2D, rows: unknown[][], env
     totalsBy.set(s, (totalsBy.get(s) ?? 0) + v);
   }
   if (!totalsBy.size) return `No non-negative ${fieldName(env, yi, "values")} to stack`;
+  const streamCap = env.opts.topN != null ? Math.max(2, Math.min(16, Math.round(env.opts.topN))) : 8;
   const ranked = [...totalsBy.entries()].sort((a, b) => b[1] - a[1]).map(([s]) => s);
-  const top = ranked.slice(0, 8);
-  const otherSet = new Set(ranked.slice(8));
+  const top = ranked.slice(0, streamCap);
+  const otherSet = new Set(ranked.slice(streamCap));
   const series = otherSet.size ? [...top, "__other"] : top;
   const grid = series.map((s) =>
     model.keys.map((x) =>

@@ -3,8 +3,9 @@
 // =================================================================
 import { fitTextEllipsis } from "../chartLayout";
 import { aggregateAxisTitle, formatDataValue, niceTicks } from "../chartAxes";
-import { categoryIndex, inkTint, rampColor, sequentialStops, withAlpha } from "../chartInk";
+import { categoryIndex, inkOn, inkTint, rampColor, sequentialStops, withAlpha } from "../chartInk";
 import { toNum, groupSum, agg } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   type OddEnv,
   oddFont,
@@ -101,9 +102,20 @@ export function drawCalendar(ctx: CanvasRenderingContext2D, rows: unknown[][], e
     const x = ox + col * cell + gap / 2;
     const y = oy + row * cell + gap / 2;
     const v = values.get(d);
-    ctx.fillStyle = v == null ? empty : withAlpha(colorAt((v - lo) / span), env.alpha);
+    const fill = v == null ? empty : colorAt((v - lo) / span);
+    ctx.fillStyle = v == null ? empty : withAlpha(fill, env.alpha);
     ctx.fillRect(x, y, cell - gap, cell - gap);
     if (v == null) continue;
+    if (!mini && env.opts.showDataLabels && cell >= 20) {
+      const txt = formatDataValue(v);
+      ctx.font = oddFont(env, 9);
+      if (ctx.measureText(txt).width <= cell - gap - 2) {
+        ctx.fillStyle = inkOn(fill);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, x + (cell - gap) / 2, y + (cell - gap) / 2);
+      }
+    }
     const iso = new Date(d * DAY_MS).toISOString().slice(0, 10);
     const ri = byDay.get(d)?.ri;
     hitRect(env, x, y, cell - gap, cell - gap, ri != null ? [[xi, String(rows[ri]![xi] ?? "")]] : [], ri, {
@@ -143,7 +155,12 @@ export function drawRose(ctx: CanvasRenderingContext2D, rows: unknown[][], env: 
   if (xi < 0) return "Rose chart needs a category column";
   const how = env.opts.yAggregate ?? (yi >= 0 ? "sum" : "count");
   const cap = env.opts.topN != null ? Math.max(3, Math.min(24, Math.round(env.opts.topN))) : 12;
-  const totals = groupSum(rows, xi, yi, how).filter(([, v]) => v > 0).slice(0, cap);
+  const totals = sortCategoryEntries(
+    groupSum(rows, xi, yi, how).filter(([, v]) => v > 0),
+    env.opts.sortOrder,
+    ([l]) => l,
+    ([, v]) => v,
+  ).slice(0, cap);
   if (!totals.length) return "Nothing positive to draw petals for";
   const stacked = ci >= 0 && ci !== xi && (how === "sum" || how === "count");
   const catIdx = categoryIndex(rows, ci);

@@ -17,6 +17,7 @@ import {
   type OddSummary,
   oddFont,
   hitCircle,
+  hitRect,
   firstRowIndex,
   fieldName,
   basePlot,
@@ -147,34 +148,18 @@ export function drawPyramid(ctx: CanvasRenderingContext2D, rows: unknown[][], en
     ctx.globalAlpha = 1;
     if (hits) {
       const matchBase: [number, string][] = [[xi, p.c]];
+      const summary: OddSummary = {
+        columns: [env.columns[xi]!, lField, rField],
+        row: [p.c, p.left, p.right],
+      };
       if (leftW > 0.5) {
-        hits.push({
-          shape: "rect",
-          x: leftX,
-          y: y0,
-          w: leftW,
-          h: barH,
-          match: [...matchBase, [yi, String(p.left)]],
-          rowIndex: p.rowIndex,
-          summary: {
-            columns: [env.columns[xi]!, lField, rField],
-            row: [p.c, p.left, p.right],
-          },
+        hitRect(env, leftX, y0, leftW, barH, [...matchBase, [yi, String(p.left)]], p.rowIndex, summary, undefined, {
+          label: p.c, value: p.left, measure: lField,
         });
       }
       if (rightW > 0.5) {
-        hits.push({
-          shape: "rect",
-          x: rightEdge,
-          y: y0,
-          w: rightW,
-          h: barH,
-          match: [...matchBase, [si, String(p.right)]],
-          rowIndex: p.rowIndex,
-          summary: {
-            columns: [env.columns[xi]!, lField, rField],
-            row: [p.c, p.left, p.right],
-          },
+        hitRect(env, rightEdge, y0, rightW, barH, [...matchBase, [si, String(p.right)]], p.rowIndex, summary, undefined, {
+          label: p.c, value: p.right, measure: rField,
         });
       }
     }
@@ -188,11 +173,11 @@ export function drawPyramid(ctx: CanvasRenderingContext2D, rows: unknown[][], en
     }
     if (env.opts.showDataLabels && barH >= 10) {
       ctx.font = oddFont(env, 9);
-      ctx.fillStyle = ink.muted;
+      ctx.fillStyle = ink.text;
       const lt0 = formatDataValue(p.left);
       const rt0 = formatDataValue(p.right);
       ctx.textAlign = "right";
-      if (leftX - ctx.measureText(lt0).width - 4 > plot.left - env.pad * 0.4) {
+      if (leftX - ctx.measureText(lt0).width - 4 > Math.max(4, plot.left - env.pad * 0.4)) {
         ctx.fillText(lt0, leftX - 4, cy);
       }
       ctx.textAlign = "left";
@@ -239,10 +224,10 @@ export function drawSlope(ctx: CanvasRenderingContext2D, rows: unknown[][], env:
   if (xi < 0 || yi < 0 || si < 0) return "Slope needs a category and two numeric columns";
   const groups = new Map<string, { a: number[]; b: number[]; row: unknown[] }>();
   for (const r of rows) {
-    const k = String(r[xi]);
+    const k = String(r[xi] ?? "");
+    if (!k) continue;
     let g = groups.get(k);
     if (!g) {
-      if (groups.size >= 14) continue;
       g = { a: [], b: [], row: r };
       groups.set(k, g);
     }
@@ -251,9 +236,18 @@ export function drawSlope(ctx: CanvasRenderingContext2D, rows: unknown[][], env:
     if (Number.isFinite(a)) g.a.push(a);
     if (Number.isFinite(b)) g.b.push(b);
   }
-  const pairs = [...groups.entries()]
+  const slopeCap =
+    env.opts.topN != null
+      ? Math.max(2, Math.min(40, Math.round(env.opts.topN)))
+      : 14;
+  const rawPairs = [...groups.entries()]
     .filter(([, g]) => g.a.length && g.b.length)
     .map(([c, g]) => ({ c, a: agg(g.a, "mean"), b: agg(g.b, "mean"), row: g.row }));
+  const sortedPairs =
+    env.opts.sortOrder && env.opts.sortOrder !== "auto"
+      ? sortCategoryEntries(rawPairs, env.opts.sortOrder, (p) => p.c, (p) => p.b - p.a)
+      : rawPairs;
+  const pairs = sortedPairs.slice(0, slopeCap);
   if (!pairs.length) return "No rows have both values";
   const { mini, ink } = env;
   const vals = pairs.flatMap((p) => [p.a, p.b]);
@@ -335,13 +329,32 @@ export function drawSlope(ctx: CanvasRenderingContext2D, rows: unknown[][], env:
   if (mini) return;
   const targets = pairs.map((p) => sy(p.b));
   const placed = dodgeLabels(targets, chartTypeRamp(env.opts.axisFontSize).tick + 4, top + 5, base.bottom - 5);
+  if (env.opts.showDataLabels && pairs.length > 0) {
+    const startTargets = pairs.map((p) => sy(p.a));
+    const startPlaced = dodgeLabels(startTargets, chartTypeRamp(env.opts.axisFontSize).tick + 2, top + 5, base.bottom - 5);
+    ctx.font = oddFont(env, 9);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    pairs.forEach((p, i) => {
+      const sy0 = startPlaced[i]!;
+      const lbl = formatDataValue(p.a);
+      const lx = x0 + 6;
+      if (lx + ctx.measureText(lbl).width < x1 - 8) {
+        ctx.strokeStyle = ink.bg;
+        ctx.lineWidth = 3;
+        ctx.strokeText(lbl, lx, sy0);
+        ctx.fillStyle = ink.text;
+        ctx.fillText(lbl, lx, sy0);
+      }
+    });
+  }
   ctx.font = oddFont(env, 10);
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   pairs.forEach((p, i) => {
     const y = placed[i]!;
     if (Math.abs(y - targets[i]!) > 2) {
-      ctx.strokeStyle = inkTint(ink, 0.3);
+      ctx.strokeStyle = inkTint(ink, 0.35);
       ctx.lineWidth = 0.75;
       ctx.beginPath();
       ctx.moveTo(x1 + 5, targets[i]!);

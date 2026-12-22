@@ -5,6 +5,7 @@ import { formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
 import { drawAxisFieldLabels, drawAxisFrame, drawBandAxisY, drawChartGrid, drawChartTicks } from "../chartLooks";
 import { categoryIndex, radiusFromPointSize, withAlpha } from "../chartInk";
 import { agg, toNum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   drawPanelLegend,
@@ -61,9 +62,9 @@ export function drawDotPlot(
     byLabel.set(p.label, list);
   }
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : env.mini ? 8 : 18;
-  const labels = [...byLabel.entries()]
-    .map(([label, list]) => ({ label, list, score: Math.max(...list.map((p) => p.value)) }))
-    .sort((a, b) => b.score - a.score)
+  const rawLabels = [...byLabel.entries()]
+    .map(([label, list]) => ({ label, list, score: Math.max(...list.map((p) => p.value)) }));
+  const labels = sortCategoryEntries(rawLabels, env.opts.sortOrder, (l) => l.label, (l) => l.score)
     .slice(0, cap);
 
   const { mini } = env;
@@ -89,7 +90,9 @@ export function drawDotPlot(
     ctx.moveTo(plot.left, cy);
     ctx.lineTo(plot.right, cy);
     ctx.stroke();
-    row.list.forEach((p) => {
+    let lastLabelEnd = -Infinity;
+    const sortedDots = [...row.list].sort((a, b) => a.value - b.value);
+    sortedDots.forEach((p) => {
       const color = ci >= 0 ? env.colors[(catIdx.get(p.series) ?? 0) % env.colors.length]! : env.single;
       const x = sx(p.value);
       mark(ctx, env, rows[p.ri], x, cy, r, color, env.alpha, mini ? null : env.ink.bg);
@@ -97,6 +100,23 @@ export function drawDotPlot(
         columns: [fieldName(env, xi), fieldName(env, yi), ...(ci >= 0 ? [fieldName(env, ci)] : [])],
         row: [p.label, formatDataValue(p.value), ...(ci >= 0 ? [p.series] : [])],
       });
+      if (!mini && env.opts.showDataLabels && band >= 16) {
+        const lbl = formatDataValue(p.value);
+        ctx.font = oddFont(env, 9);
+        const tw = ctx.measureText(lbl).width;
+        const lx = Math.max(plot.left + tw / 2, Math.min(plot.right - tw / 2, x));
+        const ly = cy - r - 5;
+        if (lx - tw / 2 > lastLabelEnd + 4 && ly - 5 >= plot.top) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.strokeStyle = env.ink.bg;
+          ctx.lineWidth = 3;
+          ctx.strokeText(lbl, lx, cy - r - 2);
+          ctx.fillStyle = env.ink.text;
+          ctx.fillText(lbl, lx, cy - r - 2);
+          lastLabelEnd = lx + tw / 2;
+        }
+      }
     });
   });
 

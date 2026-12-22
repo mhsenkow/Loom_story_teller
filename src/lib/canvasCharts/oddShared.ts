@@ -95,6 +95,19 @@ const ODD_HIT_CAP = 2000;
 
 export type OddSummary = NonNullable<HitTarget["summary"]>;
 
+/** Derive a numeric HitTarget.reading from an odd chart summary when unambiguous. */
+function readingFromSummary(summary: OddSummary | undefined): HitTarget["reading"] | undefined {
+  if (!summary || summary.row.length < 2 || summary.columns.length < 2) return undefined;
+  const label = String(summary.row[0] ?? "");
+  for (let i = 1; i < summary.row.length; i++) {
+    const raw = summary.row[i];
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      return { label, value: raw, measure: summary.columns[i] ?? "value" };
+    }
+  }
+  return undefined;
+}
+
 export function canHit(env: OddEnv): HitTarget[] | null {
   const hits = env.opts.hits;
   if (!hits || hits.length - env.hitStart >= ODD_HIT_CAP) return null;
@@ -109,12 +122,13 @@ export function hitCircle(
   match: [number, string][],
   rowIndex?: number,
   summary?: OddSummary,
+  reading?: HitTarget["reading"],
 ): void {
   const hits = canHit(env);
   if (!hits || !Number.isFinite(cx) || !Number.isFinite(cy)) return;
   // Keep the focus ring on-canvas for marks hugging the edge (stream ends, mini cards).
   const fit = Math.min(r, cx, env.w - cx, cy, env.h - cy);
-  hits.push({ shape: "circle", cx, cy, r: Math.max(1, fit), match, rowIndex, summary });
+  hits.push({ shape: "circle", cx, cy, r: Math.max(1, fit), match, rowIndex, summary, reading: reading ?? readingFromSummary(summary) });
 }
 
 export function hitRect(
@@ -127,10 +141,11 @@ export function hitRect(
   rowIndex?: number,
   summary?: OddSummary,
   markRect?: { x: number; y: number; w: number; h: number },
+  reading?: HitTarget["reading"],
 ): void {
   const hits = canHit(env);
-  if (!hits || !(w > 0) || !(h > 0)) return;
-  hits.push({ shape: "rect", x, y, w, h, match, rowIndex, summary, mark: markRect });
+  if (!hits || !(w > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  hits.push({ shape: "rect", x, y, w, h, match, rowIndex, summary, mark: markRect, reading: reading ?? readingFromSummary(summary) });
 }
 
 /** Annular sector hit target (polar charts, wind rose petals). */
@@ -145,10 +160,11 @@ export function hitArc(
   match: [number, string][],
   rowIndex?: number,
   summary?: OddSummary,
+  reading?: HitTarget["reading"],
 ): void {
   const hits = canHit(env);
-  if (!hits) return;
-  hits.push({ shape: "arc", cx, cy, r0, r1, a0, a1, match, rowIndex, summary });
+  if (!hits || !Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r0) || !Number.isFinite(r1)) return;
+  hits.push({ shape: "arc", cx, cy, r0, r1, a0, a1, match, rowIndex, summary, reading: reading ?? readingFromSummary(summary) });
 }
 
 /** Row matching for a single drawn point: x, then color when present. */

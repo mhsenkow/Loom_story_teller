@@ -80,17 +80,33 @@ export function drawWindRose(
     ctx.fill();
     hitArc(env, cx, cy, 0, r, a0, a1, [[xi, DIR_LABELS[i]!]], undefined, {
       columns: [fieldName(env, xi) || "direction", yi >= 0 ? fieldName(env, yi) : "count"],
-      row: [DIR_LABELS[i]!, formatDataValue(v)],
+      row: [DIR_LABELS[i]!, v],
     });
+    if (!mini && env.opts.showDataLabels && r >= R * 0.25) {
+      const am = (a0 + a1) / 2;
+      const lx = cx + Math.cos(am) * (r * 0.72);
+      const ly = cy + Math.sin(am) * (r * 0.72);
+      ctx.font = oddFont(env, 9, 600);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.strokeStyle = env.ink.bg;
+      ctx.lineWidth = 3;
+      const lbl = formatDataValue(v);
+      ctx.strokeText(lbl, lx, ly);
+      ctx.fillStyle = env.ink.text;
+      ctx.fillText(lbl, lx, ly);
+    }
   });
 
   if (mini) return;
   ctx.font = oddFont(env, 9);
-  ctx.fillStyle = env.ink.muted;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (let i = 0; i < BIN_COUNT; i += 2) {
     const a = -Math.PI / 2 + i * step;
+    const isCardinal = i % 4 === 0;
+    ctx.fillStyle = isCardinal ? env.ink.text : env.ink.muted;
+    ctx.font = oddFont(env, isCardinal ? 10 : 9, isCardinal ? 600 : 400);
     ctx.fillText(DIR_LABELS[i]!, cx + Math.cos(a) * (R + 12), cy + Math.sin(a) * (R + 12));
   }
 }

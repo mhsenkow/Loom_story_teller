@@ -6,6 +6,7 @@ import { fitTextEllipsis } from "../chartLayout";
 import { aggregateAxisTitle, formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
 import { categoryIndex, inkTint, withAlpha } from "../chartInk";
 import { groupSum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import { addDensityCell, densityValue, type DensityCell } from "./densityCells";
 import {
   type OddEnv,
@@ -23,7 +24,12 @@ import {
 export function drawRadialBar(ctx: CanvasRenderingContext2D, rows: unknown[][], env: OddEnv, xi: number, yi: number) {
   if (xi < 0) return "Choose a category for the wheel";
   const how = env.opts.yAggregate ?? (yi >= 0 ? "sum" : "count");
-  const entries = groupSum(rows, xi, yi, how).filter(([, v]) => v > 0).slice(
+  const entries = sortCategoryEntries(
+    groupSum(rows, xi, yi, how).filter(([, v]) => v > 0),
+    env.opts.sortOrder,
+    ([l]) => l,
+    ([, v]) => v,
+  ).slice(
     0,
     env.opts.topN != null ? Math.max(3, Math.min(30, Math.round(env.opts.topN))) : 16,
   );
@@ -124,7 +130,13 @@ export function drawChord(ctx: CanvasRenderingContext2D, rows: unknown[][], env:
   }
   if (!flowsM.size) return "No connections between the two categories";
   const { mini, ink } = env;
-  const nodes = [...nodeTotal.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([n]) => n);
+  const nodeCap = env.opts.topN != null ? Math.max(2, Math.min(30, Math.round(env.opts.topN))) : 14;
+  const nodes = sortCategoryEntries(
+    [...nodeTotal.entries()],
+    env.opts.sortOrder,
+    ([n]) => n,
+    ([, v]) => v,
+  ).slice(0, nodeCap).map(([n]) => n);
   const idx = new Map(nodes.map((n, i) => [n, i]));
   const targetIdx = categoryIndex(rows, ci);
   const sourceSet = new Set(rows.map((r) => String(r[xi])));
@@ -177,7 +189,8 @@ export function drawChord(ctx: CanvasRenderingContext2D, rows: unknown[][], env:
     ctx.textAlign = Math.abs(Math.cos(ang)) < 0.2 ? "center" : right ? "left" : "right";
     ctx.textBaseline = Math.sin(ang) > 0.6 ? "top" : Math.sin(ang) < -0.6 ? "bottom" : "middle";
     const room = right ? env.w - 4 - lx : lx - 4;
-    ctx.fillText(fitTextEllipsis(ctx, n, Math.max(24, Math.min(room, 120))), lx, ly);
+    const text = env.opts.showDataLabels ? `${n} · ${formatDataValue(nodeTotal.get(n)!)}` : n;
+    ctx.fillText(fitTextEllipsis(ctx, text, Math.max(24, Math.min(room, 140))), lx, ly);
   });
   footer.draw(footerTop);
 }

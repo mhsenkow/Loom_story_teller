@@ -2,10 +2,13 @@
 // Loom — Diverging bar chart (left yi / right si from center)
 // =================================================================
 import { formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
+import { fitTextEllipsis } from "../chartLayout";
 import { drawAxisFieldLabels, drawPositionedLabelsX } from "../chartLooks";
 import { inkTint, withAlpha } from "../chartInk";
+import { formatDeltaLabel } from "../deltaCompare";
 import { agg, toNum } from "../oddChartsRec";
 import { chartTypeRamp } from "../chartType";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   fieldName,
@@ -42,22 +45,21 @@ export function drawDivergingBar(
     if (Number.isFinite(rv)) cur.right.push(rv);
   }
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : env.mini ? 8 : 14;
-  const ranked = [...byCat.entries()]
+  const rawRanked = [...byCat.entries()]
     .map(([c, v]) => {
       const left = Math.max(0, agg(v.left, how));
       const right = Math.max(0, agg(v.right, how));
       return { c, left, right, score: left + right, ri: v.ri };
     })
-    .filter((p) => p.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, cap);
+    .filter((p) => p.score > 0);
+  const ranked = sortCategoryEntries(rawRanked, env.opts.sortOrder, (p) => p.c, (p) => p.score).slice(0, cap);
   if (!ranked.length) return "No positive values for diverging bars";
 
   const { mini, ink } = env;
   const leftColor = env.colors[0]!;
   const rightColor = env.colors[1 % env.colors.length]!;
   const base = basePlot(env);
-  const pw = base.right - base.left;
+  const pw = Math.max(16, base.right - base.left);
   ctx.font = oddFont(env, 10);
   const labelW = mini
     ? 6
@@ -86,6 +88,15 @@ export function drawDivergingBar(
       ctx.lineTo(xR, base.bottom);
       ctx.stroke();
     }
+    // Crisp zero baseline spines flanking the center category gutter.
+    ctx.strokeStyle = inkTint(ink, ink.light ? 0.3 : 0.38);
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(leftEdge) + 0.5, base.top);
+    ctx.lineTo(Math.round(leftEdge) + 0.5, base.bottom);
+    ctx.moveTo(Math.round(rightEdge) + 0.5, base.top);
+    ctx.lineTo(Math.round(rightEdge) + 0.5, base.bottom);
+    ctx.stroke();
     drawPositionedLabelsX(
       ctx,
       [
@@ -100,6 +111,7 @@ export function drawDivergingBar(
   }
 
   const fs = chartTypeRamp(env.opts.axisFontSize).tick;
+  const every = Math.max(1, Math.ceil((fs + 2) / bandH));
   ranked.forEach((p, i) => {
     const cy = base.top + (i + 0.5) * bandH;
     const y0 = cy - barH / 2;
@@ -117,12 +129,34 @@ export function drawDivergingBar(
     };
     if (leftW > 0.5) hitRect(env, leftX, y0, leftW, barH, [[xi, p.c]], p.ri, hitTip);
     if (rightW > 0.5) hitRect(env, rightEdge, y0, rightW, barH, [[xi, p.c]], p.ri, hitTip);
-    if (!mini && bandH >= fs + 2) {
+    if (mini) return;
+    ctx.textBaseline = "middle";
+    if (i % every === 0) {
+      ctx.fillStyle = ink.text;
+      ctx.textAlign = "center";
+      ctx.font = oddFont(env, fs);
+      ctx.fillText(fitTextEllipsis(ctx, p.c, Math.max(8, labelW - 8)), mid, cy);
+    }
+    if (env.opts.showDataLabels && barH >= 10) {
+      ctx.font = oddFont(env, 9);
+      ctx.fillStyle = ink.text;
+      const lt = formatDataValue(p.left);
+      const rt = formatDataValue(p.right);
+      ctx.textAlign = "right";
+      if (leftX - ctx.measureText(lt).width - 4 > Math.max(4, base.left - env.pad * 0.4)) {
+        ctx.fillText(lt, leftX - 4, cy);
+      }
+      ctx.textAlign = "left";
+      if (rightX + ctx.measureText(rt).width + 4 < env.w - 4) {
+        ctx.fillText(rt, rightX + 4, cy);
+      }
+    }
+    const deltaLbl = formatDeltaLabel(p.left, p.right, env.opts.deltaDisplay);
+    if (deltaLbl && bandH >= fs * 2 + 6) {
+      ctx.font = oddFont(env, 9, 600);
       ctx.fillStyle = ink.muted;
       ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = oddFont(env, 10);
-      ctx.fillText(p.c, mid, cy);
+      ctx.fillText(fitTextEllipsis(ctx, deltaLbl, Math.max(8, labelW - 8)), mid, cy + (i % every === 0 ? fs * 0.85 : 0));
     }
   });
 

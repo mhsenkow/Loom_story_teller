@@ -12,6 +12,7 @@ import {
   gridLook,
   hitCircle,
   hitRect,
+  oddFont,
   orderedKeys,
   type OddEnv,
 } from "./oddShared";
@@ -82,8 +83,21 @@ export function drawCombo(
     ctx.fillRect(x, y, barW, Math.max(1, h));
     hitRect(env, x, y, barW, Math.max(1, h), [[xi, p.k]], undefined, {
       columns: [fieldName(env, xi), fieldName(env, yi)],
-      row: [p.k, formatDataValue(p.bar)],
+      row: [p.k, p.bar],
     });
+    if (!mini && env.opts.showDataLabels && barW >= 18) {
+      const lbl = formatDataValue(p.bar);
+      ctx.font = oddFont(env, 9);
+      if (ctx.measureText(lbl).width <= barW + 8) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.strokeStyle = env.ink.bg;
+        ctx.lineWidth = 3;
+        ctx.strokeText(lbl, sx(p.pos), Math.max(plot.top + 10, y - 3));
+        ctx.fillStyle = env.ink.text;
+        ctx.fillText(lbl, sx(p.pos), Math.max(plot.top + 10, y - 3));
+      }
+    }
   }
 
   if (lines.length >= 2) {

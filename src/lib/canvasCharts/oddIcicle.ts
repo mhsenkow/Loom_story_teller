@@ -5,6 +5,7 @@ import { formatDataValue } from "../chartAxes";
 import { fitTextEllipsis } from "../chartLayout";
 import { inkOn, withAlpha } from "../chartInk";
 import { agg, toNum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   fieldName,
@@ -49,16 +50,19 @@ export function drawIcicle(
       : env.mini
         ? 24
         : 48;
-  const leaves: Leaf[] = [...leafMap.values()]
-    .map((c) => ({
-      nest: c.nest,
-      leaf: c.leaf,
-      value: c.vals.length ? agg(c.vals, how) : 0,
-      ri: c.ri,
-    }))
-    .filter((l) => l.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, leafCap);
+  const leaves: Leaf[] = sortCategoryEntries(
+    [...leafMap.values()]
+      .map((c) => ({
+        nest: c.nest,
+        leaf: c.leaf,
+        value: c.vals.length ? agg(c.vals, how) : 0,
+        ri: c.ri,
+      }))
+      .filter((l) => l.value > 0),
+    env.opts.sortOrder,
+    (l) => l.leaf,
+    (l) => l.value,
+  ).slice(0, leafCap);
   if (!leaves.length) return "No positive values for icicle tiles";
 
   const nests = new Map<string, Leaf[]>();
@@ -67,9 +71,12 @@ export function drawIcicle(
     list.push(l);
     nests.set(l.nest, list);
   }
-  const nestOrder = [...nests.entries()]
-    .map(([nest, list]) => ({ nest, list, total: list.reduce((a, l) => a + l.value, 0) }))
-    .sort((a, b) => b.total - a.total);
+  const nestOrder = sortCategoryEntries(
+    [...nests.entries()].map(([nest, list]) => ({ nest, list, total: list.reduce((a, l) => a + l.value, 0) })),
+    env.opts.sortOrder,
+    (n) => n.nest,
+    (n) => n.total,
+  );
   const grand = nestOrder.reduce((a, n) => a + n.total, 0) || 1;
 
   const { mini } = env;

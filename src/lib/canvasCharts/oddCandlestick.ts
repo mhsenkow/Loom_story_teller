@@ -11,6 +11,7 @@ import {
   fieldName,
   gridLook,
   hitRect,
+  oddFont,
   orderedKeys,
   type OddEnv,
 } from "./oddShared";
@@ -27,6 +28,9 @@ export function drawCandlestick(
 ): string | void {
   if (xi < 0 || yi < 0) return "Candlestick needs a time column and a close measure";
   const openI = si >= 0 ? si : -1;
+  // Only pull explicit high/low columns into whiskers; never sweep unrelated numeric columns (id, year, volume).
+  const highI = env.columns.findIndex((name, i) => i !== xi && i !== yi && i !== openI && /\b(high|hi|max)\b/i.test(name));
+  const lowI = env.columns.findIndex((name, i) => i !== xi && i !== yi && i !== openI && i !== highI && /\b(low|lo|min)\b/i.test(name));
   const model = orderedKeys(rows, xi, env.mini ? 40 : 80, true);
   if (model.keys.length < 2) return "Candlestick needs at least two time steps";
 
@@ -46,10 +50,13 @@ export function drawCandlestick(
       const o = toNum(r[openI]);
       if (Number.isFinite(o)) b.open.push(o);
     }
-    for (let c = 0; c < env.columns.length; c++) {
-      if (c === xi || c === yi || c === openI) continue;
-      const n = toNum(r[c]);
-      if (Number.isFinite(n)) b.extras.push(n);
+    if (highI >= 0) {
+      const hv = toNum(r[highI]);
+      if (Number.isFinite(hv)) b.extras.push(hv);
+    }
+    if (lowI >= 0) {
+      const lv = toNum(r[lowI]);
+      if (Number.isFinite(lv)) b.extras.push(lv);
     }
   }
 
@@ -66,14 +73,14 @@ export function drawCandlestick(
   });
   if (candles.length < 2) return "Candlestick needs at least two candles";
 
-  const { mini } = env;
+  const { mini, ink } = env;
   const ymin = Math.min(...candles.map((c) => c.lo));
   const ymax = Math.max(...candles.map((c) => c.hi));
   const ys = niceTicks(ymin, ymax, 5, false);
   const plot = basePlot(env);
   const pw = plot.right - plot.left;
   const ph = plot.bottom - plot.top;
-  const bodyW = Math.max(2, Math.min(14, (pw / Math.max(1, candles.length)) * 0.55));
+  const bodyW = Math.max(2, Math.min(16, (pw / Math.max(1, candles.length)) * 0.58));
   const sx = (pos: number) => plot.left + pos * pw;
   const sy = (v: number) => plot.bottom - ((v - ys.min) / (ys.max - ys.min || 1)) * ph;
   const up = env.colors[0]!;
@@ -81,25 +88,34 @@ export function drawCandlestick(
 
   if (!mini) drawChartGrid(ctx, env.w, env.h, plot, gridLook(env), { x: null, y: [ys.min, ys.max] });
 
+  let lastLabelEnd = -Infinity;
   for (const c of candles) {
     const x = sx(c.pos);
     const yOpen = sy(c.open);
     const yClose = sy(c.close);
     const yLo = sy(c.lo);
     const yHi = sy(c.hi);
-    const color = c.close >= c.open ? up : down;
-    ctx.strokeStyle = withAlpha(color, env.alpha);
-    ctx.lineWidth = 1;
+    const bullish = c.close >= c.open;
+    const color = bullish ? up : down;
+    ctx.strokeStyle = withAlpha(color, Math.min(1, env.alpha + 0.1));
+    ctx.lineWidth = mini ? 1 : 1.25;
     ctx.beginPath();
     ctx.moveTo(x, yHi);
     ctx.lineTo(x, yLo);
     ctx.stroke();
     const top = Math.min(yOpen, yClose);
-    const h = Math.max(1, Math.abs(yClose - yOpen));
-    ctx.fillStyle = withAlpha(color, Math.max(0.75, env.alpha));
-    ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+    const rawH = Math.abs(yClose - yOpen);
+    const h = Math.max(1.5, rawH);
+    const bodyLeft = x - bodyW / 2;
+    ctx.fillStyle = withAlpha(color, bullish ? Math.max(0.82, env.alpha) : Math.max(0.75, env.alpha));
+    ctx.fillRect(bodyLeft, top, bodyW, h);
+    if (!mini && bodyW >= 4) {
+      ctx.strokeStyle = withAlpha(bullish ? color : ink.bg, bullish ? 1 : 0.35);
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(bodyLeft, top, bodyW, h);
+    }
     const whisker = c.lo < c.hi;
-    hitRect(env, x - bodyW / 2, Math.min(top, yHi), bodyW, Math.max(h, Math.abs(yHi - yLo)), [[xi, c.k]], undefined, {
+    hitRect(env, bodyLeft, Math.min(top, yHi), bodyW, Math.max(h, Math.abs(yHi - yLo)), [[xi, c.k]], undefined, {
       columns: [
         fieldName(env, xi),
         openI >= 0 ? fieldName(env, openI) : "open",
@@ -113,6 +129,22 @@ export function drawCandlestick(
         ...(whisker ? [formatDataValue(c.lo), formatDataValue(c.hi)] : []),
       ],
     });
+    if (!mini && env.opts.showDataLabels) {
+      const lbl = formatDataValue(c.close);
+      ctx.font = oddFont(env, 9);
+      const tw = ctx.measureText(lbl).width;
+      const lx = Math.max(plot.left + tw / 2, Math.min(plot.right - tw / 2, x));
+      if (lx - tw / 2 > lastLabelEnd + 6 && yHi - 12 >= plot.top - env.pad * 0.4) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.strokeStyle = ink.bg;
+        ctx.lineWidth = 3;
+        ctx.strokeText(lbl, lx, yHi - 3);
+        ctx.fillStyle = ink.text;
+        ctx.fillText(lbl, lx, yHi - 3);
+        lastLabelEnd = lx + tw / 2;
+      }
+    }
   }
 
   if (mini) return;

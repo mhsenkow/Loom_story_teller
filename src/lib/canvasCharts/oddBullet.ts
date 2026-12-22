@@ -4,7 +4,9 @@
 import { formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
 import { drawAxisFieldLabels, drawAxisFrame, drawBandAxisY, drawChartGrid, drawChartTicks } from "../chartLooks";
 import { withAlpha } from "../chartInk";
+import { formatDeltaLabel } from "../deltaCompare";
 import { agg, toNum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   fieldName,
@@ -44,15 +46,15 @@ export function drawBullet(
     }
   }
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : env.mini ? 8 : 14;
-  const ranked = [...byCat.entries()]
+  const rawRanked = [...byCat.entries()]
     .map(([label, v]) => ({
       label,
       value: Math.max(0, agg(v.vals, how)),
       target: v.targets.length ? agg(v.targets, how) : NaN,
       ri: v.ri,
     }))
-    .filter((p) => p.value > 0 || Number.isFinite(p.target))
-    .sort((a, b) => b.value - a.value)
+    .filter((p) => p.value > 0 || Number.isFinite(p.target));
+  const ranked = sortCategoryEntries(rawRanked, env.opts.sortOrder, (p) => p.label, (p) => p.value)
     .slice(0, cap);
   if (!ranked.length) return "No positive values for a bullet chart";
 
@@ -85,12 +87,37 @@ export function drawBullet(
     });
     if (Number.isFinite(p.target)) {
       const tx = sx(p.target);
+      ctx.strokeStyle = env.ink.bg;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(tx, cy - trackH * 0.58);
+      ctx.lineTo(tx, cy + trackH * 0.58);
+      ctx.stroke();
       ctx.strokeStyle = env.ink.text;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(tx, cy - trackH * 0.55);
       ctx.lineTo(tx, cy + trackH * 0.55);
       ctx.stroke();
+    }
+    if (!mini && (env.opts.showDataLabels || (env.opts.deltaDisplay && env.opts.deltaDisplay !== "off")) && band >= 12) {
+      const valText = env.opts.showDataLabels ? formatDataValue(p.value) : "";
+      const deltaText = Number.isFinite(p.target) ? formatDeltaLabel(p.target, p.value, env.opts.deltaDisplay) : null;
+      const text = [valText, deltaText].filter(Boolean).join("  ");
+      if (text) {
+        ctx.font = oddFont(env, 9, 600);
+        const tw = ctx.measureText(text).width;
+        const anchorX = Math.max(plot.left + barW, Number.isFinite(p.target) ? sx(p.target) : plot.left) + 6;
+        if (anchorX + tw <= env.w - 4) {
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.strokeStyle = env.ink.bg;
+          ctx.lineWidth = 3;
+          ctx.strokeText(text, anchorX, cy);
+          ctx.fillStyle = env.ink.text;
+          ctx.fillText(text, anchorX, cy);
+        }
+      }
     }
   });
 

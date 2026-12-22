@@ -2,9 +2,12 @@
 // Loom — Gantt / interval timeline (entity × start → end)
 // =================================================================
 import { formatAxisValue, formatDataValue, niceTicks, type NiceScale } from "../chartAxes";
+import { fitTextEllipsis } from "../chartLayout";
+import { formatDateCell } from "../dateFormat";
 import { drawAxisFieldLabels, drawAxisFrame, drawBandAxisY, drawChartGrid, drawChartTicks, type PlotRect } from "../chartLooks";
-import { categoryIndex, withAlpha } from "../chartInk";
+import { categoryIndex, inkOn, withAlpha } from "../chartInk";
 import { toNum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   drawPanelLegend,
@@ -16,6 +19,12 @@ import {
   type OddEnv,
   toTime,
 } from "./oddShared";
+
+function fmtSpanTime(ms: number): string {
+  if (!Number.isFinite(ms)) return "—";
+  if (Math.abs(ms) >= 1e9) return formatDateCell(new Date(ms).toISOString());
+  return formatDataValue(ms);
+}
 
 function endTime(row: unknown[], yi: number, si: number): number {
   const start = toTime(row[yi]);
@@ -211,13 +220,13 @@ export function drawGantt(
     byLabel.set(s.label, list);
   }
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : 24;
-  const labels = [...byLabel.entries()]
+  const rawLabels = [...byLabel.entries()]
     .map(([label, list]) => ({
       label,
       list,
       weight: list.reduce((a, s) => a + (s.t1 - s.t0), 0),
-    }))
-    .sort((a, b) => b.weight - a.weight)
+    }));
+  const labels = sortCategoryEntries(rawLabels, env.opts.sortOrder, (l) => l.label, (l) => l.weight)
     .slice(0, cap);
 
   const tMin = Math.min(...labels.flatMap((l) => l.list.map((s) => s.t0)));
@@ -289,10 +298,25 @@ export function drawGantt(
         strokeSoftBar(ctx, x0, yBar, segW, barH, corner);
       }
 
+      if (!mini && env.opts.showDataLabels && segW >= 34 && barH >= 10) {
+        ctx.font = oddFont(env, 9);
+        ctx.fillStyle = inkOn(color);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const spanLbl = Math.abs(s.t1 - s.t0) >= 86_400_000
+          ? `${Math.round((s.t1 - s.t0) / 86_400_000)}d`
+          : Math.abs(s.t1 - s.t0) >= 3_600_000
+            ? `${((s.t1 - s.t0) / 3_600_000).toFixed(1)}h`
+            : `${Math.round((s.t1 - s.t0) / 60_000)}m`;
+        ctx.fillText(fitTextEllipsis(ctx, `${s.label} (${spanLbl})`, segW - 8), x0 + 4, cy);
+      }
+
+      const startTxt = fmtSpanTime(s.t0);
+      const endTxt = fmtSpanTime(s.t1);
       hitRect(env, x0, yBar, segW, barH, [[xi, s.label]], s.ri, {
         columns: [fieldName(env, xi), fieldName(env, yi), si >= 0 ? fieldName(env, si) : "End"],
-        row: [s.label, formatDataValue(s.t0), formatDataValue(s.t1)],
-      });
+        row: [s.label, startTxt, endTxt],
+      }, undefined, { label: s.label, value: Math.max(0, s.t1 - s.t0), measure: "duration (ms)" });
     }
   });
 

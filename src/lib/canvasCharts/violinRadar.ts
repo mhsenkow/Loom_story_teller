@@ -318,25 +318,34 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(value);
   }
-  // Steps run in natural order for numbers / dates, otherwise first appearance
-  const cls = classifyKeys([...groups.keys()]);
-  const allKeys = cls.kind !== "band" ? cls.sorted : [...groups.keys()];
-  const keys = allKeys.slice(0, 20);
-  if (keys.length === 0) return;
+  // Steps run in explicit sortOrder, else natural order for numbers / dates, else first appearance.
+  const stepEntries = [...groups.entries()].map(([label, vals]) => ({
+    label,
+    value: aggregateValues(vals.filter((v) => !isNaN(v)), agg),
+  }));
+  const cls = classifyKeys(stepEntries.map((e) => e.label));
+  const orderedSteps =
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(stepEntries, opts.sortOrder, (e) => e.label, (e) => e.value)
+      : cls.kind !== "band"
+        ? cls.sorted.map((k) => stepEntries.find((e) => e.label === k)!).filter(Boolean)
+        : stepEntries;
+  const cap = opts?.topN != null ? clampTopN(opts.topN) : 20;
+  const headSteps = orderedSteps.slice(0, cap);
+  if (headSteps.length === 0) return;
 
   let running = 0;
   const bars: { label: string; start: number; end: number; value: number; total?: boolean; rest?: boolean }[] = [];
-  for (const label of keys) {
-    const val = aggregateValues(groups.get(label)!.filter(v => !isNaN(v)), agg);
-    bars.push({ label, start: running, end: running + val, value: val });
-    running += val;
+  for (const step of headSteps) {
+    bars.push({ label: step.label, start: running, end: running + step.value, value: step.value });
+    running += step.value;
   }
   // Steps past the cap still count toward the Total — fold them into one step
   // instead of silently dropping them from the running sum.
-  const restKeys = allKeys.slice(20);
-  if (restKeys.length) {
-    const val = restKeys.reduce((sum, k) => sum + aggregateValues(groups.get(k) ?? [], agg), 0);
-    bars.push({ label: `Other (${restKeys.length})`, start: running, end: running + val, value: val, rest: true });
+  const restSteps = orderedSteps.slice(cap);
+  if (restSteps.length) {
+    const val = restSteps.reduce((sum, s) => sum + s.value, 0);
+    bars.push({ label: `Other (${restSteps.length})`, start: running, end: running + val, value: val, rest: true });
     running += val;
   }
   bars.push({ label: "Total", start: 0, end: running, value: running, total: true });
@@ -388,12 +397,16 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
     }
     if (opts?.showDataLabels && band >= 26) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = canvasThemeMuted(opts);
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.font = axisFont(opts, 10);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
       const sign = !bar.total && bar.value > 0 ? "+" : "";
-      ctx.fillText(sign + formatDataValue(bar.value), cx, top - 3);
+      const text = sign + formatDataValue(bar.value);
+      if (ctx.measureText(text).width <= band + 4) {
+        const placeAbove = bar.total ? (bar.value >= 0) !== flip : (bar.value >= 0) !== flip;
+        ctx.textAlign = "center";
+        ctx.textBaseline = placeAbove ? "bottom" : "top";
+        ctx.fillText(text, cx, placeAbove ? Math.max(rect.top + 10, top - 3) : Math.min(rect.bottom - 10, bottom + 3));
+      }
     }
     pushHit(opts, {
       shape: "rect", x: rect.left + i * band, y: rect.top, w: band, h: rect.bottom - rect.top,
@@ -406,7 +419,7 @@ export function renderFullWaterfall(ctx: CanvasRenderingContext2D, rows: unknown
   });
   ctx.globalAlpha = 1;
   ctx.textBaseline = "alphabetic";
-  if (ys.min < 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
+  if (ys.min <= 0 && ys.max >= 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
   drawChartTicks(ctx, 0, 1, ys.min, ys.max, w, h, rect, opts, { x: false });
   drawBandAxisX(ctx, bars.map((b) => b.label), centers, band, w, h, rect, opts, "nominal");
   setLegend(opts, [
@@ -498,12 +511,16 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
       drawHead(row, X(value), cy, dotR, color);
       if (opts?.showDataLabels) {
         ctx.globalAlpha = 1;
-        ctx.fillStyle = canvasThemeMuted(opts);
+        ctx.fillStyle = canvasThemeText(opts);
         ctx.font = axisFont(opts);
         const tipRight = (value >= 0) !== reverse;
         ctx.textAlign = tipRight ? "left" : "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(formatDataValue(value), X(value) + (tipRight ? dotR + 4 : -(dotR + 4)), cy);
+        const lx = X(value) + (tipRight ? dotR + 4 : -(dotR + 4));
+        const txt = formatDataValue(value);
+        if (tipRight ? lx + ctx.measureText(txt).width <= w - 4 : lx - ctx.measureText(txt).width >= rect.left - gutter + 2) {
+          ctx.fillText(txt, lx, cy);
+        }
       }
       pushHit(opts, {
         shape: "rect", x: rect.left, y: cy - bandH / 2, w: rect.right - rect.left, h: bandH,
@@ -514,6 +531,7 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
     ctx.globalAlpha = 1;
     ctx.textBaseline = "alphabetic";
     lollipopLegend();
+    if (xs.min <= 0 && xs.max >= 0) drawZeroLine(ctx, X(0), rect.top, X(0), rect.bottom, opts);
     drawChartTicks(ctx, xs.min, xs.max, 0, 1, w, h, rect, opts, { y: false });
     drawBandAxisY(ctx, entries.map((e) => e.label), centers, bandH, rect.left - 8, gutter - 10, opts);
     return;
@@ -546,12 +564,15 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
     drawHead(row, cx, Y(value), dotR, color);
     if (opts?.showDataLabels) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = canvasThemeMuted(opts);
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.font = axisFont(opts, 10);
-      const tipAtLow = (value >= 0) !== reverse;
-      ctx.textAlign = "center";
-      ctx.textBaseline = tipAtLow ? "bottom" : "top";
-      ctx.fillText(formatDataValue(value), cx, Y(value) + (tipAtLow ? -(dotR + 3) : dotR + 3));
+      const txt = formatDataValue(value);
+      if (ctx.measureText(txt).width <= band + 2) {
+        const tipAtLow = (value >= 0) !== reverse;
+        ctx.textAlign = "center";
+        ctx.textBaseline = tipAtLow ? "bottom" : "top";
+        ctx.fillText(txt, cx, Y(value) + (tipAtLow ? -(dotR + 3) : dotR + 3));
+      }
     }
     pushHit(opts, {
       shape: "rect", x: rect.left + i * band, y: rect.top, w: band, h: rect.bottom - rect.top,
@@ -562,7 +583,7 @@ export function renderFullLollipop(ctx: CanvasRenderingContext2D, rows: unknown[
   ctx.globalAlpha = 1;
   ctx.textBaseline = "alphabetic";
   lollipopLegend();
-  if (ys.min < 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
+  if (ys.min <= 0 && ys.max >= 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
   drawChartTicks(ctx, 0, 1, ys.min, ys.max, w, h, rect, opts, { x: false });
   drawBandAxisX(ctx, entries.map((e) => e.label), centers, band, w, h, rect, opts, "nominal");
 }

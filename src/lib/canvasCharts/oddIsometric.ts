@@ -9,6 +9,7 @@ import { resolveIsoFloorOrient } from "../isoOrient";
 import { toNum, groupSum } from "../oddChartsRec";
 import { drawProjectedAxis, type AxisLabelBox } from "../projectedAxis";
 import { resolveLayoutDirection } from "../chartSupport";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   drawPanelLegend,
@@ -25,7 +26,12 @@ import {
 export function drawIsoBars(ctx: CanvasRenderingContext2D, rows: unknown[][], env: OddEnv, xi: number, yi: number) {
   if (xi < 0) return "Isometric bars need a category column";
   const how = env.opts.yAggregate ?? (yi >= 0 ? "sum" : "count");
-  const entries = groupSum(rows, xi, yi, how).filter(([, v]) => v > 0).slice(
+  const entries = sortCategoryEntries(
+    groupSum(rows, xi, yi, how).filter(([, v]) => v > 0),
+    env.opts.sortOrder,
+    ([l]) => l,
+    ([, v]) => v,
+  ).slice(
     0,
     env.opts.topN != null ? Math.max(3, Math.min(30, Math.round(env.opts.topN))) : 12,
   );

@@ -16,7 +16,7 @@ import { chartTypeRamp } from "../chartType";
 import { type ChartSortOrder, type YAggregateOption } from "../recommendations";
 import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
-import { canvasThemeMuted } from "./chartTheme";
+import { canvasThemeMuted, canvasThemeText } from "./chartTheme";
 import { fillMaterialPath } from "./material";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { DEFAULT_COLORS } from "./shared";
@@ -212,7 +212,7 @@ export function renderFullBar(
       }
     }
     ctx.globalAlpha = 1;
-    if (scale.min < 0) {
+    if (scale.min <= 0 && scale.max >= 0) {
       if (horizontal) drawZeroLine(ctx, M(0), bounds.top, M(0), bounds.bottom, opts);
       else drawZeroLine(ctx, bounds.left, M(0), bounds.right, M(0), opts);
     }
@@ -391,13 +391,13 @@ export function renderFullBar(
     if (showDataLabels) {
       const lbl = formatDataValue(val);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = axisLabelColor;
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.font = axisFont(opts, 10);
       if (ctx.measureText(lbl).width <= band + 2) {
         ctx.textAlign = "center";
         const tipAtLow = (val >= 0) !== reverse;
         ctx.textBaseline = tipAtLow ? "bottom" : "top";
-        ctx.fillText(lbl, cx, tipAtLow ? top - 3 : top + bh + 3);
+        ctx.fillText(lbl, cx, tipAtLow ? Math.max(rect.top + 10, top - 3) : Math.min(rect.bottom - 10, top + bh + 3));
       }
     }
     pushHit(opts, {
@@ -410,7 +410,7 @@ export function renderFullBar(
   });
   ctx.globalAlpha = 1;
   ctx.textBaseline = "alphabetic";
-  if (scale.min < 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
+  if (scale.min <= 0 && scale.max >= 0) drawZeroLine(ctx, rect.left, Y(0), rect.right, Y(0), opts);
   const evCfg = opts?.analysis;
   const keyCls = classifyKeys(entries.map((e) => e[0]));
   if (evCfg?.events?.some((e) => e.visible) && keyCls.kind !== "band" && keyCls.values.length >= 2) {

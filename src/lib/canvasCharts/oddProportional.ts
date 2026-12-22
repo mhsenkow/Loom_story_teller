@@ -6,6 +6,7 @@ import { fitTextEllipsis } from "../chartLayout";
 import { aggregateAxisTitle, formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
 import { drawSwatchRow, inkTint, type SwatchEntry } from "../chartInk";
 import { groupSum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   type OddEnv,
   oddFont,
@@ -21,7 +22,12 @@ import {
 export function drawWaffle(ctx: CanvasRenderingContext2D, rows: unknown[][], env: OddEnv, xi: number, yi: number) {
   if (xi < 0) return "Choose a category for the waffle";
   const how = env.opts.yAggregate ?? (yi >= 0 ? "sum" : "count");
-  let entries = groupSum(rows, xi, yi, how).filter(([, v]) => v > 0);
+  let entries = sortCategoryEntries(
+    groupSum(rows, xi, yi, how).filter(([, v]) => v > 0),
+    env.opts.sortOrder,
+    ([l]) => l,
+    ([, v]) => v,
+  );
   if (!entries.length) return "Nothing positive to split into 100 cells";
   const { mini, ink } = env;
   const maxCats = env.opts.topN != null
@@ -118,7 +124,12 @@ export function drawWaffle(ctx: CanvasRenderingContext2D, rows: unknown[][], env
 export function drawIsotype(ctx: CanvasRenderingContext2D, rows: unknown[][], env: OddEnv, xi: number, yi: number) {
   if (xi < 0) return "Choose a category for the unit chart";
   const how = env.opts.yAggregate ?? (yi >= 0 ? "sum" : "count");
-  const entries = groupSum(rows, xi, yi, how).filter(([, v]) => v > 0).slice(
+  const entries = sortCategoryEntries(
+    groupSum(rows, xi, yi, how).filter(([, v]) => v > 0),
+    env.opts.sortOrder,
+    ([l]) => l,
+    ([, v]) => v,
+  ).slice(
     0,
     env.opts.topN != null ? Math.max(3, Math.min(20, Math.round(env.opts.topN))) : (env.mini ? 5 : 8),
   );

@@ -8,6 +8,7 @@ import { aggregateAxisTitle, formatAxisValue, formatDataValue, niceTicks } from 
 import { drawAxisFieldLabels, drawAxisFrame, drawBandAxisY, drawChartGrid, drawChartTicks, type PlotRect } from "../chartLooks";
 import { categoryIndex, inkTint, radiusFromPointSize, rampColor, sequentialStops, withAlpha, type SwatchEntry } from "../chartInk";
 import { toNum, agg, jitter } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import { chartTypeRamp } from "../chartType";
 import {
   type OddEnv, basePlot, dot, drawPanelLegend, fieldName,
@@ -580,7 +581,7 @@ export function drawErrorBars(ctx: CanvasRenderingContext2D, rows: unknown[][], 
     g.ris.push(i);
   });
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : 20;
-  const stats = [...groups.entries()]
+  const rawStats = [...groups.entries()]
     .map(([k, g]) => {
       const n = g.vals.length;
       const mean = g.vals.reduce((a, b) => a + b, 0) / n;
@@ -589,8 +590,8 @@ export function drawErrorBars(ctx: CanvasRenderingContext2D, rows: unknown[][], 
       return { k, n, mean, lo: mean - half, hi: mean + half, vals: g.vals, ris: g.ris, ri: g.ri };
     })
     .sort((a, b) => b.n - a.n)
-    .slice(0, cap)
-    .sort((a, b) => b.mean - a.mean);
+    .slice(0, cap);
+  const stats = sortCategoryEntries(rawStats, env.opts.sortOrder, (s) => s.k, (s) => s.mean);
   if (!stats.length) return "No numeric values per group";
   const { mini, ink } = env;
   const all = stats.flatMap((s) => [s.lo, s.hi, ...(mini ? [] : s.vals)]);

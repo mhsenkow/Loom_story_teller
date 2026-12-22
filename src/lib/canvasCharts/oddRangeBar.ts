@@ -5,6 +5,7 @@ import { formatAxisValue, formatDataValue, niceTicks } from "../chartAxes";
 import { drawAxisFieldLabels, drawAxisFrame, drawBandAxisY, drawChartGrid, drawChartTicks } from "../chartLooks";
 import { withAlpha } from "../chartInk";
 import { agg, toNum } from "../oddChartsRec";
+import { sortCategoryEntries } from "./bar";
 import {
   basePlot,
   fieldName,
@@ -42,14 +43,14 @@ export function drawRangeBar(
     if (Number.isFinite(hi)) cur.hi.push(hi);
   }
   const cap = env.opts.topN != null ? Math.max(2, Math.min(40, Math.round(env.opts.topN))) : env.mini ? 8 : 16;
-  const ranked = [...byCat.entries()]
+  const rawRanked = [...byCat.entries()]
     .map(([label, v]) => {
       const lo = agg(v.lo, how);
       const hi = agg(v.hi, how);
       return { label, lo: Math.min(lo, hi), hi: Math.max(lo, hi), ri: v.ri };
     })
-    .filter((p) => Number.isFinite(p.lo) && Number.isFinite(p.hi))
-    .sort((a, b) => b.hi - a.hi)
+    .filter((p) => Number.isFinite(p.lo) && Number.isFinite(p.hi));
+  const ranked = sortCategoryEntries(rawRanked, env.opts.sortOrder, (p) => p.label, (p) => p.hi)
     .slice(0, cap);
   if (!ranked.length) return "No finite low–high pairs found";
 
@@ -88,7 +89,22 @@ export function drawRangeBar(
     hitRect(env, x0, cy - hBar / 2, x1 - x0, hBar, [[xi, p.label]], p.ri, {
       columns: [fieldName(env, xi), fieldName(env, yi), fieldName(env, si)],
       row: [p.label, formatDataValue(p.lo), formatDataValue(p.hi)],
-    });
+    }, undefined, { label: p.label, value: p.hi - p.lo, measure: "range" });
+    if (!mini && env.opts.showDataLabels && band >= 12) {
+      const lbl = `${formatDataValue(p.lo)}–${formatDataValue(p.hi)}`;
+      ctx.font = oddFont(env, 9);
+      const tw = ctx.measureText(lbl).width;
+      const lx = x1 + 6;
+      if (lx + tw <= env.w - 4) {
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.strokeStyle = env.ink.bg;
+        ctx.lineWidth = 3;
+        ctx.strokeText(lbl, lx, cy);
+        ctx.fillStyle = env.ink.text;
+        ctx.fillText(lbl, lx, cy);
+      }
+    }
   });
 
   if (mini) return;

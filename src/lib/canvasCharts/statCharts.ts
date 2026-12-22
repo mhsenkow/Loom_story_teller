@@ -329,10 +329,14 @@ export function renderFullDumbbell(
     g.start.push(a);
     g.end.push(b);
   }
-  const entries = [...groups.entries()]
-    .map(([label, g]) => ({ label, start: aggregateValues(g.start, agg), end: aggregateValues(g.end, agg) }))
-    .sort((a, b) => Math.abs(b.end - b.start) - Math.abs(a.end - a.start))
-    .slice(0, 20);
+  const rawEntries = [...groups.entries()]
+    .map(([label, g]) => ({ label, start: aggregateValues(g.start, agg), end: aggregateValues(g.end, agg) }));
+  const sortedEntries =
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(rawEntries, opts.sortOrder, (e) => e.label, (e) => e.end - e.start)
+      : rawEntries.sort((a, b) => Math.abs(b.end - b.start) - Math.abs(a.end - a.start));
+  const limit = opts?.topN != null ? clampTopN(opts.topN) : 20;
+  const entries = sortedEntries.slice(0, limit);
   if (entries.length === 0) return;
 
   let minV = Infinity;
@@ -359,9 +363,19 @@ export function renderFullDumbbell(
   const centers: number[] = [];
 
   const deltaMode = opts?.deltaDisplay ?? "off";
+  const showLabels = !!opts?.showDataLabels;
   entries.forEach((e, i) => {
     const cy = rect.top + (i + 0.5) * bandH;
     centers.push(cy);
+    // Faint horizontal guide rule connecting category gutter to dumbbell stem.
+    ctx.strokeStyle = canvasThemeBorder(opts);
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rect.left, cy);
+    ctx.lineTo(rect.right, cy);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     const x0 = X(e.start);
     const x1 = X(e.end);
     // Arrow from start → end: reads direction without a legend lookup (Plot's arrow chart).
@@ -402,7 +416,7 @@ export function renderFullDumbbell(
     if (deltaLbl && bandH >= 12) {
       ctx.globalAlpha = 1;
       ctx.font = axisFont(opts, 9);
-      ctx.fillStyle = canvasThemeMuted(opts);
+      ctx.fillStyle = canvasThemeText(opts);
       ctx.textBaseline = "middle";
       const midX = (x0 + x1) / 2;
       const preferRight = x1 >= x0;
@@ -412,6 +426,23 @@ export function renderFullDumbbell(
       else {
         ctx.textAlign = "center";
         ctx.fillText(deltaLbl, midX, cy - dotR - 6);
+      }
+    } else if (showLabels && bandH >= 14) {
+      ctx.globalAlpha = 1;
+      ctx.font = axisFont(opts, 9);
+      ctx.fillStyle = canvasThemeText(opts);
+      ctx.textBaseline = "middle";
+      const aLbl = formatDataValue(e.start);
+      const bLbl = formatDataValue(e.end);
+      const leftVal = x0 <= x1 ? { x: x0, lbl: aLbl } : { x: x1, lbl: bLbl };
+      const rightVal = x0 <= x1 ? { x: x1, lbl: bLbl } : { x: x0, lbl: aLbl };
+      ctx.textAlign = "right";
+      if (leftVal.x - dotR - 4 - ctx.measureText(leftVal.lbl).width >= rect.left) {
+        ctx.fillText(leftVal.lbl, leftVal.x - dotR - 4, cy);
+      }
+      ctx.textAlign = "left";
+      if (rightVal.x + dotR + 4 + ctx.measureText(rightVal.lbl).width <= rect.right) {
+        ctx.fillText(rightVal.lbl, rightVal.x + dotR + 4, cy);
       }
     }
     pushHit(opts, {
