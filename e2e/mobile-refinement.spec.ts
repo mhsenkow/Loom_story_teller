@@ -37,7 +37,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       const intervals = page.getByLabel("Forecast preview intervals");
       await intervals.fill(""); await expect(intervals).toHaveValue("");
       await intervals.fill("51"); await intervals.press("Tab"); await expect(intervals).toHaveValue("50");
-      await page.getByText("Line forecast overlays and events", { exact: true }).click();
+      await page.getByText("Forecast overlays and events", { exact: true }).click();
       await page.getByRole("button", { name: "About forecast", exact: true }).click();
       const explanation = page.getByRole("dialog", { name: "Compare forecast methods" });
       await expect(explanation).toBeVisible();
@@ -80,7 +80,7 @@ test("software-keyboard viewport keeps the phone sheet above the keyboard", asyn
   });
   const panel = page.locator("#loom-detail-panel");
   await expect.poll(async () => (await panel.boundingBox())!.y + (await panel.boundingBox())!.height).toBeLessThanOrEqual(361);
-  const close = panel.getByRole("button", { name: "Close", exact: true });
+  const close = panel.getByRole("button", { name: "Close detail panel", exact: true }).last();
   await expect(close).toBeInViewport();
   await close.click();
   await expect(panel).toHaveCount(0);

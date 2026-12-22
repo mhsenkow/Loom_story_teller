@@ -9,6 +9,7 @@ import { formatTooltipNumber } from "../chartTooltip";
 import type { YAggregateOption } from "../recommendations";
 import { clampTopN } from "../chartFacets";
 import type { ChartRenderOpts } from "../chartRenderTypes";
+import { sortCategoryEntries } from "./bar";
 import { aggregateValues, fieldLabel, pushHit, setLegend, valueTitle } from "./plumbing";
 import { chartFont, chartTypeRamp } from "../chartType";
 import { canvasThemeBg, canvasThemeMuted, canvasThemeText } from "./chartTheme";
@@ -50,7 +51,7 @@ export function renderFullSunburst(
     }
   }
 
-  const outerEntries = [...outerGroups.entries()]
+  const rawOuter = [...outerGroups.entries()]
     .map(([label, innerMap]) => {
       const outerVals = [...innerMap.values()].flatMap((n) => n.vals);
       const children = [...innerMap.entries()]
@@ -65,9 +66,12 @@ export function renderFullSunburst(
         children,
       };
     })
-    .filter((e) => e.total > 0)
-    .sort((a, b) => b.total - a.total)
-    .slice(0, opts?.topN != null ? clampTopN(opts.topN) : 20);
+    .filter((e) => e.total > 0);
+  const outerEntries = (
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(rawOuter, opts.sortOrder, (e) => e.label, (e) => e.total)
+      : rawOuter.sort((a, b) => b.total - a.total)
+  ).slice(0, opts?.topN != null ? clampTopN(opts.topN) : 20);
   if (outerEntries.length === 0) return;
 
   const grandTotal = outerEntries.reduce((s, e) => s + e.total, 0);

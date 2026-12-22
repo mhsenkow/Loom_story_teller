@@ -148,6 +148,11 @@ describe("CHART_EXTRA_SPECS and CATEGORIES_SORTABLE_KINDS", () => {
       "icicle",
       "alluvial",
       "chord",
+      "pie",
+      "sunburst",
+      "treemap",
+      "forceBubble",
+      "radar",
     ] as const) {
       expect(CATEGORIES_SORTABLE_KINDS.has(kind), kind).toBe(true);
     }
@@ -159,11 +164,6 @@ describe("CHART_EXTRA_SPECS and CATEGORIES_SORTABLE_KINDS", () => {
       "hexbin",
       "bump",
       "wordCloud",
-      "radar",
-      "pie",
-      "treemap",
-      "sunburst",
-      "forceBubble",
       "voronoiTreemap",
     ] as const) {
       expect(CATEGORIES_SORTABLE_KINDS.has(nonSortable), nonSortable).toBe(false);

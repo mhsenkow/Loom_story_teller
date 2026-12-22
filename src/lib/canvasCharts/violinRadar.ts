@@ -140,7 +140,19 @@ export function renderFullRadar(
   }
   if (numericAxes.length < 3) return;
   const measureIdx = new Set(preferMeasureAxes(numericAxes.map((a) => a.idx), columnNames));
-  const axes = numericAxes.filter((a) => measureIdx.has(a.idx)).slice(0, 8);
+  const rawAxes = numericAxes.filter((a) => measureIdx.has(a.idx)).slice(0, 8);
+  const axes =
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(
+          rawAxes,
+          opts.sortOrder,
+          (a) => a.name,
+          (a) => {
+            const vals = rows.map((r) => chartNumber(r[a.idx])).filter((v) => !isNaN(v));
+            return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
+          },
+        )
+      : rawAxes;
   const n = axes.length;
 
   const ranges = axes.map(a => numRange(rows, a.idx));

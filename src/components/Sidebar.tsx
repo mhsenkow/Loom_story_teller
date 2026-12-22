@@ -7,7 +7,10 @@
 import dynamic from "next/dynamic";
 import { requestHelp, requestWhatsNew } from "@/lib/appEvents";
 import { formatNumber } from "@/lib/format";
-import { ShareTargetIngest } from "@/components/ShareTargetIngest";
+const ShareTargetIngest = dynamic(
+  () => import("@/components/ShareTargetIngest").then((m) => m.ShareTargetIngest),
+  { ssr: false },
+);
 import { FilesView } from "@/components/sidebar/FilesView";
 import { useSidebarController } from "@/components/sidebar/useSidebarController";
 

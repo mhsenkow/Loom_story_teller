@@ -17,7 +17,9 @@ for (const kind of ["bar", "line", "scatter", "scatter3d", "dataCube"]) {
     const notes = page.getByRole("dialog").filter({ has: page.getByText("New in Loom", { exact: true }) });
     if (await notes.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) await notes.getByRole("button", { name: "Close", exact: true }).click();
     const analyze = page.getByRole("tab", { name: "Analyze", exact: true });
-    if (!(await analyze.isVisible())) await page.getByRole("button", { name: /^Edit( chart)?$/ }).click();
+    if (!(await analyze.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false))) {
+      await page.getByRole("button", { name: /^(Edit( chart)?|Open chart panel)$/ }).first().click();
+    }
     await analyze.click();
     const card = page.getByRole("region", { name: "Chart anomaly detection" });
     await card.getByLabel("Chart anomaly threshold").fill("1");

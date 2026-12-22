@@ -1,5 +1,6 @@
 // Desktop / mobile chart tool rails and scatter mode bar (LOOM-141).
 "use client";
+import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import {
   CellIconBtn,
@@ -15,8 +16,13 @@ import {
 import type { ChartRecommendation } from "@/lib/recommendations";
 import type { ChartAspectId } from "@/lib/chartViewport";
 import { useLoomStore } from "@/lib/store";
+import { getActiveChartTweaks } from "@/lib/chartSupport";
 import { ChartSocialRail } from "./ChartSocialRail";
-import { AiStylizeDialog } from "@/components/AiStylizeDialog";
+
+const AiStylizeDialog = dynamic(
+  () => import("@/components/AiStylizeDialog").then((m) => m.AiStylizeDialog),
+  { ssr: false },
+);
 
 const QUICK_ASPECTS: { id: ChartAspectId; label: string }[] = [
   { id: "free", label: "Free" },
@@ -24,28 +30,6 @@ const QUICK_ASPECTS: { id: ChartAspectId; label: string }[] = [
   { id: "square", label: "1:1" },
   { id: "9:16", label: "9:16" },
 ];
-
-function countActiveTweaks(c: ChartRecommendation | null): number {
-  if (!c) return 0;
-  return [
-    c.topN != null,
-    c.groupInto != null,
-    !!c.yScale && c.yScale !== "linear",
-    !!c.rollingWindow,
-    !!c.seriesNormalize,
-    !!c.comparePrevious,
-    !!c.sortOrder && c.sortOrder !== "auto",
-    !!c.timeWindow && c.timeWindow !== "all",
-    !!c.residualOverlay,
-    !!c.anomalyHighlight,
-    !!c.rowField,
-    !!c.y2Field,
-    c.bumpMode === "delta",
-    !!c.wordCloudMode && c.wordCloudMode !== "cloud",
-    !!c.deltaDisplay && c.deltaDisplay !== "off",
-    !!c.pyramidScaleMode && c.pyramidScaleMode !== "auto",
-  ].filter(Boolean).length;
-}
 
 function IconAiStylize(): ReactNode {
   return (
@@ -162,7 +146,9 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
   const activeChart = useLoomStore((s) => s.activeChart);
   const setPanelTab = useLoomStore((s) => s.setPanelTab);
   const setPanelOpen = useLoomStore((s) => s.setPanelOpen);
-  const tweakCount = countActiveTweaks(activeChart);
+  const tweakCount = activeChart
+    ? getActiveChartTweaks(activeChart).length + (activeChart.rowField ? 1 : 0) + (activeChart.y2Field ? 1 : 0)
+    : 0;
 
   const quickFraming = (
     <div
@@ -283,7 +269,9 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
       </CellIconBtn>
     </ChartCellRail>
   );
-  const stylizeDialog = <AiStylizeDialog open={stylizeOpen} onClose={() => setStylizeOpen(false)} />;
+  const stylizeDialog = stylizeOpen ? (
+    <AiStylizeDialog open={stylizeOpen} onClose={() => setStylizeOpen(false)} />
+  ) : null;
 
   if (orientation === "horizontal") {
     return (

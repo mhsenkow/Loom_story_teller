@@ -3,7 +3,9 @@
 // (extracted from ChartView.tsx — LOOM-141 / LOOM-142)
 // =================================================================
 
+import { resolveChartCompareMode } from "../recs/types";
 import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
+import { buildComparePlan } from "./compareMode";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
 import { buildXModel, classifyKeys, formatDataValue, linear, niceTicks } from "../chartAxes";
 import { contrastingInk } from "../chartLayout";
@@ -46,7 +48,7 @@ export function renderFullLine(
   const agg: YAggregateOption = yi < 0 ? "count" : (opts?.yAggregate ?? "mean");
   const rect = plotOf(w, h, pad, opts);
   let span = rect.right - rect.left;
-  const comparePrev = !!opts?.comparePrevious;
+  const comparePrev = resolveChartCompareMode(opts ?? {}) !== "off";
 
   // Series in first-appearance order; cap at the 10 largest so the legend stays readable
   const seriesRows = new Map<string, unknown[][]>();
@@ -124,23 +126,19 @@ export function renderFullLine(
     });
   }
 
-  // Earlier half of the X domain as a dashed overlay (same series, first 50% of keys)
-  if (comparePrev && model.keys.length >= 4) {
-    const mid = Math.floor(model.keys.length / 2);
-    const earlierKeys = model.keys.slice(0, mid);
-    const laterKeys = model.keys.slice(mid);
+  // Prior-period comparison (half / YoY / MoM / WoW) as a dashed overlay
+  const comparePlan = buildComparePlan(model.keys, opts);
+  if (comparePlan) {
     const prevOverlay = data.filter(s => !s.compare)
       .map((s) => ({
-        name: `${s.name || "series"} (earlier)`,
-        pts: earlierKeys
-          .map((key, i) => {
-            const laterKey = laterKeys[i];
-            if (!laterKey) return null;
-            const pt = s.pts.find((p) => p.key === key);
+        name: `${s.name || "series"} (${comparePlan.suffix})`,
+        pts: comparePlan.pairs
+          .map((pair) => {
+            const pt = s.pts.find((p) => p.key === pair.fromKey);
             if (!pt) return null;
-            const tLater = posOf.get(laterKey);
+            const tLater = posOf.get(pair.toKey);
             if (tLater == null) return null;
-            return { ...pt, key: laterKey, t: tLater };
+            return { ...pt, key: pair.toKey, t: tLater };
           })
           .filter((p): p is NonNullable<typeof p> => p != null),
         compare: true as const,

@@ -186,6 +186,11 @@ export const CATEGORIES_SORTABLE_KINDS: ReadonlySet<ChartKind> = new Set([
   "icicle",
   "alluvial",
   "chord",
+  "pie",
+  "sunburst",
+  "treemap",
+  "forceBubble",
+  "radar",
 ]);
 
 export const TRAIL_ENTITY_KINDS: ReadonlySet<ChartKind> = new Set(["globeTrail", "arcMap"]);

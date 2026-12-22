@@ -4,6 +4,7 @@
 // =================================================================
 
 import { chartNumber } from "../chartNumbers";
+import { sortCategoryEntries } from "./bar";
 import { aggregateValues, fieldLabel, pushHit, setLegend, valueTitle } from "./plumbing";
 import { formatDataValue } from "../chartAxes";
 import { clampTopN } from "../chartFacets";
@@ -69,11 +70,14 @@ export function renderFullTreemap(ctx: CanvasRenderingContext2D, rows: unknown[]
     const v = agg === "count" ? 1 : chartNumber(r[yi]);
     if (!isNaN(v)) groups.get(k)!.vals.push(v);
   }
-  const entries = [...groups.entries()]
+  const rawEntries = [...groups.entries()]
     .map(([label, g]) => ({ label, value: aggregateValues(g.vals, agg), cat: g.cat }))
-    .filter(e => e.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, opts?.topN != null ? clampTopN(opts.topN) : 40);
+    .filter(e => e.value > 0);
+  const entries = (
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(rawEntries, opts.sortOrder, (e) => e.label, (e) => e.value)
+      : rawEntries.sort((a, b) => b.value - a.value)
+  ).slice(0, opts?.topN != null ? clampTopN(opts.topN) : 40);
   if (entries.length === 0) return;
 
   const catMap = new Map<string, number>();
@@ -163,11 +167,14 @@ export function renderFullForceBubble(ctx: CanvasRenderingContext2D, rows: unkno
     if (!isNaN(v)) groups.get(k)!.vals.push(v);
   }
 
-  const entries = [...groups.entries()]
+  const rawBubbles = [...groups.entries()]
     .map(([label, g]) => ({ label, value: aggregateValues(g.vals, agg), cat: g.cat }))
-    .filter(e => e.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, opts?.topN != null ? clampTopN(opts.topN) : 50);
+    .filter(e => e.value > 0);
+  const entries = (
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(rawBubbles, opts.sortOrder, (e) => e.label, (e) => e.value)
+      : rawBubbles.sort((a, b) => b.value - a.value)
+  ).slice(0, opts?.topN != null ? clampTopN(opts.topN) : 50);
   if (entries.length === 0) return;
 
   const catMap = new Map<string, number>();

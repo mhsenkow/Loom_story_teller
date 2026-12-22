@@ -16,6 +16,7 @@ import { chartTypeRamp } from "../chartType";
 import { type ChartSortOrder, type YAggregateOption } from "../recommendations";
 import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { axisFont, barPath, drawZeroLine, labelGutter, widestText } from "./axisHelpers";
+import { buildComparePlan } from "./compareMode";
 import { canvasThemeMuted, canvasThemeText } from "./chartTheme";
 import { fillMaterialPath } from "./material";
 import { aggregateValues, fieldLabel, plotOf, pushHit, setLegend, valueTitle } from "./plumbing";
@@ -248,18 +249,15 @@ export function renderFullBar(
   }
   const n = entries.length;
   const vals = entries.map((e) => e[1]);
-  // Ordered bars: ghost the earlier half onto the later half (same contract as line/area).
-  const ghostCompare =
-    !!opts?.comparePrevious && bm.ordered && n >= 4
-      ? (() => {
-          const mid = Math.floor(n / 2);
-          return entries.slice(0, mid).map((e, i) => ({
-            at: mid + i,
-            fromLabel: e[0],
-            val: e[1],
-          })).filter((g) => g.at < n);
-        })()
-      : [];
+  // Ordered bars: ghost the prior comparison period (half / YoY / MoM / WoW) onto matching bars.
+  const comparePlan = bm.ordered ? buildComparePlan(entries.map((e) => e[0]), opts) : null;
+  const ghostCompare = comparePlan
+    ? comparePlan.pairs.map((p) => ({
+        at: p.toIdx,
+        fromLabel: p.fromKey,
+        val: entries[p.fromIdx]![1],
+      }))
+    : [];
   let vMin = Math.min(0, ...vals, ...ghostCompare.map((g) => g.val));
   let vMax = Math.max(0, ...vals, ...ghostCompare.map((g) => g.val));
   if (opts?.sharedValueDomain) {
@@ -275,10 +273,10 @@ export function renderFullBar(
       : { columns: [xName, vTitle, "Rows"], row: [label, formatTooltipNumber(val), formatTooltipNumber(rowsIn)] };
   };
   if (colorByCategory) setLegend(opts, []);
-  if (ghostCompare.length) {
+  if (ghostCompare.length && comparePlan) {
     setLegend(opts, [
       { label: vTitle, color: cols[0]! },
-      { label: "Earlier half", color: axisLabelColor },
+      { label: comparePlan.label, color: axisLabelColor },
     ]);
   }
 

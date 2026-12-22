@@ -16,7 +16,10 @@ import type { DashboardSlot, DashboardLayoutTemplate, ViewMode } from "@/lib/sto
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { DetailPanel } from "@/components/DetailPanel";
-import { PreviewFooter } from "@/components/PreviewFooter";
+const PreviewFooter = dynamic(
+  () => import("@/components/PreviewFooter").then((m) => m.PreviewFooter),
+  { ssr: false },
+);
 import { ThemeApplicator } from "@/components/ThemeApplicator";
 import { WebServiceWorker } from "@/components/WebServiceWorker";
 const DeployMismatchBanner = dynamic(
@@ -57,10 +60,6 @@ const NeoSpaceIngest = dynamic(
   { ssr: false },
 );
 import { createGitHubIssue, getGitHubNewIssueUrl, isTauri, openExternalUrl } from "@/lib/tauri";
-import {
-  captureChartViewPreview,
-  captureStoryDashboardPreviews,
-} from "@/lib/captureStoryPreviews";
 import { endShareReadyAspect } from "@/lib/shareReadySession";
 import { exitChartFocus, onFullscreenChange, toggleChartFocus } from "@/lib/chartFocus";
 import { SegThumb } from "@/components/SegThumb";
@@ -349,6 +348,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
             disabled={!!previewCapture}
             onClick={async () => {
               setToast("Recapturing all chart previews…");
+              const { captureStoryDashboardPreviews } = await import("@/lib/captureStoryPreviews");
               await captureStoryDashboardPreviews(active.id);
             }}
             className="text-xs min-h-9 px-2.5 rounded-md border border-loom-border text-loom-muted hover:text-loom-text hover:bg-loom-elevated disabled:opacity-50"
@@ -635,6 +635,7 @@ function DashboardCanvas({ onCollapse }: { onCollapse: () => void }) {
                           onClick={async () => {
                             setRetryingId(slot.viewId);
                             try {
+                              const { captureChartViewPreview } = await import("@/lib/captureStoryPreviews");
                               const ok = await captureChartViewPreview(slot.viewId);
                               useLoomStore.getState().setDashboardsExpanded(true);
                               setToast(ok ? "Preview updated" : "Preview failed — open chart and try again");

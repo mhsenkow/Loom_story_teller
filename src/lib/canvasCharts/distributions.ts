@@ -14,6 +14,7 @@ import { computeAnalysis, drawAnalysisLayers } from "./analysisLayers";
 import { type SeriesNormalize, type YScaleKind, normalizeSeriesValues, rollingMean, scaleDomain, scaleY, stackSignedSeriesMasked } from "../dsTransforms";
 import { type YAggregateOption } from "../recommendations";
 import { drawXModelAxis, drawZeroLine, labelGutter, timeBuckets } from "./axisHelpers";
+import { buildComparePlan } from "./compareMode";
 import { applyLineDash, drawSmoothLine, encodingNorm, jitter, numRange } from "./primitives";
 import { DEFAULT_COLORS } from "./shared";
 import { canvasThemeBg, canvasThemeBorder, canvasThemeText } from "./chartTheme";
@@ -371,13 +372,14 @@ export function renderFullArea(
     }
     overlayPts.push({ label: opts?.fieldNames?.[y2Idx] ?? "Comparison series", pts });
   }
-  if (opts?.comparePrevious && model.keys.length >= 4 && series.length === 1) {
-    const mid = Math.floor(model.keys.length / 2);
-    const pts = numericValues[0]!
-      .slice(0, mid)
-      .map((v, i) => ({ ki: mid + i, v }))
-      .filter((p) => hasData[0]![p.ki - mid]);
-    overlayPts.push({ label: "Earlier half", pts });
+  if (series.length === 1) {
+    const comparePlan = buildComparePlan(model.keys, opts);
+    if (comparePlan) {
+      const pts = comparePlan.pairs
+        .filter((p) => hasData[0]![p.fromIdx])
+        .map((p) => ({ ki: p.toIdx, v: numericValues[0]![p.fromIdx]! }));
+      if (pts.length) overlayPts.push({ label: comparePlan.label, pts });
+    }
   }
 
   // A single series may dip below zero; stacked series stack their positive parts

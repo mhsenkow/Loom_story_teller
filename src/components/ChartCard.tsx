@@ -12,6 +12,8 @@ import { useChartTheme } from "@/components/useChartTheme";
 import { resolveThemeChartStyle } from "@/lib/themeChartStyle";
 import type { ChartVisualOverrides } from "@/lib/chartVisualTypes";
 import { useEffect, useRef, useCallback, useMemo } from "react";
+import { getActiveChartTweaks } from "@/lib/chartSupport";
+import { resolveChartCompareMode, type ChartCompareMode } from "@/lib/recs/types";
 import type { ChartRecommendation } from "@/lib/recommendations";
 import type { QueryResult } from "@/lib/store";
 import {
@@ -267,6 +269,7 @@ export function ChartCard({
         axisFontSize,
         topN,
         comparePrevious: !!rec.comparePrevious,
+        compareMode: rec.compareMode ?? null,
         yAggregate: rec.yAggregate ?? null,
         yScale: rec.yScale ?? "linear",
         barStackMode: rec.barStackMode ?? null,
@@ -459,13 +462,26 @@ export function ChartCard({
             {KIND_LABELS[rec.kind] ?? rec.kind}
           </span>
         )}
-        {(rec.comparePrevious || (rec.yScale && rec.yScale !== "linear") || rec.topN != null) && (
-          <span
-            className="absolute top-1 right-1 z-[1] max-w-[58%] truncate px-1.5 py-px text-2xs font-medium rounded loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label border border-loom-border/60"
-          >
-            {rec.comparePrevious ? "vs earlier" : rec.yScale === "log" ? "Log Y" : rec.yScale === "symlog" ? "Symlog Y" : `Top ${rec.topN}`}
-          </span>
-        )}
+        {(() => {
+          const mode = resolveChartCompareMode(rec);
+          const cue =
+            mode === "yoy" ? "YoY"
+            : mode === "mom" ? "MoM"
+            : mode === "wow" ? "WoW"
+            : mode === "half" ? "Prev ½"
+            : rec.yScale === "log" ? "Log Y"
+            : rec.yScale === "symlog" ? "Symlog Y"
+            : rec.topN != null ? `Top ${rec.topN}`
+            : null;
+          if (!cue) return null;
+          return (
+            <span
+              className="absolute top-1 right-1 z-[1] max-w-[58%] truncate px-1.5 py-px text-2xs font-medium rounded loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label border border-loom-border/60"
+            >
+              {cue}
+            </span>
+          );
+        })()}
       </div>
       <div className={`flex flex-col gap-0.5 text-left ${hero ? "px-4 py-3" : micro ? "px-2 py-1.5" : compact ? "px-2 py-1.5" : "px-2.5 py-2"}`}>
         {(!compact || hero) && !micro && (
@@ -483,111 +499,52 @@ export function ChartCard({
         )}
         <p className={`font-medium text-loom-text leading-tight transition-colors group-hover:text-loom-accent ${hero ? "text-sm line-clamp-2" : micro || compact ? "text-2xs line-clamp-2" : "text-xs line-clamp-2"}`}>{rec.title}</p>
         {!micro && (!compact || hero) && rec.subtitle && <p className={`text-loom-label/90 ${hero ? "text-xs line-clamp-2" : "text-2xs truncate"}`}>{rec.subtitle}</p>}
-        {(micro || (!compact || hero)) &&
-          (rec.rowField ||
-            rec.topN ||
+        {(micro || (!compact || hero)) && (() => {
+          const tweaks = getActiveChartTweaks(rec);
+          const hasAny =
+            rec.rowField ||
             rec.y2Field ||
-            rec.comparePrevious ||
-            rec.rollingWindow ||
-            rec.seriesNormalize ||
-            (rec.yScale && rec.yScale !== "linear") ||
-            rec.residualOverlay ||
-            rec.anomalyHighlight ||
-            rec.bumpMode === "delta" ||
-            (rec.wordCloudMode && rec.wordCloudMode !== "cloud") ||
+            tweaks.length > 0 ||
             rec.kind === "pareto" ||
-            rec.kind === "corrMatrix" ||
-            (rec.timeWindow && rec.timeWindow !== "all")) && (
-          <div className="flex flex-wrap gap-1 mt-0.5">
-            {rec.rowField && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label truncate max-w-full">
-                {micro ? `× ${rec.rowField}` : `Facet · ${rec.rowField}`}
-              </span>
-            )}
-            {rec.topN != null && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                Top {rec.topN}
-              </span>
-            )}
-            {rec.y2Field && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label truncate max-w-full">
-                vs {rec.y2Field}
-              </span>
-            )}
-            {rec.comparePrevious && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                vs earlier
-              </span>
-            )}
-            {rec.rollingWindow && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                roll {rec.rollingWindow}
-              </span>
-            )}
-            {rec.seriesNormalize === "index100" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                index 100
-              </span>
-            )}
-            {rec.seriesNormalize === "zscore" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                z-score
-              </span>
-            )}
-            {rec.yScale && rec.yScale !== "linear" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                {rec.yScale} Y
-              </span>
-            )}
-            {rec.residualOverlay && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                residuals
-              </span>
-            )}
-            {rec.anomalyHighlight && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                anomalies
-              </span>
-            )}
-            {rec.bumpMode === "delta" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                Δ rank
-              </span>
-            )}
-            {rec.wordCloudMode === "compare" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                Compare
-              </span>
-            )}
-            {rec.wordCloudMode === "grid" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                Grid
-              </span>
-            )}
-            {rec.kind === "pareto" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                80/20
-              </span>
-            )}
-            {rec.kind === "corrMatrix" && (
-              <span
-                className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label"
-                title={
-                  (rec.corrMethod ?? "pearson") === "spearman"
-                    ? "Spearman rank correlation — robust to outliers; differs from Pearson on linear relationships"
-                    : "Pearson linear correlation — ranks and outliers can disagree with Spearman"
-                }
-              >
-                {(rec.corrMethod ?? "pearson") === "spearman" ? "Spearman ρ" : "Pearson r"}
-              </span>
-            )}
-            {rec.timeWindow && rec.timeWindow !== "all" && (
-              <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
-                {rec.timeWindow}
-              </span>
-            )}
-          </div>
-        )}
+            rec.kind === "corrMatrix";
+          if (!hasAny) return null;
+          return (
+            <div className="flex flex-wrap gap-1 mt-0.5">
+              {rec.rowField && (
+                <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label truncate max-w-full">
+                  {micro ? `× ${rec.rowField}` : `Facet · ${rec.rowField}`}
+                </span>
+              )}
+              {rec.y2Field && (
+                <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label truncate max-w-full">
+                  vs {rec.y2Field}
+                </span>
+              )}
+              {tweaks.map((t) => (
+                <span key={t.id} className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
+                  {t.label}
+                </span>
+              ))}
+              {rec.kind === "pareto" && (
+                <span className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label">
+                  80/20
+                </span>
+              )}
+              {rec.kind === "corrMatrix" && (
+                <span
+                  className="text-2xs px-1 py-px rounded border border-loom-border/80 text-loom-label"
+                  title={
+                    (rec.corrMethod ?? "pearson") === "spearman"
+                      ? "Spearman rank correlation — robust to outliers; differs from Pearson on linear relationships"
+                      : "Pearson linear correlation — ranks and outliers can disagree with Spearman"
+                  }
+                >
+                  {(rec.corrMethod ?? "pearson") === "spearman" ? "Spearman ρ" : "Pearson r"}
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </button>
   );
@@ -631,6 +588,7 @@ type PaintArgs = {
   axisFontSize: number;
   topN: number | null;
   comparePrevious: boolean;
+  compareMode?: ChartCompareMode | null;
   yAggregate: YAggregateOption | null;
   yScale: YScaleKind;
   barStackMode?: "grouped" | "stacked" | "percent" | null;
@@ -683,6 +641,8 @@ function thumbRenderOpts(a: PaintArgs, miniChrome = false): ChartRenderOpts {
     lineWidth: a.themeStyle.lineWidth,
     barCornerRadius: a.themeStyle.barCornerRadius,
     topN: a.topN,
+    comparePrevious: a.comparePrevious,
+    compareMode: a.compareMode ?? undefined,
     layoutDirection: a.layoutDirection,
     sortOrder: a.sortOrder ?? undefined,
     focusedSeries: a.focusedSeries ?? undefined,
@@ -783,6 +743,7 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
       yScale: a.yScale,
       yUnit: a.yUnit ?? undefined,
       comparePrevious: a.comparePrevious,
+      compareMode: a.compareMode ?? undefined,
       rollingWindow: a.rollingWindow,
       seriesNormalize: a.seriesNormalize,
       anomalyHighlight: a.anomalyHighlight,
@@ -821,6 +782,7 @@ function paintKind(ctx: CanvasRenderingContext2D, rows: unknown[][], a: PaintArg
       yScale: a.yScale,
       yUnit: a.yUnit ?? undefined,
       comparePrevious: a.comparePrevious,
+      compareMode: a.compareMode ?? undefined,
       rollingWindow: a.rollingWindow,
       seriesNormalize: a.seriesNormalize,
       focusedSeries: a.focusedSeries ?? undefined,

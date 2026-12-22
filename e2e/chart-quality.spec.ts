@@ -59,10 +59,10 @@ for (const viewport of [
       await expect(sections.getByRole("tab", { name: "Fields", exact: true })).toBeFocused();
       await page.locator("#loom-y-agg").selectOption("count");
       await expect(page.locator("#loom-y-agg")).toHaveValue("count");
-      await page.getByRole("button", { name: "↶ Undo", exact: true }).click();
+      await page.getByRole("button", { name: /^Undo(:| chart edit$)/ }).click();
       await expect(page.locator("#loom-y-agg")).toHaveValue("sum");
       if (viewport.width < 768) {
-        await panel.getByRole("button", { name: "Close", exact: true }).click();
+        await panel.getByRole("button", { name: "Close detail panel", exact: true }).last().click();
         await expect(panel).toHaveCount(0);
         await expect(share).toBeInViewport();
       }

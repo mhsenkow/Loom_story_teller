@@ -23,7 +23,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 568 
           await notes.getByRole("button", { name: "Close", exact: true }).click();
         }
         const zoom = camera.getByLabel("Camera zoom", { exact: true });
-        await camera.getByRole("button", { name: "Zoom in 3D", exact: true }).click();
+        await camera.getByRole("button", { name: "Zoom in, 3D camera", exact: true }).click();
         await expect(zoom).toHaveText("120%");
         await camera.getByRole("button", { name: "Reset 3D camera", exact: true }).click();
         await expect(zoom).toHaveText("100%");

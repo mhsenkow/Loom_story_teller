@@ -7,6 +7,7 @@
 import type { PlotRect } from "./chartLooks";
 import type { HitTarget } from "./chartTooltip";
 import type { ChartSortOrder, YAggregateOption } from "./recommendations";
+import type { ChartCompareMode } from "./recs/types";
 
 export interface ChartRenderOpts {
   /** Category sort order for bar, lollipop, pareto, funnel, pyramid. */
@@ -99,6 +100,7 @@ export interface ChartRenderOpts {
   topN?: number | null;
   y2Field?: string | null;
   comparePrevious?: boolean | null;
+  compareMode?: ChartCompareMode | null;
   rollingWindow?: 7 | 30 | null;
   yScale?: "linear" | "log" | "symlog" | null;
   seriesNormalize?: "index100" | "zscore" | null;

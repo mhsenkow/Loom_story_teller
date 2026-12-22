@@ -11,6 +11,7 @@ import { contrastingInk, densityAwarePointMarks, fitTextEllipsis } from "../char
 import { type ChartRenderOpts } from "../chartRenderTypes";
 import { formatTooltipNumber } from "../chartTooltip";
 import { type YAggregateOption } from "../recommendations";
+import { sortCategoryEntries } from "./bar";
 import { widestText } from "./axisHelpers";
 import { drawAxisTicks, drawEmojiMark, drawGridLines, drawMark, numRange } from "./primitives";
 import { DEFAULT_COLORS } from "./shared";
@@ -44,7 +45,11 @@ export function renderFullPie(ctx: CanvasRenderingContext2D, rows: unknown[][], 
   const cols = opts?.colors ?? DEFAULT_COLORS;
   const alpha = opts?.opacity ?? 0.9;
   const agg: YAggregateOption = yi < 0 ? "count" : (opts?.yAggregate ?? "sum");
-  const entries = pieSlices(rows, xi, yi, agg);
+  const baseEntries = pieSlices(rows, xi, yi, agg);
+  const entries =
+    opts?.sortOrder && opts.sortOrder !== "auto"
+      ? sortCategoryEntries(baseEntries, opts.sortOrder, (e) => e.label, (e) => e.value)
+      : baseEntries;
   const total = entries.reduce((s, e) => s + e.value, 0);
   if (total === 0) return;
   const fontFamily = opts?.fontFamily ?? "Inter";

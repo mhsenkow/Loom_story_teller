@@ -661,7 +661,10 @@ describe("chartExtraSpecs & chartCapabilities catalog consistency QA", () => {
     for (const kind of CATEGORIES_SORTABLE_KINDS) {
       expect(allKindSet.has(kind), `Unknown sortable kind: ${kind}`).toBe(true);
       const caps = chartCapabilities(kind);
-      expect(caps.xChannel, `Sortable kind ${kind} lacks xChannel`).toBe(true);
+      // radar sorts numeric spoke axes rather than an xChannel category.
+      if (kind !== "radar") {
+        expect(caps.xChannel, `Sortable kind ${kind} lacks xChannel`).toBe(true);
+      }
     }
     for (const kind of TRAIL_ENTITY_KINDS) {
       expect(allKindSet.has(kind), `Unknown trail kind: ${kind}`).toBe(true);

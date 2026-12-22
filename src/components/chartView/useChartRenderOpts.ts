@@ -158,6 +158,7 @@ export function useChartRenderOpts(args: UseChartRenderOptsArgs): ChartRenderOpt
       topN: activeChart?.topN ?? undefined,
       y2Field: activeChart?.y2Field ?? undefined,
       comparePrevious: activeChart?.comparePrevious ?? undefined,
+      compareMode: activeChart?.compareMode ?? undefined,
       rollingWindow: activeChart?.rollingWindow ?? undefined,
       yScale: activeChart?.yScale ?? undefined,
       seriesNormalize: activeChart?.seriesNormalize ?? undefined,

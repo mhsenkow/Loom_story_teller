@@ -3,7 +3,17 @@
 // =================================================================
 
 import type { ChartRecommendation } from "./recommendations";
+import { resolveChartCompareMode } from "./recs/types";
 import type { HitTarget } from "./chartTooltip";
+
+function compareReadingPhrase(chart: ChartRecommendation): string {
+  const mode = resolveChartCompareMode(chart);
+  if (mode === "yoy") return " Includes year-over-year (YoY) comparison overlay.";
+  if (mode === "mom") return " Includes month-over-month (MoM) comparison overlay.";
+  if (mode === "wow") return " Includes week-over-week (WoW) comparison overlay.";
+  if (mode === "half") return " Includes prior-period comparison overlay.";
+  return "";
+}
 
 /** Synthesize lightweight hit/reading entries from scatter bounds (used when WebGPU owns drawing). */
 export function scatterHitsFromBounds(
@@ -199,7 +209,7 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
         group.sort((a, b) => a.data.order! - b.data.order!);
       }
     }
-    const compareNote = chart.comparePrevious ? " Includes prior-period comparison overlay." : "";
+    const compareNote = compareReadingPhrase(chart);
     const context = `${measure} · ${points.length.toLocaleString()} plotted values. Based on the visible chart, after filters and transformations.${compareNote}`;
     const guide = `Read ${chart.xField} from left to right. Higher positions mean larger values. A change between the first and last points does not describe every change in between.`;
     if (groups.size > 1) {
@@ -360,7 +370,7 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
   }
   return {
     headline,
-    context: `${measure} · ${points.length.toLocaleString()} ${noun} shown. Based on the visible chart, after filters and aggregation.${chart.comparePrevious ? " Includes prior-period comparison." : ""}`,
+    context: `${measure} · ${points.length.toLocaleString()} ${noun} shown. Based on the visible chart, after filters and aggregation.${compareReadingPhrase(chart)}`,
     guide,
     facts: [fact(tied > 1 ? "Joint highest" : chart.kind === "histogram" ? "Busiest range" : "Highest", high), ...(low !== high ? [fact("Lowest", low)] : []), ...extraFacts],
   };
