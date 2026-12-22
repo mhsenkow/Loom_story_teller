@@ -310,12 +310,23 @@ function ShareSheetBody() {
     const cached = sizeBlobs.current.get(key);
     const promise = cached
       ? Promise.resolve(cached)
-      : import("@/lib/capturePlatformPng").then(({ capturePlatformPng }) =>
-          capturePlatformPng("ig-portrait", { supersample: useLoomStore.getState().exportSupersample === 2 ? 2 : 1 }),
-        );
+      : import("@/lib/capturePlatformPng")
+          .then(({ capturePlatformPng }) =>
+            capturePlatformPng("ig-portrait", { supersample: useLoomStore.getState().exportSupersample === 2 ? 2 : 1 }),
+          )
+          .then((b) => {
+            if (b) sizeBlobs.current.set(key, b);
+            return b;
+          });
     portraitRef.current = { key, promise };
     return promise;
   }, []);
+
+  // Pre-warm the 4:5 portrait render once destinations open on touch devices so
+  // tapping LinkedIn invokes navigator.share() inside the live user gesture.
+  useEffect(() => {
+    if (destinations && systemFirst) void portraitCapture().catch(() => null);
+  }, [destinations, systemFirst, portraitCapture]);
 
   // ---- Words: insight, caption, alt, source --------------------------------
   const sourceLabel = useMemo(() => cleanSourceLabel(selectedFile), [selectedFile]);
@@ -926,36 +937,95 @@ function ShareSheetBody() {
     return isCapacitor();
   };
 
-  /** LinkedIn link card: the share-offsite composer unfurls our og card; caption on the clipboard. */
+  /** LinkedIn link card: open the share-offsite composer synchronously (avoid popup blockers), copy caption in parallel. */
   const openLinkedInCard = () => {
     if (!link) return;
+    const href = linkedInShareHref(link);
+    // Launch on the click tick on web before any clipboard await expires user activation.
+    const openedSync = !desktopApp ? window.open(href, "_blank", "noopener,noreferrer") : null;
     void (async () => {
       if (caption) await copyTextToClipboard(caption);
-      const opened = await openExternal(linkedInShareHref(link));
+      const opened = desktopApp ? await openExternal(href) : Boolean(openedSync) || isCapacitor();
       setToast(opened ? "LinkedIn opened — paste the caption above the link card" : "Couldn’t open LinkedIn — caption copied");
     })();
   };
 
   /**
-   * LinkedIn image post. Phones: the system sheet with the 4:5 image (LinkedIn's
-   * app takes image + text). Desktop: copy the image, open the composer, paste.
+   * LinkedIn image post.
+   * - Phones: use pre-warmed 4:5 blob synchronously inside the click gesture,
+   *   keep `files + text` (no separate `url` field first — LinkedIn's mobile
+   *   share extension frequently drops or fails posts with both `files` and
+   *   `url`), and handle `blocked` / `unsupported` explicitly.
+   * - Desktop: open the composer synchronously before awaiting clipboard write
+   *   so popup blockers never swallow LinkedIn.
    */
   const openLinkedInImage = () => {
     if (!blob) return;
+    const linkedInUrl = "https://www.linkedin.com/feed/?shareActive=true";
+    const text = postText(caption, link);
     if (systemFirst && canSystemShare) {
-      void (async () => {
-        const img = (await portraitCapture().catch(() => null)) ?? blob;
-        const file = new File([img], filename("-linkedin"), { type: "image/png" });
-        const data = buildImageShareAttempts({ file, title: headline, caption, url: link });
-        const outcome = await shareWithFallback(data);
-        if (outcome === "blocked") setPending({ label: "Send the image to LinkedIn", data });
-      })();
+      const key = sharePreviewKeyFromStore("ig-portrait");
+      const cached = key ? sizeBlobs.current.get(key) : undefined;
+      const makeAttempts = (img: Blob): { file: File; data: ShareData[] } => {
+        const file = new File([img], filename("-linkedin"), { type: img.type || "image/png" });
+        const data: ShareData[] = [
+          { files: [file], ...(text ? { text } : {}) },
+          { files: [file] },
+          ...(link ? [{ title: headline || file.name, text: caption.trim() || headline, url: link }] : []),
+        ];
+        return { file, data };
+      };
+      const fallbackSaveAndOpen = async (img: Blob, name: string) => {
+        const saved = await downloadBlob(img, name);
+        if (text) await copyTextToClipboard(text);
+        if (saved !== "cancelled") {
+          void openExternal(link ? linkedInShareHref(link) : linkedInUrl);
+        }
+        setToast(
+          saved === "downloaded" || saved === "shared"
+            ? "Image saved and caption copied — attach it in LinkedIn"
+            : saved === "cancelled"
+              ? ""
+              : "Couldn’t open LinkedIn share sheet — caption copied",
+        );
+      };
+      const finishOutcome = async (outcome: Awaited<ReturnType<typeof shareWithFallback>>, img: Blob, file: File, data: ShareData[]) => {
+        if (outcome === "blocked") {
+          setPending({ label: "Send the image to LinkedIn", data, fallback: () => fallbackSaveAndOpen(img, file.name) });
+          setToast("Tap “Send the image to LinkedIn” to finish");
+        } else if (outcome === "unsupported") {
+          await fallbackSaveAndOpen(img, file.name);
+        }
+      };
+      if (cached) {
+        const { file, data } = makeAttempts(cached);
+        void shareWithFallback(data).then((outcome) => finishOutcome(outcome, cached, file, data));
+      } else {
+        void (async () => {
+          const img = (await portraitCapture().catch(() => null)) ?? blob;
+          const { file, data } = makeAttempts(img);
+          const outcome = await shareWithFallback(data);
+          await finishOutcome(outcome, img, file, data);
+        })();
+      }
       return;
     }
     if (!canCopyImage) {
-      setToast("This browser can’t copy images — use Save image, then attach it in LinkedIn");
+      void (async () => {
+        const saved = await downloadBlob(blob, filename("-linkedin"));
+        if (text) await copyTextToClipboard(text);
+        const opened = await openExternal(link ? linkedInShareHref(link) : linkedInUrl);
+        setToast(
+          saved === "downloaded"
+            ? opened
+              ? "Image saved and caption copied — attach it in LinkedIn"
+              : "Image saved and caption copied — open LinkedIn to post"
+            : "This browser can’t copy images — use Save image, then attach it in LinkedIn",
+        );
+      })();
       return;
     }
+    const openedSync = !desktopApp ? window.open(linkedInUrl, "_blank", "noopener,noreferrer") : null;
     const png = portraitCapture().then((b) => b ?? blob);
     let write: Promise<void>;
     try {
@@ -965,13 +1035,14 @@ function ShareSheetBody() {
     }
     void (async () => {
       const ok = await write.then(() => true, () => false);
-      const opened = await openExternal("https://www.linkedin.com/feed/?shareActive=true");
+      if (!ok && text) await copyTextToClipboard(text);
+      const opened = desktopApp ? await openExternal(linkedInUrl) : Boolean(openedSync) || isCapacitor();
       setToast(
         ok
           ? opened
             ? "Image copied — paste into the post, then add the caption"
             : "Image copied — open LinkedIn and paste it into a post"
-          : "Couldn’t copy the image — use Save image, then attach it in LinkedIn",
+          : "Couldn’t copy the image — caption copied; use Save image, then attach it in LinkedIn",
       );
     })();
   };

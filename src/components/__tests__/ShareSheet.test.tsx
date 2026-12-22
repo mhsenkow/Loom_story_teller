@@ -201,3 +201,26 @@ it("shows Retry instead of letterboxing when the card falls back", async () => {
   await waitFor(() => expect(renderActiveLinkCard).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText(/Card fell back/)).toBeNull());
 });
+
+it("opens LinkedIn link card synchronously on click before copying caption", async () => {
+  const order: string[] = [];
+  vi.mocked(window.open).mockImplementation(() => {
+    order.push("open");
+    return {} as Window;
+  });
+  vi.mocked(copyTextToClipboard).mockImplementation(async () => {
+    order.push("copy");
+    return true;
+  });
+  const where = await openDestinations();
+  const cardBtn = within(where).getByRole("button", { name: /LinkedIn link card/ });
+  await waitFor(() => expect(cardBtn).not.toBeDisabled());
+  fireEvent.click(cardBtn);
+  expect(order[0]).toBe("open");
+  expect(window.open).toHaveBeenCalledWith(
+    expect.stringContaining("https://www.linkedin.com/sharing/share-offsite/?url="),
+    "_blank",
+    "noopener,noreferrer",
+  );
+  await waitFor(() => expect(copyTextToClipboard).toHaveBeenCalled());
+});
