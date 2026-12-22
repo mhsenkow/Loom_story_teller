@@ -12,6 +12,8 @@ import {
 } from "./recs/columns";
 import type { ChartRecommendation, YAggregateOption } from "./recs/types";
 import type { ColumnInfo } from "./queryTypes";
+import { ART_CHART_KINDS, isArtChartKind } from "./artChartKinds";
+import { encodingHintsForArtKinds, galleryFitArtKinds } from "./discoverArtKindFit";
 
 /** Gallery kinds whose encoding and fit gates live here (includes vectorMap). */
 export const NEW_DISCOVER_GALLERY_KINDS = [
@@ -27,6 +29,8 @@ export const NEW_DISCOVER_GALLERY_KINDS = [
   "windRose",
   "icicle",
   "vectorMap",
+  // Art kinds: picks + gates in discoverArtKindFit.ts (one candidate each).
+  ...ART_CHART_KINDS,
 ] as const;
 
 export type NewDiscoverGalleryKind = (typeof NEW_DISCOVER_GALLERY_KINDS)[number];
@@ -137,6 +141,7 @@ export function encodingHintsForNewKinds(
   context: DiscoverNewKindContext,
 ): DiscoverNewKindEncodingHint | null {
   if (!isNewDiscoverGalleryKind(kind)) return null;
+  if (isArtChartKind(kind)) return encodingHintsForArtKinds(kind, columns, context);
 
   const { turn, measures, categories, smallCategories, time, lon, lat } = context;
   const nomSmall = nomInRange(smallCategories.length ? smallCategories : categories, 2, 40);
@@ -342,6 +347,7 @@ export function galleryFitNewKinds(
   h: GalleryFitNewKindHelpers,
 ): boolean {
   if (!isNewDiscoverGalleryKind(chart.kind)) return true;
+  if (isArtChartKind(chart.kind)) return galleryFitArtKinds(chart, h);
 
   const dX = h.distinct(chart.xField);
   const perGroup = h.n / Math.max(1, dX);

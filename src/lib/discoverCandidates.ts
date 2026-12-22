@@ -459,6 +459,16 @@ export function galleryKindFit(
       case "windRose":
       case "icicle":
       case "vectorMap":
+      case "meadow":
+      case "bakedPie":
+      case "stainedGlass":
+      case "constellation":
+      case "treeRings":
+      case "crossStitch":
+      case "inkWash":
+      case "skyline":
+      case "solarSystem":
+      case "bookshelf":
         return galleryFitNewKinds(chart, {
           distinct,
           avgLabelLen,

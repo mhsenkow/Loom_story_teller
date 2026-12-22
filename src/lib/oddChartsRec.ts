@@ -8,6 +8,7 @@ import { VIZ_CATEGORICAL } from "./chartPalettes";
 import { recRandom } from "./seededRandom";
 import { inferColumnType } from "./columnClassify";
 import { isMeasureColumn } from "./recs/columns";
+import { ART_CHART_KINDS, ART_CHART_LABELS } from "./artChartKinds";
 
 export const ODD_CHART_KINDS = [
   "bucketField",
@@ -51,6 +52,7 @@ export const ODD_CHART_KINDS = [
   "fan",
   "windRose",
   "icicle",
+  ...ART_CHART_KINDS,
 ] as const;
 
 export type OddChartKind = (typeof ODD_CHART_KINDS)[number];
@@ -97,6 +99,7 @@ export const ODD_CHART_KIND_OPTIONS: { value: OddChartKind; label: string }[] = 
   { value: "fan", label: "Fan chart" },
   { value: "windRose", label: "Wind rose" },
   { value: "icicle", label: "Icicle" },
+  ...ART_CHART_KINDS.map((value) => ({ value, label: ART_CHART_LABELS[value] })),
 ];
 
 export function isOddChartKind(kind: string): kind is OddChartKind {
@@ -124,6 +127,16 @@ export const ODD_NON_CARTESIAN = new Set<string>([
   "alluvial",
   "windRose",
   "icicle",
+  // Pictorial art kinds draw their own frame (no edge axes) — inkWash keeps the plot gutter for brush ticks.
+  "meadow",
+  "bakedPie",
+  "stainedGlass",
+  "constellation",
+  "treeRings",
+  "crossStitch",
+  "skyline",
+  "solarSystem",
+  "bookshelf",
 ]);
 
 export interface OddRenderOpts {
@@ -512,6 +525,32 @@ export function oddChartDataSupport(
       return nom.length >= 1
         ? { ok: true, reason: "" }
         : { ok: false, reason: "Need a category column" };
+    // ---- art kinds -------------------------------------------------------
+    case "bakedPie":
+    case "solarSystem":
+      return nomN(2, 40).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40)" };
+    case "stainedGlass":
+    case "skyline":
+    case "bookshelf":
+    case "meadow":
+      return nomN(2, 60).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–60)" };
+    case "crossStitch":
+      return nomN(2, 40).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40)" };
+    case "constellation":
+      return num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need ≥2 numeric columns" };
+    case "treeRings":
+    case "inkWash":
+      return (time.length > 0 || nom.length > 0) && num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a time/order column + numeric" };
     default:
       return { ok: false, reason: "Unknown odd chart" };
   }
@@ -774,6 +813,67 @@ export function getOddRandomEncoding(
       const y = num.length ? pick(num)! : null;
       return { xField: leaf.name, yField: y?.name ?? null, colorField: nest?.name ?? null };
     }
+    // ---- art kinds -------------------------------------------------------
+    case "bakedPie":
+    case "solarSystem": {
+      const x = pick(nomN(2, 12)) ?? pick(nomN(2, 40));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: null };
+    }
+    case "stainedGlass": {
+      const x = pick(nomN(2, 30)) ?? pick(nomN(2, 60));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: null };
+    }
+    case "skyline":
+    case "bookshelf": {
+      const x = pick(nomN(2, 30)) ?? pick(nomN(2, 60));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const second = y && recRandom() > 0.5 ? pick(num.filter((c) => c.name !== y.name)) ?? null : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: null, sizeField: second?.name ?? null };
+    }
+    case "meadow": {
+      const x = pick(nomN(2, 30)) ?? pick(nomN(2, 60));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const color = recRandom() > 0.5 ? pick(nomN(2, 8).filter((c) => c.name !== x.name)) ?? null : null;
+      const size = y && recRandom() > 0.5 ? pick(num.filter((c) => c.name !== y.name)) ?? null : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: color?.name ?? null, sizeField: size?.name ?? null };
+    }
+    case "crossStitch": {
+      const x = pick(nomN(2, 24)) ?? pick(nomN(2, 40));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const row = recRandom() > 0.35 ? pick(nomN(2, 16).filter((c) => c.name !== x.name)) ?? null : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: row?.name ?? null };
+    }
+    case "constellation": {
+      if (num.length < 2) return null;
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
+      const group = pick(nomN(2, 10)) ?? null;
+      return {
+        xField: shuffled[0]!.name,
+        yField: shuffled[1]!.name,
+        colorField: group?.name ?? null,
+        sizeField: shuffled[2]?.name ?? null,
+      };
+    }
+    case "treeRings": {
+      const x = pick(time.length ? time : nom);
+      const y = pick(num);
+      if (!x || !y) return null;
+      return { xField: x.name, yField: y.name, colorField: null };
+    }
+    case "inkWash": {
+      const x = pick(time.length ? time : nom);
+      const y = pick(num);
+      if (!x || !y) return null;
+      const series = recRandom() > 0.5 ? pick(nomN(2, 4).filter((c) => c.name !== x.name)) ?? null : null;
+      return { xField: x.name, yField: y.name, colorField: series?.name ?? null };
+    }
     default:
       return null;
   }
@@ -965,6 +1065,46 @@ export function buildOddChartRec(
       title: colorField ? `${colorField} → ${xField} icicle` : `Icicle of ${xField}`,
       subtitle: "nested rectangles — parent above, leaves below",
     },
+    meadow: {
+      title: yField ? `A meadow of ${xField}` : `Meadow of ${xField}`,
+      subtitle: yField ? `taller stems mean more ${yField}` : "taller stems mean more rows",
+    },
+    bakedPie: {
+      title: yField ? `${yField} pie by ${xField}` : `Pie of ${xField}`,
+      subtitle: "fresh from the oven — bigger slices hold a bigger share",
+    },
+    stainedGlass: {
+      title: yField ? `${yField} in stained glass` : `Stained glass of ${xField}`,
+      subtitle: "each pane's area is its share of the whole",
+    },
+    constellation: {
+      title: yField ? `${xField} × ${yField} constellations` : `Constellations`,
+      subtitle: colorField ? `stars of the same ${colorField} join into a constellation` : "brighter stars carry bigger values",
+    },
+    treeRings: {
+      title: yField ? `${yField} growth rings` : `Tree rings of ${xField}`,
+      subtitle: "one ring per period — wider rings were bigger years",
+    },
+    crossStitch: {
+      title: colorField ? `${xField} × ${colorField} sampler` : `${xField} cross-stitch`,
+      subtitle: "darker thread means a higher value",
+    },
+    inkWash: {
+      title: yField ? `${yField} in ink over ${xField}` : `Ink wash of ${xField}`,
+      subtitle: "a brush line with its wash beneath",
+    },
+    skyline: {
+      title: yField ? `${yField} skyline by ${xField}` : `Skyline of ${xField}`,
+      subtitle: "taller towers mean more",
+    },
+    solarSystem: {
+      title: yField ? `${yField} solar system` : `Solar system of ${xField}`,
+      subtitle: "bigger planets hold more — closest orbits rank highest",
+    },
+    bookshelf: {
+      title: yField ? `${yField} bookshelf by ${xField}` : `Bookshelf of ${xField}`,
+      subtitle: "taller spines mean more",
+    },
   };
 
   const meta = titles[kind];
@@ -981,7 +1121,7 @@ export function buildOddChartRec(
   if ((kind === "chord" || kind === "mosaic" || kind === "alluvial") && (!colorField || !nom.some((c) => c.name === colorField))) {
     return null;
   }
-  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars" || kind === "gantt" || kind === "candlestick" || kind === "fan" || kind === "combo") && !yField) return null;
+  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars" || kind === "gantt" || kind === "candlestick" || kind === "fan" || kind === "combo" || kind === "constellation" || kind === "treeRings" || kind === "inkWash") && !yField) return null;
 
   // Gantt size is an end timestamp — never invent a measure (longitude etc.) as a span.
   const sizeKinds = new Set<OddChartKind>(["pyramid", "slope", "rangeBar", "bullet", "divergingBar", "combo", "candlestick", "fan"]);
@@ -1030,9 +1170,10 @@ export function buildOddChartRec(
     yField: yField ?? (kind === "pyramid" || kind === "slope" || kind === "bullet" ? num[0]?.name ?? null : null),
     colorField,
     sizeField: autoSize,
-    yAggregate: ["waffle", "isotype", "radialBar", "isoBars", "chord", "mosaic", "pyramid", "calendar", "rose", "wordCloud", "alluvial", "bullet", "icicle", "divergingBar", "windRose"].includes(kind)
+    yAggregate: ["waffle", "isotype", "radialBar", "isoBars", "chord", "mosaic", "pyramid", "calendar", "rose", "wordCloud", "alluvial", "bullet", "icicle", "divergingBar", "windRose",
+      "meadow", "bakedPie", "stainedGlass", "crossStitch", "skyline", "solarSystem", "bookshelf"].includes(kind)
       ? (!yField ? "count" : (yAggregate ?? "sum"))
-      : kind === "sparkGrid" || kind === "stripes"
+      : kind === "sparkGrid" || kind === "stripes" || kind === "treeRings" || kind === "inkWash"
         ? (yAggregate ?? "mean")
         : undefined,
   };
@@ -1081,6 +1222,16 @@ export function oddRecommendationReason(kind: OddChartKind): string {
     fan: "Central forecast line with a translucent high–low band",
     windRose: "Polar bins of direction — petal length tracks frequency or speed",
     icicle: "Rectangular hierarchy — nest above, leaves below, sized by value",
+    meadow: "A field of flowers — stem height tracks value, blooms size and color by extra fields",
+    bakedPie: "A pie chart that looks baked — each slice its own filling, sized by share",
+    stainedGlass: "Categories as stained-glass panes — pane area tracks value",
+    constellation: "Points as stars on a night sky — groups join into constellations",
+    treeRings: "A series as growth rings — wide rings were big periods",
+    crossStitch: "A heatmap embroidered on cloth — one stitch per cell, darker means more",
+    inkWash: "A sumi-e brush line with an ink wash beneath — trend as painting",
+    skyline: "Bars as a city skyline at dusk — taller towers mean more",
+    solarSystem: "Categories as planets — size tracks value, orbit order tracks rank",
+    bookshelf: "Bars as books on a shelf — taller spines mean more",
   };
   return map[kind] ?? "An unconventional view that fits your columns";
 }

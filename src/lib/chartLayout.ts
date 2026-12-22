@@ -16,6 +16,9 @@ const NON_CARTESIAN = new Set<ChartKind>([
   // Glyph / radial creative kinds
   "chernoff", "glyphStar", "flower", "waffle", "isotype", "spiral", "radialBar", "chord",
   "calendar", "rose", "sparkGrid", "stripes", "wordCloud",
+  // Pictorial art kinds paint their own frame
+  "meadow", "bakedPie", "stainedGlass", "constellation", "treeRings", "crossStitch",
+  "skyline", "solarSystem", "bookshelf",
 ]);
 
 /** Bottom of title band (px from canvas top) for each title layout. */

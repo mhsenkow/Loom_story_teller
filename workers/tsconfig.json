@@ -19,6 +19,7 @@
     "workerHttp.ts",
     "storyRoutes.ts",
     "feedbackRoutes.ts",
+    "aiStylize.ts",
     "socialRoutes.ts",
     "socialStore.ts",
     "socialService.ts",

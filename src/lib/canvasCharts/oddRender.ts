@@ -33,6 +33,10 @@ import { drawCandlestick } from "./oddCandlestick";
 import { drawFan } from "./oddFan";
 import { drawWindRose } from "./oddWindRose";
 import { drawIcicle } from "./oddIcicle";
+import {
+  drawMeadow, drawBakedPie, drawStainedGlass, drawConstellation, drawTreeRings,
+  drawCrossStitch, drawInkWash, drawSkyline, drawSolarSystem, drawBookshelf,
+} from "./art";
 
 type Renderer = (
   ctx: CanvasRenderingContext2D,
@@ -86,6 +90,17 @@ const RENDERERS: Record<OddChartKind, Renderer> = {
   fan: drawFan,
   windRose: drawWindRose,
   icicle: drawIcicle,
+  // Art (pictorial) kinds — src/lib/canvasCharts/art/<kind>.ts
+  meadow: drawMeadow,
+  bakedPie: drawBakedPie,
+  stainedGlass: drawStainedGlass,
+  constellation: drawConstellation,
+  treeRings: drawTreeRings,
+  crossStitch: drawCrossStitch,
+  inkWash: drawInkWash,
+  skyline: drawSkyline,
+  solarSystem: drawSolarSystem,
+  bookshelf: drawBookshelf,
 };
 
 export function renderOddChart(

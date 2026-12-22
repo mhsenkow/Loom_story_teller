@@ -77,6 +77,26 @@ export const CHART_KIND_VERNACULAR: Partial<Record<string, string>> = {
     "wind rose compass polar direction histogram meteorology bearing frequency gust rose radial bins orientation petals compass chart",
   icicle:
     "icicle chart hierarchical sunburst vertical partition nested rectangles parent child drill down top down hierarchy blocks treemap vertical",
+  meadow:
+    "flower meadow garden flowers field of flowers blooms stems petals bouquet botanical nature spring pictorial artistic fun bar chart as flowers",
+  bakedPie:
+    "baked pie real pie dessert bakery food baking crust slices filling cherry apple pumpkin pie chart food illustration artistic fun share of total",
+  stainedGlass:
+    "stained glass church window cathedral chapel mosaic panes leaded glass jewel tone treemap tiling artistic fun share of total",
+  constellation:
+    "constellation night sky stars starry star chart star map astronomy zodiac celestial scatter plot clusters artistic fun",
+  treeRings:
+    "tree rings growth rings dendrochronology wood log trunk timber cross section annual rings time series per year radial artistic fun",
+  crossStitch:
+    "cross stitch embroidery stitching sampler needlework needlepoint hoop thread craft pixel grid heatmap waffle textile artistic fun",
+  inkWash:
+    "ink wash sumi-e brush painting calligraphy japanese chinese brush line chart area chart watercolor artistic fun",
+  skyline:
+    "city skyline buildings skyscrapers towers downtown dusk night city bar chart urban architecture artistic fun",
+  solarSystem:
+    "solar system planets orbit orbits sun space outer space astronomy galaxy bubble chart cosmic artistic fun",
+  bookshelf:
+    "bookshelf bookcase books library spines shelf reading literature bar chart artistic fun",
   scatter3d: "3d orbit point cloud xyz three dimensional",
   dataCube: "3d cube voxel olap pivot rows columns depth multidimensional",
   firefly: "particles glow animated swarm",

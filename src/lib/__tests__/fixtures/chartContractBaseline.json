@@ -344,6 +344,56 @@
     "hitCount": 18,
     "metadata": "49a90af9366634ced10761d1087a6a45df5b68a1c9c1ae991d29796550d2d1b9"
   },
+  "meadow": {
+    "paint": "2cc71201d75d2b9172160c4ecab9a1c267258a6f0bb0d77e8bf5fb41654a6e27",
+    "hitCount": 5,
+    "metadata": "bb0abcc587c4194535d465fbd3907f4dfa901224ae3d4662a7d6d7b5f6416ae6"
+  },
+  "bakedPie": {
+    "paint": "33e03de1422d22b6b6ce12cb43b43fec1e2f5cd8d5c1fdf5b63d8807e75fa932",
+    "hitCount": 5,
+    "metadata": "1faa4d78f079aded56378f3ce5e33042ed36f83bda67715011402eff90fa3d0a"
+  },
+  "stainedGlass": {
+    "paint": "5f9036fbdce87af0b317afa54ab190a8ec47c82f462ce6665f5e177571273309",
+    "hitCount": 5,
+    "metadata": "2508af5a8965b77f157ccd8c49465189f6830d5a3a999f984f2d0c77578c8249"
+  },
+  "constellation": {
+    "paint": "d828d5bba7a994354d03ca44af976c313f9707b96c157ea89f0d01e8862e52ea",
+    "hitCount": 90,
+    "metadata": "662438026441513e4d03dd11599ba867ed4fac2735f2b101a5345d79b65fd82e"
+  },
+  "treeRings": {
+    "paint": "b4bb6da6f140da462df469a9aa3d55a0288f8a2464e72488a97c2c96c74cac9b",
+    "hitCount": 30,
+    "metadata": "00ccd32560c3d8747947097933e5c915ca5a3d35154fd1b0c8cbe67777a4cd91"
+  },
+  "crossStitch": {
+    "paint": "c908702b65f423701d0f8086e4d8e772870c77776cfd8b02bb0cc939dbdeec74",
+    "hitCount": 15,
+    "metadata": "146df48e05de2fa9e4f545c1a1b5da04ee5dd3372e7b6914c5aa0300e4f8e9bf"
+  },
+  "inkWash": {
+    "paint": "b1a60962be90443a9d78bb8a628e61709c837658e78555d507e23f2a505969c4",
+    "hitCount": 90,
+    "metadata": "947c3f3e34961694422df791d15f40196e8c2d5d396407fc8880e4e9d274dbdd"
+  },
+  "skyline": {
+    "paint": "411efebfc977f3949ce5d89cda92975ee6bd4dde702f103256d46e9df4521811",
+    "hitCount": 5,
+    "metadata": "d3f0a2130fffcb57b46be52562d0368de4a1f66a50d0834ea8eee0665e5bec27"
+  },
+  "solarSystem": {
+    "paint": "39c74336f409c5be00bd4282b1bb2b548687f5cd7725fe9734278ecd2357025c",
+    "hitCount": 5,
+    "metadata": "42041e8b4d3860f874dec4ccad1d3d872a3ee1a61124cc65670ce8f9414b6bb8"
+  },
+  "bookshelf": {
+    "paint": "5edc75f7c4860e59fc1d0c390f615f9bf4dcb6d5330bf5cfe302ecff4108e191",
+    "hitCount": 5,
+    "metadata": "601eea4f69032379f4eb6f06e28df27d360fc78401b170c5893df65c100da708"
+  },
   "scatter3d": {
     "paint": "823a0ee64c9f752cc0e5be44b490a07f94df576bd227b39be8020f04dd6eca05",
     "hitCount": 90,

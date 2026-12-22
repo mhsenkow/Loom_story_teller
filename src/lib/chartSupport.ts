@@ -641,6 +641,26 @@ export function encodingKindBlurb(kind: ChartKind): string | null {
       return "Direction bins the compass; Value (or row count) sets how long each petal grows.";
     case "icicle":
       return "Leaf is the category; Nest (Color) builds hierarchy top-down; Value sizes each rectangle.";
+    case "meadow":
+      return "One flower per Flower category; Stem height is the Value (row count when empty). Petals (Color) tints blooms by group; Bloom size (Size) adds a second measure.";
+    case "bakedPie":
+      return "Slice is the category; Value (aggregated) sizes each slice of a baked pie. Top N caps the slices.";
+    case "stainedGlass":
+      return "Pane is the category; Area (aggregated) sizes each pane of glass. Group (Color) clusters panes.";
+    case "constellation":
+      return "X × Y place the stars; Brightness (Size) makes them glow. Constellation (Color) joins stars of the same group with lines.";
+    case "treeRings":
+      return "Period orders the rings from the center out; Ring width tracks Value (averaged per period).";
+    case "crossStitch":
+      return "Column × Row (Color) lay out the stitch grid; Value shades each stitch. Leave Row empty for a single-row sampler.";
+    case "inkWash":
+      return "Order on X, Value as a brush stroke with a wash beneath. Series (Color) paints each group in a lighter ink.";
+    case "skyline":
+      return "Building is the category; Height is the Value (aggregated). Lit windows (Size) lights a share of each tower.";
+    case "solarSystem":
+      return "Planet is the category; Size (aggregated) sets each planet's area. Rank sets the orbit; the sun holds the total.";
+    case "bookshelf":
+      return "Book is the category; Height is the Value (aggregated). Thickness (Size) widens the spines.";
     case "vectorMap":
       return "Lon/Lat place each mark; Direction (Color) or Magnitude (Size) sets arrow heading and length.";
     case "bucketField":

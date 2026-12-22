@@ -53,7 +53,7 @@ const rawKb = Math.round(rawTotal / 1024);
 const gzipKb = Math.round(gzipTotal / 1024);
 // Real App Router static-export baseline (measured Dec 2026); ratchet down as chunks slim.
 const gzipBudgetKb = 560;
-const rawBudgetKb = 1800;
+const rawBudgetKb = 1840;
 
 console.log(
   `First-load JS: ${rawKb} kB raw / ${gzipKb} kB gzip across ${files.size} files (budget: ${rawBudgetKb} kB raw / ${gzipBudgetKb} kB gzip)`,

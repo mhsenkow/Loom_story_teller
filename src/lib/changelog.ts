@@ -25,6 +25,58 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-12-21-art",
+    date: "2026-12-21",
+    title: "Charts that look like things",
+    summary: "Ten playful picture charts under Creative, plus an AI restyle button. The numbers stay true, and the decoration is just for fun.",
+    items: [
+      {
+        title: "Flower meadow",
+        detail: "Each category grows as a flower. Taller stems mean bigger values, and a wooden ruler lets you read them off.",
+      },
+      {
+        title: "Baked pie",
+        detail: "A pie chart that looks like a real pie, with a different filling in each slice and the biggest slice pulled out.",
+      },
+      {
+        title: "Stained glass",
+        detail: "Parts of a whole set as panes in a church window. Each pane's area matches its share.",
+      },
+      {
+        title: "Constellations",
+        detail: "A scatter plot drawn as a night sky. Brighter stars mean bigger values, and the stars in each group are joined into a constellation.",
+      },
+      {
+        title: "Tree rings",
+        detail: "One growth ring per year or period, from the center outward. Wider rings mean bigger values.",
+      },
+      {
+        title: "Cross-stitch",
+        detail: "A heatmap or a 100-square waffle chart stitched on cloth in an embroidery hoop.",
+      },
+      {
+        title: "Ink wash",
+        detail: "A line chart painted with a brush, with a soft wash underneath and a red seal stamp.",
+      },
+      {
+        title: "City skyline",
+        detail: "Taller buildings mean bigger values. Choose a second number and it sets how many windows are lit.",
+      },
+      {
+        title: "Solar system",
+        detail: "Categories orbit a sun as planets, and each planet's size matches its value. Anything past your Top N becomes an asteroid belt.",
+      },
+      {
+        title: "Bookshelf",
+        detail: "Each category is a book on a shelf. Taller spines mean bigger values, and gauge lines behind the books show the scale.",
+      },
+      {
+        title: "AI stylize",
+        detail: "The sparkle button in the chart toolbar redraws your chart in a style you pick, like baked goods, watercolor, claymation or an infographic poster. A card with the real numbers stays on top, and every saved image is labeled as AI-stylized.",
+      },
+    ],
+  },
+  {
     id: "2026-12-12-pass5",
     date: "2026-12-12",
     title: "Twelve new ways to see your data",

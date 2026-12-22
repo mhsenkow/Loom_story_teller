@@ -104,6 +104,17 @@ export const DISCOVER_CHART_FAMILY: Record<ChartKind, DiscoverFamily> = {
   alluvial: "connections",
   windRose: "distribution",
   icicle: "composition",
+  // Art (pictorial) kinds share the analytic family of the chart they paint.
+  meadow: "comparison",
+  bakedPie: "composition",
+  stainedGlass: "composition",
+  constellation: "relationship",
+  treeRings: "trend",
+  crossStitch: "relationship",
+  inkWash: "trend",
+  skyline: "comparison",
+  solarSystem: "composition",
+  bookshelf: "comparison",
 };
 
 export function discoverFamily(kind: string): DiscoverFamily {

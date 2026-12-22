@@ -69,6 +69,31 @@ Dated audit / backlog dumps. **Do not treat as current product truth** — use f
 
 Session write-ups kept for context. Architecture sections below remain the map of record; these notes are not a substitute for the catalog or for reading the linked living docs.
 
+### Art charts and AI stylize (2026-12-21)
+
+There are ten pictorial `odd` kinds (`meadow`, `bakedPie`, `stainedGlass`, `constellation`, `treeRings`, `crossStitch`, `inkWash`, `skyline`, `solarSystem`, `bookshelf`).
+
+- **Where the kinds are defined:** `src/lib/artChartKinds.ts` holds the list. It has no imports, so `oddChartsRec` spreads it into `ODD_CHART_KINDS` without an import cycle.
+- **Drawers:** `src/lib/canvasCharts/art/<kind>.ts`, dispatched from `oddRender.ts`. Each one is Canvas 2D only; there is no WebGPU path.
+- **Catalog and search:** each kind has `family: "odd"` in `chartDefinitions/catalog.ts`, so the picker lists it under Creative. Discover places it in the analytic family of the chart it paints (`discoverChartCatalog.ts`). Search words are in `CHART_KIND_VERNACULAR`.
+- **Discover:** `discoverArtKindFit.ts` offers each art kind at most one candidate per scan.
+
+Rules for the drawers (`art/artShared.ts`):
+- **Seeded randomness:** procedural texture must use the seeded `artRandom` and never `Math.random`, so the paint digests in `chartDefinitions.test` stay stable.
+- **Colors:** material tints (wood, crust, sky) are named constants, always mixed with the theme ink or palette.
+- **Data:** the value maps monotonically to one measurable property (length, angle, area, ring width). Anything left out (Top N, zero or negative values, merged periods, sampling) is named in a footer note.
+- **Shared helpers:** `artCategoryTotals`, `artOrderedSeries`, `artCap` (Encoding Top N) and `drawArtLegend`.
+- **Tests:** each drawer has its own test in `art/__tests__/`, and the contract hashes live in `fixtures/chartContractBaseline.json`.
+
+AI stylize:
+- **Browser side:** `src/lib/aiStylize.ts` (prompt, backends, data overlay, disclosure stamp) and `src/components/AiStylizeDialog.tsx`. The dialog opens from the sparkle button in `ChartToolbar`.
+- **Backends:**
+  - Loom cloud: Worker route `POST /api/ai-stylize` (`workers/aiStylize.ts`). It uses the Workers AI `AI` binding in `wrangler.jsonc` and is rate limited by IP.
+  - Local ComfyUI: `127.0.0.1:8188`, img2img plus a canny ControlNet when one is installed.
+  - OpenAI-compatible: `/v1/images/edits`, with the key handled like `aiProvider.ts`.
+- **Desktop app:** `src-tauri/tauri.conf.json` allows ComfyUI on localhost and `api.openai.com` in its connection policy.
+- **Disclosure:** saved PNGs always carry the stamp "AI-stylized — shapes approximate".
+
 ### 3D quality follow-up (2026-11-12)
 
 `SceneCameraControls` shares camera limits and keyboard actions from `orbitCamera.ts`. Wheel handling uses a local non-passive listener; pivot controls retain their own scrolling. Cube taps ray-test the current frame at release, including transformed centers and the active slice. `pickDataCubeCell` intersects the ray with voxel boxes and chooses the nearest surface, not the nearest center.

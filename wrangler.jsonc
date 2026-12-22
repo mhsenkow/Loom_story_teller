@@ -29,6 +29,10 @@
   // "ratelimits": [
   //   { "name": "RL_API", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
   // ],
+  // AI stylize (workers/aiStylize.ts → POST /api/ai-stylize): Workers AI image edit /
+  // img2img (FLUX.2 klein 4B; SD 1.5 img2img fallback). Billed per use in Neurons;
+  // route is Origin-gated + per-IP rate-limited. Remove to disable (route answers 503).
+  "ai": { "binding": "AI" },
   // Community votes + comments (workers/socialHub.ts). SQLite-backed; no account
   // or database to create — the first deploy with this migration provisions it.
   "durable_objects": {

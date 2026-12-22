@@ -76,6 +76,17 @@ describe("discover coverage", () => {
     // One reading per city per hour: equal counts make no word cloud.
     expect(by("wordCloud").some((s) => s.chart.xField === "city" && !s.chart.yField)).toBe(false);
   });
+  it("offers art kinds on suitable data, at most two stories each so they never crowd analytic charts", () => {
+    const [sample, stats] = meteo;
+    const charts = enumerateDiscoverCharts(stats, [], "meteo", sample);
+    const art = ["meadow", "bakedPie", "stainedGlass", "constellation", "treeRings", "crossStitch", "inkWash", "skyline", "solarSystem", "bookshelf"];
+    const stories = buildDiscoverStories("meteo", stats, sample, charts, 400);
+    for (const k of art) {
+      const n = stories.filter((s) => s.chartKind === k).length;
+      expect(n, k).toBeGreaterThan(0);
+      expect(n, k).toBeLessThanOrEqual(2);
+    }
+  });
   it("keeps gallery kinds to data that suits them", () => {
     const [sample, stats] = flights;
     const fit = galleryKindFit(stats, sample, "opensky");

@@ -1064,6 +1064,16 @@ export function pickCanvasTooltipRowIndex(
     case "fan":
     case "windRose":
     case "icicle":
+    case "meadow":
+    case "bakedPie":
+    case "stainedGlass":
+    case "constellation":
+    case "treeRings":
+    case "crossStitch":
+    case "inkWash":
+    case "skyline":
+    case "solarSystem":
+    case "bookshelf":
     case "chord":
     case "bump":
     case "stream":

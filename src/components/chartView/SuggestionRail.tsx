@@ -12,11 +12,11 @@ type QuestionFamily = "all" | "trend" | "rank" | "compare" | "spread" | "parts" 
 
 const QUESTION_FAMILIES: { id: QuestionFamily; label: string; kinds?: Set<string> }[] = [
   { id: "all", label: "All" },
-  { id: "trend", label: "Trend", kinds: new Set(["line", "area", "slope", "sparkGrid", "stripes", "connectedScatter", "calendar", "horizon", "bump", "gantt", "fan", "candlestick", "combo"]) },
-  { id: "rank", label: "Rank", kinds: new Set(["bar", "lollipop", "pareto", "funnel", "waterfall", "radialBar", "isoBars"]) },
-  { id: "compare", label: "Compare", kinds: new Set(["scatter", "bubble", "dumbbell", "pyramid", "heatmap", "hexbin", "corrMatrix", "radar", "parallel", "bullet", "dotPlot", "divergingBar"]) },
+  { id: "trend", label: "Trend", kinds: new Set(["line", "area", "slope", "sparkGrid", "stripes", "connectedScatter", "calendar", "horizon", "bump", "gantt", "fan", "candlestick", "combo", "treeRings", "inkWash"]) },
+  { id: "rank", label: "Rank", kinds: new Set(["bar", "lollipop", "pareto", "funnel", "waterfall", "radialBar", "isoBars", "skyline", "bookshelf", "meadow"]) },
+  { id: "compare", label: "Compare", kinds: new Set(["scatter", "bubble", "dumbbell", "pyramid", "heatmap", "hexbin", "corrMatrix", "radar", "parallel", "bullet", "dotPlot", "divergingBar", "constellation"]) },
   { id: "spread", label: "Spread", kinds: new Set(["histogram", "box", "violin", "strip", "ridgeline", "density", "ecdf", "qq", "errorBars", "windRose", "rangeBar"]) },
-  { id: "parts", label: "Parts", kinds: new Set(["pie", "treemap", "sunburst", "waffle", "isotype", "forceBubble", "sankey", "alluvial", "icicle"]) },
+  { id: "parts", label: "Parts", kinds: new Set(["pie", "treemap", "sunburst", "waffle", "isotype", "forceBubble", "sankey", "alluvial", "icicle", "bakedPie", "stainedGlass", "solarSystem", "crossStitch"]) },
   { id: "map", label: "Map", kinds: new Set(["choropleth", "quakeTerrain", "geoWorld", "geoUs", "geoPoint", "geoFlow"]) },
   { id: "dual", label: "Dual", kinds: new Set(["line", "area", "scatter", "bubble", "bar"]) },
 ];

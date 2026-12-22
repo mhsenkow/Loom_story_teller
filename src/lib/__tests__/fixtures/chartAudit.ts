@@ -41,6 +41,9 @@ export const oddEnc: Partial<Record<ChartKind, [number, number, number, number]>
   alluvial: [0, 2, 1, -1], dotPlot: [0, 2, 1, -1], combo: [7, 2, -1, 3],
   divergingBar: [0, 2, -1, 3], candlestick: [7, 2, -1, 3], fan: [7, 2, -1, 3],
   windRose: [2, 3, -1, -1], icicle: [0, 2, 1, -1],
+  meadow: [0, 2, 1, 3], bakedPie: [0, 2, -1, -1], stainedGlass: [0, 2, -1, -1], constellation: [2, 3, 1, 4],
+  treeRings: [7, 2, -1, -1], crossStitch: [0, 2, 1, -1], inkWash: [7, 2, 1, -1], skyline: [0, 2, -1, 3],
+  solarSystem: [0, 2, -1, -1], bookshelf: [0, 2, -1, 3],
 };
 
 export async function prepareChartAudit() { await loadAtlas("world"); }

@@ -26,6 +26,7 @@ import {
   storyFileFromPath,
 } from "./storyRoutes";
 import { handleFeedback } from "./feedbackRoutes";
+import { handleAiStylize, type AiStylizeEnv } from "./aiStylize";
 
 export { publicWebOrigin, storyMutationAuthorized, type Env };
 export { finalizeStoryHtmlTokens, handlePublishStory };
@@ -2061,7 +2062,7 @@ const catalogProxyWorker = {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS" && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/s/") || url.pathname.startsWith("/p/") || url.pathname.startsWith("/plot/"))) {
-      if (url.pathname === "/api/fetch-csv" || url.pathname.startsWith("/api/source/") || url.pathname.startsWith("/api/monitors") || url.pathname.startsWith("/api/social/")) {
+      if (url.pathname === "/api/fetch-csv" || url.pathname.startsWith("/api/source/") || url.pathname.startsWith("/api/monitors") || url.pathname.startsWith("/api/social/") || url.pathname === "/api/ai-stylize") {
         if (
           url.pathname === "/api/fetch-csv" &&
           !fetchCsvAuthorized(request, env) &&
@@ -2104,6 +2105,16 @@ const catalogProxyWorker = {
       }
       if (url.pathname === "/api/feedback" && request.method === "POST") {
         return await handleFeedback(request, env);
+      }
+      if (url.pathname === "/api/ai-stylize") {
+        return await handleAiStylize(request, env as AiStylizeEnv, {
+          authorized: fetchCsvAuthorized(request, env),
+          reply: (body, status = 200) => {
+            const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store", ...corsHeadersFor(request, env) });
+            applyBaselineSecurityHeaders(headers);
+            return new Response(JSON.stringify(body), { status, headers });
+          },
+        });
       }
       if (url.pathname.startsWith("/api/social/")) {
         return await handleSocial(request, url, {

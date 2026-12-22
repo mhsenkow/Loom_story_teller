@@ -1,6 +1,6 @@
 // Desktop / mobile chart tool rails and scatter mode bar (LOOM-141).
 "use client";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   CellIconBtn,
   ChartCellRail,
@@ -14,6 +14,15 @@ import {
 } from "@/components/ChartCellChrome";
 import type { ChartRecommendation } from "@/lib/recommendations";
 import { ChartSocialRail } from "./ChartSocialRail";
+import { AiStylizeDialog } from "@/components/AiStylizeDialog";
+
+function IconAiStylize(): ReactNode {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true" focusable="false">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 20l9-9M14.5 4.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8zM19 10l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z" />
+    </svg>
+  );
+}
 
 export type ScatterModeBarProps = {
   isMobile: boolean;
@@ -116,6 +125,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     wrapperClassName,
     whyPanelClassName,
   } = props;
+  const [stylizeOpen, setStylizeOpen] = useState(false);
 
   const whyPanel = whyReasonOpen ? (
     <div className={whyPanelClassName ?? "rounded-lg border border-loom-border bg-loom-surface/95 p-2.5 shadow-sm"} role="note">
@@ -181,8 +191,12 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
       <CellIconBtn label="Edit chart title" title="Edit title" onClick={onEditTitle}>
         <IconEditTitle />
       </CellIconBtn>
+      <CellIconBtn label="AI stylize" title="AI stylize — turn this chart into a pie, watercolor, stained glass…" pressed={stylizeOpen} onClick={() => setStylizeOpen(true)}>
+        <IconAiStylize />
+      </CellIconBtn>
     </ChartCellRail>
   );
+  const stylizeDialog = <AiStylizeDialog open={stylizeOpen} onClose={() => setStylizeOpen(false)} />;
 
   if (orientation === "horizontal") {
     return (
@@ -192,6 +206,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
           <ChartSocialRail orientation="horizontal" />
           {rail}
         </div>
+        {stylizeDialog}
       </div>
     );
   }
@@ -201,6 +216,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
       {whyPanel}
       {rail}
       <ChartSocialRail orientation="vertical" />
+      {stylizeDialog}
     </div>
   );
 }

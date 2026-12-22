@@ -25,12 +25,13 @@ export function isAdditiveDiscoverMeasure(kind: string, field: string): boolean 
 }
 
 /** Kinds whose X and Y (and Z) are both measures — a derived pair there is circular. */
-const XY_MEASURE_KINDS = new Set<string>(["scatter", "bubble", "hexbin", "contour", "voronoi", "isoScatter", "scatter3d", "connectedScatter", "firefly"]);
+const XY_MEASURE_KINDS = new Set<string>(["scatter", "bubble", "hexbin", "contour", "voronoi", "isoScatter", "scatter3d", "connectedScatter", "firefly", "constellation"]);
 
 /** Kinds that count rows per category when no measure is set (or the aggregate is count). */
 const COUNTS_ROWS_KINDS = new Set<string>([
   "bar", "lollipop", "pie", "funnel", "waffle", "isotype", "isoBars", "treemap", "sunburst",
   "radialBar", "forceBubble", "wordCloud", "pareto", "rose",
+  "meadow", "bakedPie", "stainedGlass", "crossStitch", "skyline", "solarSystem", "bookshelf",
 ]);
 
 export function qualifyDiscoverChart(

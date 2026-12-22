@@ -29,9 +29,10 @@ const POINT_KINDS = new Set([
   "voronoi", "contour", "bucketField", "geoPoints", "geoBubbles", "geoHex", "globe", "globeTrail", "arcMap",
   "trailRibbon", "quakeTerrain", "loomWeave", "waffle", "isotype", "stream", "horizon", "chord", "mosaic",
   "radialBar", "isoBars", "rose", "windRose", "ecdf", "sparkGrid", "density", "qq", "connectedScatter",
+  "meadow", "constellation", "solarSystem", "inkWash",
 ]);
 const BAND_KINDS = new Set(["area", "box", "violin", "ridgeline", "dumbbell", "strip", "parallel", "rangeBar"]);
-const CELL_KINDS = new Set(["calendar", "stripes", "wordCloud", "errorBars", "heatmap", "corrMatrix", "treemap", "choropleth", "sankey", "alluvial", "icicle"]);
+const CELL_KINDS = new Set(["calendar", "stripes", "wordCloud", "errorBars", "heatmap", "corrMatrix", "treemap", "choropleth", "sankey", "alluvial", "icicle", "stainedGlass", "crossStitch", "treeRings"]);
 
 /** Theme the focus treatment to how the chart draws its marks. */
 export function markFocusStyle(kind: string, hit: HitTarget): MarkFocusStyle {
