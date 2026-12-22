@@ -264,7 +264,14 @@ function themeStyle(theme: "dark" | "light" | undefined): string {
 }
 
 const STORY_BASE_CSS =
-  "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased}main{max-width:1040px;margin:0 auto;padding:clamp(16px,4vw,40px) clamp(14px,4vw,32px) 48px;display:grid;gap:18px}.brand{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:13px;font-weight:600;letter-spacing:.02em;text-decoration:none}.brand img{border-radius:6px}h1{margin:0;font-size:clamp(22px,3.4vw,34px);line-height:1.18;letter-spacing:-.01em;text-wrap:balance}.deck{margin:6px 0 0;color:var(--muted);font-size:clamp(15px,1.8vw,18px)}figure{margin:0;display:grid;gap:10px}.frame{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}.frame{display:flex;justify-content:center}.frame img{display:block;max-width:100%;width:auto;height:auto;max-height:min(82vh,960px);object-fit:contain}figcaption,.caption{margin:0;color:var(--muted);font-size:16px;max-width:72ch;white-space:pre-line}.meta{margin:0;color:var(--faint);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 14px}.meta a{color:var(--link)}.slides{display:grid;gap:28px}.slide-cta{font-size:14px;color:var(--link);font-weight:600}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:4px}.cta{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:10px;background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:650;font-size:15px}.cta.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}.made{margin-left:auto;color:var(--faint);font-size:13px}a:focus-visible{outline:2px solid var(--link);outline-offset:2px}.slides figure{padding-top:24px;border-top:1px solid var(--border)}@media (max-width:560px){.cta{flex:1 1 100%;justify-content:center}.made{margin-left:0}}";
+  "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased}main{max-width:1040px;margin:0 auto;padding:clamp(16px,4vw,40px) clamp(14px,4vw,32px) 48px;display:grid;gap:18px}.brand{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:13px;font-weight:600;letter-spacing:.02em;text-decoration:none}.brand img{border-radius:6px}h1{margin:0;font-size:clamp(22px,3.4vw,34px);line-height:1.18;letter-spacing:-.01em;text-wrap:balance}.deck{margin:8px 0 0;color:var(--muted);font-size:clamp(15px,1.8vw,18px);max-width:68ch;line-height:1.45}figure{margin:0;display:grid;gap:10px}.frame{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;width:100%;display:flex;align-items:center;justify-content:center}.frame img{display:block;max-width:100%;width:100%;height:auto;max-height:min(82vh,960px);object-fit:contain}figcaption,.caption{margin:0;color:var(--muted);font-size:16px;max-width:72ch;white-space:pre-line}.meta{margin:0;color:var(--faint);font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.meta-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--muted);line-height:1.35}.meta-badge a{color:var(--link);text-decoration:none}.meta-badge a:hover{text-decoration:underline}.slides{display:grid;gap:28px}.slide-cta{font-size:14px;color:var(--link);font-weight:600}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:4px}.cta{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:10px;background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:650;font-size:15px}.cta.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}.made{margin-left:auto;color:var(--faint);font-size:13px}a:focus-visible{outline:2px solid var(--link);outline-offset:2px}.slides figure{padding-top:24px;border-top:1px solid var(--border)}@media (max-width:560px){.cta{flex:1 1 100%;justify-content:center}.made{margin-left:0}}";
+
+function frameAspectStyle(img: StoryImageRef): string {
+  if (!img.width || !img.height || !Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width <= 0 || img.height <= 0) {
+    return "";
+  }
+  return ` style="aspect-ratio:${Math.round(img.width)} / ${Math.round(img.height)}"`;
+}
 
 /** Server-rendered story HTML (zero untrusted HTML; every field escaped). */
 export function renderStructuredStoryHtml(story: NormalizedStory, ctx: StoryRenderContext): string {
@@ -272,6 +279,7 @@ export function renderStructuredStoryHtml(story: NormalizedStory, ctx: StoryRend
   const title = e(story.title);
   const desc = e(story.description);
   const alt = e(story.alt);
+  const safeOrigin = safeStoryHref(ctx.origin, "https://loom.ibm.io").replace(/\/+$/, "");
   const card = ctx.card;
   const cardMeta = [
     `<meta property="og:image" content="${e(card.url)}">`,
@@ -283,10 +291,10 @@ export function renderStructuredStoryHtml(story: NormalizedStory, ctx: StoryRend
     `<meta property="og:image:alt" content="${alt}">`,
   ].join("");
   const published = ctx.publishedAt.toISOString();
-  const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Loom</title><meta name="description" content="${desc}"><meta name="theme-color" content="${STORY_ACCENT}"><meta property="og:site_name" content="Loom"><meta property="og:type" content="article"><meta property="og:locale" content="en_US"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${e(ctx.pageUrl)}">${cardMeta}<meta property="article:published_time" content="${published}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${desc}"><meta name="twitter:image" content="${e(card.url)}"><meta name="twitter:image:alt" content="${alt}"><link rel="canonical" href="${e(ctx.pageUrl)}"><link rel="alternate" type="application/json+oembed" href="${e(ctx.oembedUrl)}" title="${title}">${iconLinks(ctx.origin)}<style>${themeStyle(story.theme)}${STORY_BASE_CSS}</style>`;
+  const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Loom</title><meta name="description" content="${desc}"><meta name="theme-color" content="${STORY_ACCENT}"><meta property="og:site_name" content="Loom"><meta property="og:type" content="article"><meta property="og:locale" content="en_US"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${e(ctx.pageUrl)}">${cardMeta}<meta property="article:published_time" content="${published}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${desc}"><meta name="twitter:image" content="${e(card.url)}"><meta name="twitter:image:alt" content="${alt}"><link rel="canonical" href="${e(ctx.pageUrl)}"><link rel="alternate" type="application/json+oembed" href="${e(ctx.oembedUrl)}" title="${title}">${iconLinks(safeOrigin)}<style>${themeStyle(story.theme)}${STORY_BASE_CSS}</style>`;
 
   const fig = ctx.figure;
-  const mainFigure = `<figure><div class="frame"><img src="${e(fig.url)}" alt="${alt}"${dimAttrs(fig)}></div>${
+  const mainFigure = `<figure><div class="frame"${frameAspectStyle(fig)}><img src="${e(fig.url)}" alt="${alt}"${dimAttrs(fig)}></div>${
     story.caption ? `<figcaption>${e(story.caption)}</figcaption>` : ""
   }</figure>`;
 
@@ -294,10 +302,11 @@ export function renderStructuredStoryHtml(story: NormalizedStory, ctx: StoryRend
     ? `<section class="slides" aria-label="More figures">${ctx.slides
         .map((s, i) => {
           const sAlt = e(s.alt || `${story.title} — figure ${i + 2}`);
-          const cta = s.openUrl
-            ? `<a class="slide-cta" href="${e(s.openUrl)}" target="_blank" rel="noopener">Open this view in Loom →</a>`
+          const safeSlideUrl = s.openUrl ? safeStoryHref(s.openUrl, "") : "";
+          const cta = safeSlideUrl
+            ? `<a class="slide-cta" href="${e(safeSlideUrl)}" target="_blank" rel="noopener">Open this view in Loom →</a>`
             : "";
-          return `<figure data-slide="${i + 1}"><div class="frame"><img src="${e(s.url)}" alt="${sAlt}"${dimAttrs(s)} loading="lazy"></div>${
+          return `<figure data-slide="${i + 1}"><div class="frame"${frameAspectStyle(s)}><img src="${e(s.url)}" alt="${sAlt}"${dimAttrs(s)} loading="lazy"></div>${
             s.caption ? `<figcaption>${e(s.caption)}</figcaption>` : ""
           }${cta}</figure>`;
         })
@@ -307,35 +316,39 @@ export function renderStructuredStoryHtml(story: NormalizedStory, ctx: StoryRend
   const metaBits: string[] = [];
   if (story.sourceLabel) {
     const label = e(story.sourceLabel);
+    const safeSrcUrl = story.sourceUrl ? safeStoryHref(story.sourceUrl, "") : "";
     metaBits.push(
-      `<span>Data: ${
-        story.sourceUrl ? `<a href="${e(story.sourceUrl)}" target="_blank" rel="noopener nofollow">${label}</a>` : label
-      }${story.capturedAt ? ` · captured ${CAPTURED_FMT.format(story.capturedAt)}` : ""}</span>`,
+      `<span class="meta-badge">Data: ${
+        safeSrcUrl ? `<a href="${e(safeSrcUrl)}" target="_blank" rel="noopener nofollow">${label}</a>` : label
+      }</span>`,
     );
-  } else if (story.capturedAt) {
-    metaBits.push(`<span>Captured ${CAPTURED_FMT.format(story.capturedAt)}</span>`);
   }
-  if (story.footnote) metaBits.push(`<span>${e(story.footnote)}</span>`);
-  const metaLine = metaBits.length ? `<p class="meta">${metaBits.join("")}</p>` : "";
+  if (story.capturedAt) {
+    metaBits.push(`<span class="meta-badge">Captured ${CAPTURED_FMT.format(story.capturedAt)}</span>`);
+  }
+  if (story.footnote) metaBits.push(`<span class="meta-badge">${e(story.footnote)}</span>`);
+  const metaLine = metaBits.length ? `<div class="meta" role="contentinfo">${metaBits.join("")}</div>` : "";
 
   const actions: string[] = [];
-  const openFallback = story.openUrl ?? `${ctx.origin}/`;
-  if (ctx.dataOpenUrl) {
+  const openFallback = safeStoryHref(story.openUrl, `${safeOrigin}/`);
+  const safeDataOpenUrl = ctx.dataOpenUrl ? safeStoryHref(ctx.dataOpenUrl, `${safeOrigin}/`) : "";
+  const safeLiveUrl = story.liveUrl ? safeStoryHref(story.liveUrl, "") : "";
+  if (safeDataOpenUrl) {
     actions.push(
-      `<a class="cta" data-loom-open="1" href="${e(ctx.dataOpenUrl)}" target="_blank" rel="noopener">Open with the shared data</a>`,
+      `<a class="cta" data-loom-open="1" href="${e(safeDataOpenUrl)}" target="_blank" rel="noopener">Open with the shared data</a>`,
     );
-    const live = story.liveUrl ?? story.openUrl;
+    const live = safeLiveUrl || safeStoryHref(story.openUrl, "");
     if (live) actions.push(`<a class="cta secondary" data-loom-live="1" href="${e(live)}" target="_blank" rel="noopener">Open with live data</a>`);
   } else {
     actions.push(
       `<a class="cta" data-loom-open="1" href="${e(openFallback)}" target="_blank" rel="noopener">Open this chart in Loom</a>`,
     );
-    if (story.liveUrl && story.liveUrl !== story.openUrl) {
-      actions.push(`<a class="cta secondary" data-loom-live="1" href="${e(story.liveUrl)}" target="_blank" rel="noopener">Open with live data</a>`);
+    if (safeLiveUrl && safeLiveUrl !== openFallback) {
+      actions.push(`<a class="cta secondary" data-loom-live="1" href="${e(safeLiveUrl)}" target="_blank" rel="noopener">Open with live data</a>`);
     }
   }
 
-  const body = `<main><a class="brand" href="${e(ctx.origin)}/" target="_blank" rel="noopener"><img src="${e(ctx.origin)}/favicon-32x32.png" width="20" height="20" alt="">Loom</a><header><h1>${title}</h1>${
+  const body = `<main><a class="brand" href="${e(safeOrigin)}/" target="_blank" rel="noopener"><img src="${e(safeOrigin)}/favicon-32x32.png" width="20" height="20" alt="">Loom</a><header><h1>${title}</h1>${
     story.subtitle ? `<p class="deck">${e(story.subtitle)}</p>` : ""
   }</header>${mainFigure}${metaLine}${slides}<footer class="actions">${actions.join("")}<span class="made">Made with Loom</span></footer></main>`;
 

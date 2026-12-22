@@ -280,13 +280,16 @@ function linkChartOptions(
   rec: Pick<ChartRecommendation, LinkOptionField> | Pick<ChartLinkChart, LinkOptionField>,
 ): Pick<ChartLinkChart, LinkOptionField> {
   return {
-    topN: typeof rec.topN === "number" && Number.isFinite(rec.topN) ? rec.topN : undefined,
+    topN:
+      typeof rec.topN === "number" && Number.isFinite(rec.topN)
+        ? Math.max(3, Math.min(50, Math.round(rec.topN)))
+        : undefined,
     groupInto: clampGroupInto(rec.groupInto) ?? undefined,
     comparePrevious: rec.comparePrevious || undefined,
     rollingWindow: rec.rollingWindow === 7 || rec.rollingWindow === 30 ? rec.rollingWindow : undefined,
     yScale: rec.yScale && rec.yScale !== "linear" ? rec.yScale : undefined,
     seriesNormalize: rec.seriesNormalize === "index100" || rec.seriesNormalize === "zscore" ? rec.seriesNormalize : undefined,
-    normalizeBaseKey: str(rec.normalizeBaseKey),
+    normalizeBaseKey: str(rec.normalizeBaseKey)?.slice(0, 120),
     corrMethod: rec.corrMethod === "spearman" ? "spearman" : undefined,
     residualOverlay: rec.residualOverlay || undefined,
     anomalyHighlight: rec.anomalyHighlight || undefined,
@@ -336,7 +339,7 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
     y2Field: str(rec.y2Field),
     ...linkChartOptions(rec),
     timeWindowField: str(rec.timeWindowField),
-    timeWindow: rec.timeWindow && rec.timeWindow !== "all" ? rec.timeWindow : undefined,
+    timeWindow: rec.timeWindow && rec.timeWindow !== "all" && isValidChartTimeRange(rec.timeWindow) ? rec.timeWindow : undefined,
     tooltipFields: rec.tooltipFields?.length ? [...rec.tooltipFields] : undefined,
     tooltipKeyField: str(rec.tooltipKeyField),
     layoutDirection:
@@ -367,26 +370,36 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
     refLines: (() => {
       const lines = s.customRefLines?.[rec.id];
       if (!lines?.length) return undefined;
-      return lines.slice(0, 8).map((r) => ({
-        axis: r.axis === "x" ? ("x" as const) : ("y" as const),
-        value: r.value,
-        ...(r.value2 != null && Number.isFinite(r.value2) ? { value2: r.value2 } : {}),
-        ...(r.label?.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
-      }));
+      const out = lines
+        .filter((r) => Number.isFinite(r.value))
+        .slice(0, 8)
+        .map((r) => ({
+          axis: r.axis === "x" ? ("x" as const) : ("y" as const),
+          value: r.value,
+          ...(r.value2 != null && Number.isFinite(r.value2) ? { value2: r.value2 } : {}),
+          ...(r.label?.trim() ? { label: r.label.trim().slice(0, 60) } : {}),
+        }));
+      return out.length ? out : undefined;
     })(),
     annotations: (() => {
       const list = s.chartAnnotations?.[rec.id];
       if (!list?.length) return undefined;
-      return list.slice(0, 8).map((a) => ({
-        id: a.id.slice(0, 40),
-        text: a.text.slice(0, 400),
-        x: Math.max(0, Math.min(1, a.x)),
-        y: Math.max(0, Math.min(1, a.y)),
-        ...(a.width != null ? { width: Math.max(0.05, Math.min(1, a.width)) } : {}),
-        ...(a.fontSize != null ? { fontSize: Math.max(8, Math.min(32, a.fontSize)) } : {}),
-        ...(a.arrowTo ? { arrowTo: { x: Math.max(0, Math.min(1, a.arrowTo.x)), y: Math.max(0, Math.min(1, a.arrowTo.y)) } } : {}),
-        ...(a.tone && a.tone !== "neutral" ? { tone: a.tone } : {}),
-      }));
+      const out = list
+        .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
+        .slice(0, 8)
+        .map((a) => ({
+          id: a.id.slice(0, 40),
+          text: a.text.slice(0, 400),
+          x: Math.max(0, Math.min(1, a.x)),
+          y: Math.max(0, Math.min(1, a.y)),
+          ...(a.width != null && Number.isFinite(a.width) ? { width: Math.max(0.05, Math.min(1, a.width)) } : {}),
+          ...(a.fontSize != null && Number.isFinite(a.fontSize) ? { fontSize: Math.max(8, Math.min(32, a.fontSize)) } : {}),
+          ...(a.arrowTo && Number.isFinite(a.arrowTo.x) && Number.isFinite(a.arrowTo.y)
+            ? { arrowTo: { x: Math.max(0, Math.min(1, a.arrowTo.x)), y: Math.max(0, Math.min(1, a.arrowTo.y)) } }
+            : {}),
+          ...(a.tone && a.tone !== "neutral" ? { tone: a.tone } : {}),
+        }));
+      return out.length ? out : undefined;
     })(),
     analysis: (() => {
       const a = s.smartResults?.analysis;
@@ -397,7 +410,17 @@ export function chartLinkFromState(s: ChartLinkState): ChartLink | null {
         if (a.anomaly) out.anomaly = a.anomaly;
         if (a.events?.length) out.events = a.events.slice(0, 12).map((e) => ({ ...e, label: e.label.slice(0, 80) }));
       }
-      if (ca && ca.scope === chartAnalysisScope(rec)) {
+      if (
+        ca &&
+        ca.scope === chartAnalysisScope(rec) &&
+        (ca.method === "mad" || ca.method === "iqr" || ca.method === "z-score" || ca.method === "trailing") &&
+        Number.isFinite(ca.threshold) &&
+        ca.threshold >= 1 &&
+        ca.threshold <= 6 &&
+        Number.isInteger(ca.window) &&
+        ca.window >= 5 &&
+        ca.window <= 50
+      ) {
         out.chartAnomaly = {
           scope: ca.scope,
           enabled: !!ca.enabled,
@@ -435,7 +458,12 @@ function linkPins(pins: ChartLinkState["pinnedTooltips"], chartId: string): Char
 
 function parseLinkPins(raw: unknown): ChartLinkPin[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  const cell = (v: unknown) => (v === null || typeof v === "number" || typeof v === "boolean" ? v : typeof v === "string" ? clip(v) : undefined);
+  const cell = (v: unknown) =>
+    v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))
+      ? v
+      : typeof v === "string"
+        ? clip(v)
+        : undefined;
   const out: ChartLinkPin[] = [];
   for (const p of raw.slice(0, MAX_LINK_PINS)) {
     if (!p || typeof p !== "object") continue;
@@ -443,6 +471,7 @@ function parseLinkPins(raw: unknown): ChartLinkPin[] | undefined {
     if (!Array.isArray(f) || !Array.isArray(c) || !Array.isArray(r)) continue;
     const fields = f.filter((e): e is [string, string] => Array.isArray(e) && e.length === 2 && typeof e[0] === "string" && typeof e[1] === "string").slice(0, 6);
     const cols = c.filter((x): x is string => typeof x === "string").slice(0, 6);
+    if (r.length < cols.length) continue;
     const row = r.slice(0, cols.length).map(cell);
     if (!fields.length || !cols.length || row.some((v) => v === undefined)) continue;
     out.push({ f: fields, c: cols, r: row as ChartLinkPin["r"] });
@@ -668,7 +697,7 @@ export function decodeChartLink(hash: string): ChartLink | null {
       if (!raw || typeof raw !== "object") continue;
       const a = raw as Record<string, unknown>;
       if (typeof a.id !== "string" || typeof a.text !== "string") continue;
-      if (typeof a.x !== "number" || typeof a.y !== "number") continue;
+      if (typeof a.x !== "number" || !Number.isFinite(a.x) || typeof a.y !== "number" || !Number.isFinite(a.y)) continue;
       const ar = a.arrowTo as { x?: unknown; y?: unknown } | undefined;
       const arrowTo =
         ar && typeof ar.x === "number" && Number.isFinite(ar.x) && typeof ar.y === "number" && Number.isFinite(ar.y)
@@ -680,8 +709,8 @@ export function decodeChartLink(hash: string): ChartLink | null {
         text: a.text.slice(0, 400),
         x: Math.max(0, Math.min(1, a.x)),
         y: Math.max(0, Math.min(1, a.y)),
-        ...(typeof a.width === "number" ? { width: a.width } : {}),
-        ...(typeof a.fontSize === "number" ? { fontSize: a.fontSize } : {}),
+        ...(typeof a.width === "number" && Number.isFinite(a.width) ? { width: Math.max(0.05, Math.min(1, a.width)) } : {}),
+        ...(typeof a.fontSize === "number" && Number.isFinite(a.fontSize) ? { fontSize: Math.max(8, Math.min(32, a.fontSize)) } : {}),
         ...(arrowTo ? { arrowTo } : {}),
         ...(tone ? { tone } : {}),
       });
@@ -691,13 +720,26 @@ export function decodeChartLink(hash: string): ChartLink | null {
   if (obj.ax && typeof obj.ax === "object" && !Array.isArray(obj.ax)) {
     const ax = obj.ax as Record<string, unknown>;
     const analysis: NonNullable<ChartLink["analysis"]> = {};
-    if (ax.forecast && typeof ax.forecast === "object") analysis.forecast = ax.forecast as NonNullable<ChartLink["analysis"]>["forecast"];
-    if (ax.anomaly && typeof ax.anomaly === "object") analysis.anomaly = ax.anomaly as NonNullable<ChartLink["analysis"]>["anomaly"];
+    if (ax.forecast && typeof ax.forecast === "object" && !Array.isArray(ax.forecast)) {
+      analysis.forecast = ax.forecast as NonNullable<ChartLink["analysis"]>["forecast"];
+    }
+    if (ax.anomaly && typeof ax.anomaly === "object" && !Array.isArray(ax.anomaly)) {
+      analysis.anomaly = ax.anomaly as NonNullable<ChartLink["analysis"]>["anomaly"];
+    }
     if (Array.isArray(ax.events)) {
-      analysis.events = ax.events
+      const events = ax.events
         .filter((e): e is { id: string; label: string; start: string; end: string; visible: boolean } =>
-          !!e && typeof e === "object" && typeof (e as { id?: string }).id === "string")
-        .slice(0, 12);
+          !!e &&
+          typeof e === "object" &&
+          !Array.isArray(e) &&
+          typeof (e as Record<string, unknown>).id === "string" &&
+          typeof (e as Record<string, unknown>).label === "string" &&
+          typeof (e as Record<string, unknown>).start === "string" &&
+          typeof (e as Record<string, unknown>).end === "string" &&
+          typeof (e as Record<string, unknown>).visible === "boolean")
+        .slice(0, 12)
+        .map((e) => ({ ...e, label: e.label.slice(0, 80) }));
+      if (events.length) analysis.events = events;
     }
     if (ax.chartAnomaly && typeof ax.chartAnomaly === "object" && !Array.isArray(ax.chartAnomaly)) {
       const ca = ax.chartAnomaly as Record<string, unknown>;
@@ -845,7 +887,19 @@ export function restoreChartRec(
     if (v !== undefined) (out as unknown as Record<string, unknown>)[f] = v;
   }
   if (c.yAggregate) out.yAggregate = c.yAggregate;
+  if (c.topN != null) out.topN = c.topN;
   if (c.groupInto) out.groupInto = c.groupInto;
+  if (c.comparePrevious) out.comparePrevious = c.comparePrevious;
+  if (c.rollingWindow) out.rollingWindow = c.rollingWindow;
+  if (c.yScale) out.yScale = c.yScale;
+  if (c.seriesNormalize) out.seriesNormalize = c.seriesNormalize;
+  if (c.normalizeBaseKey) out.normalizeBaseKey = c.normalizeBaseKey;
+  if (c.corrMethod) out.corrMethod = c.corrMethod;
+  if (c.residualOverlay) out.residualOverlay = c.residualOverlay;
+  if (c.anomalyHighlight) out.anomalyHighlight = c.anomalyHighlight;
+  if (c.bumpMode) out.bumpMode = c.bumpMode;
+  if (c.pyramidScaleMode) out.pyramidScaleMode = c.pyramidScaleMode;
+  if (c.deltaDisplay) out.deltaDisplay = c.deltaDisplay;
   if (c.tooltipFields) out.tooltipFields = c.tooltipFields;
   if (c.tooltipKeyField) out.tooltipKeyField = c.tooltipKeyField;
   if (c.layoutDirection) out.layoutDirection = c.layoutDirection;
@@ -857,4 +911,50 @@ export function restoreChartRec(
   if (c.timeWindow) out.timeWindow = c.timeWindow;
   if (c.wordCloudMode) out.wordCloudMode = c.wordCloudMode;
   return out;
+}
+
+/** Crisp human-readable badge labels summarizing everything riding in a ChartLink. */
+export function summarizeChartLinkState(link: ChartLink | null | undefined): string[] {
+  if (!link) return [];
+  const c = link.chart;
+  const badges: string[] = [];
+  if (c.yScale === "log") badges.push("Log Y");
+  else if (c.yScale === "symlog") badges.push("Symlog Y");
+  if (c.topN != null) badges.push(`Top ${c.topN}`);
+  if (c.groupInto) badges.push(`${c.groupInto} groups`);
+  if (c.rollingWindow) badges.push(`${c.rollingWindow}-pt rolling`);
+  if (c.seriesNormalize === "index100") badges.push("Index 100");
+  else if (c.seriesNormalize === "zscore") badges.push("Z-score");
+  if (c.comparePrevious) badges.push("vs earlier");
+  if (c.sortOrder === "value-desc") badges.push("Sorted desc");
+  else if (c.sortOrder === "value-asc") badges.push("Sorted asc");
+  else if (c.sortOrder === "label-asc") badges.push("Sorted A–Z");
+  else if (c.sortOrder === "label-desc") badges.push("Sorted Z–A");
+  else if (c.sortOrder === "source") badges.push("Source order");
+  if (c.timeWindow && c.timeWindow !== "all") {
+    badges.push(c.timeWindow.startsWith("custom:") ? "Custom range" : `Window ${c.timeWindow}`);
+  }
+  if (c.layoutDirection) {
+    const dir = c.layoutDirection === "up" ? "↑" : c.layoutDirection === "down" ? "↓" : c.layoutDirection === "right" ? "→" : "←";
+    badges.push(`Dir ${dir}`);
+  }
+  if (c.channelInvert) badges.push("Inverted");
+  if (c.residualOverlay) badges.push("Residuals");
+  if (c.anomalyHighlight) badges.push("Outliers");
+  if (c.deltaDisplay === "pct") badges.push("Delta %");
+  else if (c.deltaDisplay === "diff") badges.push("Delta Δ");
+  if (link.barStackMode === "stacked") badges.push("Stacked");
+  else if (link.barStackMode === "percent") badges.push("100% stacked");
+  if (link.showMarginals) badges.push("Marginals");
+  if (link.connectScatterTrail) badges.push("Trail");
+  if (link.focusedSeries) badges.push(`Focus: ${clip(link.focusedSeries, 18)}`);
+  if (link.pins?.length) badges.push(`${link.pins.length} pin${link.pins.length === 1 ? "" : "s"}`);
+  if (link.refLines?.length) badges.push(`${link.refLines.length} ref line${link.refLines.length === 1 ? "" : "s"}`);
+  if (link.annotations?.length) badges.push(`${link.annotations.length} note${link.annotations.length === 1 ? "" : "s"}`);
+  if (link.analysis?.chartAnomaly?.enabled) badges.push("Anomaly ring");
+  if (link.analysis?.forecast?.enabled) badges.push("Forecast");
+  if (link.analysis?.anomaly?.enabled) badges.push("Series anomaly");
+  if (link.analysis?.events?.length) badges.push(`${link.analysis.events.length} event${link.analysis.events.length === 1 ? "" : "s"}`);
+  if (link.chartAspect && link.chartAspect !== "free") badges.push(link.chartAspect);
+  return badges;
 }

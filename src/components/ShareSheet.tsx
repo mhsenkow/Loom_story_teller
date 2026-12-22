@@ -42,7 +42,8 @@ import { deleteStoryFromWorker, publishStoryToWorker } from "@/lib/storyPublish"
 import { getThemeUiColors } from "@/lib/chartPalettes";
 import { downloadBlob, savedToast } from "@/lib/download";
 import { isCapacitor, isDesktop, isNativeShell } from "@/lib/tauri";
-import { chartLinkFromState, isLiveChartLink } from "@/lib/chartLink";
+import { chartLinkFromState, isLiveChartLink, summarizeChartLinkState } from "@/lib/chartLink";
+import { CHART_ASPECTS } from "@/lib/chartViewport";
 import { currentChartShareUrl } from "./ChartLinkSync";
 import {
   buildShareDataSnapshot,
@@ -191,6 +192,16 @@ function ShareSheetBody() {
     togglePanel,
     setToast,
     theme,
+    chartAspect,
+    chartVisualOverrides,
+    focusedSeries,
+    customRefLines,
+    chartAnnotations,
+    pinnedTooltips,
+    smartResults,
+    barStackMode,
+    showMarginals,
+    connectScatterTrail,
   } = useLoomStore(
     useShallow((s) => ({
       activeChart: s.activeChart,
@@ -206,6 +217,16 @@ function ShareSheetBody() {
       togglePanel: s.togglePanel,
       setToast: s.setToast,
       theme: s.appSettings.theme,
+      chartAspect: s.appSettings.chartAspect,
+      chartVisualOverrides: s.chartVisualOverrides,
+      focusedSeries: s.focusedSeries,
+      customRefLines: s.customRefLines,
+      chartAnnotations: s.chartAnnotations,
+      pinnedTooltips: s.pinnedTooltips,
+      smartResults: s.smartResults,
+      barStackMode: s.barStackMode,
+      showMarginals: s.showMarginals,
+      connectScatterTrail: s.connectScatterTrail,
     })),
   );
 
@@ -255,7 +276,7 @@ function ShareSheetBody() {
   const [storyId, setStoryId] = useState<string | null>(null);
   const [deleteToken, setDeleteToken] = useState<string | null>(null);
   const [destinations, setDestinations] = useState(false);
-  const [copied, setCopied] = useState<null | "caption" | "link" | "image" | "alt" | "markdown" | "embed">(null);
+  const [copied, setCopied] = useState<null | "caption" | "link" | "image" | "alt" | "markdown" | "embed" | "iframe" | "json">(null);
   const [includeData, setIncludeData] = useState(() => defaultIncludeShareData(selectedFile));
   const [hashtags, setHashtags] = useState(readHashtags);
   const captureSeq = useRef(0);
@@ -344,6 +365,89 @@ function ShareSheetBody() {
     const rows = Math.min(sampleRows?.rows.length ?? 0, 2500);
     return { rows, cols: cols.length, columnNames: cols };
   }, [sampleRows]);
+
+  const currentChartLink = useMemo(
+    () =>
+      chartLinkFromState({
+        selectedFile,
+        activeChart,
+        chartTitleOverrides,
+        chartVisualOverrides,
+        barStackMode,
+        connectScatterTrail,
+        showMarginals,
+        appSettings: { chartAspect, chartDevice: useLoomStore.getState().appSettings.chartDevice },
+        pinnedTooltips,
+        focusedSeries,
+        customRefLines,
+        chartAnnotations,
+        smartResults,
+      }),
+    [
+      selectedFile,
+      activeChart,
+      chartTitleOverrides,
+      chartVisualOverrides,
+      barStackMode,
+      connectScatterTrail,
+      showMarginals,
+      chartAspect,
+      pinnedTooltips,
+      focusedSeries,
+      customRefLines,
+      chartAnnotations,
+      smartResults,
+    ],
+  );
+  const linkBadges = useMemo(() => summarizeChartLinkState(currentChartLink), [currentChartLink]);
+  const isLiveSource = currentChartLink ? isLiveChartLink(currentChartLink) : false;
+
+  const buildIframeEmbed = useCallback(
+    (embedUrl: string): string => {
+      const aspectRatio = CHART_ASPECTS.find((a) => a.id === chartAspect)?.ratio;
+      const cssRatio = aspectRatio && Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio.toFixed(4).replace(/\.?0+$/, "") : "16 / 9";
+      const safeTitle = (chartTitle || "Loom chart").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeSrc = embedUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return `<iframe src="${safeSrc}" title="${safeTitle}" style="width:100%;aspect-ratio:${cssRatio};border:0;border-radius:12px;overflow:hidden" loading="lazy" allow="clipboard-write"></iframe>`;
+    },
+    [chartAspect, chartTitle],
+  );
+
+  const flash = useCallback((what: NonNullable<typeof copied>) => {
+    setCopied(what);
+    window.setTimeout(() => setCopied((c) => (c === what ? null : c)), 1800);
+  }, []);
+
+  const handleCopyIframeEmbed = useCallback(() => {
+    const url = link ?? currentChartShareUrl();
+    if (!url) {
+      setToast("No chart link ready yet");
+      return;
+    }
+    void copyTextToClipboard(buildIframeEmbed(url)).then((ok) => {
+      if (ok) {
+        flash("iframe");
+        setToast("Copied responsive iframe embed");
+      } else setToast("Couldn’t reach the clipboard");
+    });
+  }, [link, buildIframeEmbed, flash, setToast]);
+
+  const handleCopyChartJson = useCallback(() => {
+    if (!currentChartLink) return;
+    const payload = {
+      version: 1,
+      title: chartTitle || activeChart?.title || "Loom chart",
+      kind: currentChartLink.chart.kind,
+      linkType: isLiveSource ? "live" : "snapshot",
+      ...currentChartLink,
+    };
+    void copyTextToClipboard(JSON.stringify(payload, null, 2)).then((ok) => {
+      if (ok) {
+        flash("json");
+        setToast("Copied chart JSON");
+      } else setToast("Couldn’t reach the clipboard");
+    });
+  }, [currentChartLink, chartTitle, activeChart?.title, isLiveSource, flash, setToast]);
 
   const [debouncedHandleText, setDebouncedHandleText] = useState(exportBurnIn.handleText);
   useEffect(() => {
@@ -519,11 +623,6 @@ function ShareSheetBody() {
     },
     [],
   );
-
-  const flash = (what: NonNullable<typeof copied>) => {
-    setCopied(what);
-    window.setTimeout(() => setCopied((c) => (c === what ? null : c)), 1800);
-  };
 
   const commitTitle = (): string => {
     if (!activeChart) return chartTitle;
@@ -1569,7 +1668,13 @@ function ShareSheetBody() {
         </div>
       ) : null}
       <p className="mt-2 px-1 text-2xs text-loom-muted">
-        {link ? "Same chart. The link carries the card and stays live for 90 days." : publishing ? "Preparing the link…" : "The picture is ready. The link didn’t publish."}
+        {link
+          ? `Frozen snapshot (90-day) · ${isLiveSource ? "live feed can also reopen fresh" : "same chart & card everywhere"}.`
+          : publishing
+            ? "Preparing the frozen snapshot (90-day)…"
+            : isLiveSource
+              ? "Live link is ready to copy — publish above for a frozen snapshot (90-day)."
+              : "The picture is ready. The link didn’t publish."}
       </p>
       <div className="flex items-center gap-x-3 gap-y-0 px-1 flex-wrap">
         {link ? (
@@ -1605,6 +1710,22 @@ function ShareSheetBody() {
             >
               {copied === "embed" ? "Embed copied" : "Copy embed"}
             </button>
+            <button
+              type="button"
+              onClick={handleCopyIframeEmbed}
+              className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
+            >
+              {copied === "iframe" ? "Iframe copied" : "Copy embed (iframe)"}
+            </button>
+            {currentChartLink ? (
+              <button
+                type="button"
+                onClick={handleCopyChartJson}
+                className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
+              >
+                {copied === "json" ? "JSON copied" : "Copy chart JSON"}
+              </button>
+            ) : null}
             {storyId ? (
               <button
                 type="button"
@@ -1646,7 +1767,11 @@ function ShareSheetBody() {
       {!destinations ? (
         <>
           <p className="text-2xs text-loom-muted text-center" id="share-public-note">
-            {link ? "Reusing your public link · 90 days · anyone with the link" : "Public link · 90 days · anyone with the link"}
+            {link
+              ? "Frozen snapshot (90-day) · anyone with the link"
+              : isLiveSource
+                ? "Live link reopens fresh feed data · Share creates a frozen snapshot (90-day)"
+                : "Frozen snapshot (90-day) · anyone with the link"}
           </p>
           {includeData ? (
             <p className="text-2xs text-loom-muted text-center" data-testid="share-data-note">
@@ -1699,6 +1824,16 @@ function ShareSheetBody() {
             {copied === "link" ? "Link copied" : "Copy link"}
           </button>
         ) : null}
+        {currentChartLink && !destinations ? (
+          <>
+            <button type="button" onClick={handleCopyIframeEmbed} className="text-2xs text-loom-muted hover:text-loom-text min-h-9">
+              {copied === "iframe" ? "Iframe copied" : "Copy embed (iframe)"}
+            </button>
+            <button type="button" onClick={handleCopyChartJson} className="text-2xs text-loom-muted hover:text-loom-text min-h-9">
+              {copied === "json" ? "JSON copied" : "Copy chart JSON"}
+            </button>
+          </>
+        ) : null}
         {neoSpaceAvailable ? (
           <button
             type="button"
@@ -1747,8 +1882,23 @@ function ShareSheetBody() {
             </p>
             <p className="text-2xs text-loom-muted leading-snug mt-1 flex flex-wrap items-center gap-2">
               <SpecParityBadge kind={activeChart.kind} />
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-loom-border bg-loom-elevated/70 text-[10px] font-medium text-loom-text">
+                {link ? "Frozen snapshot (90-day)" : isLiveSource ? "Live link" : "Snapshot (90-day)"}
+              </span>
               <span title={specParityShareLine(activeChart.kind)}>{specParityShareLine(activeChart.kind)}</span>
             </p>
+            {linkBadges.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1 mt-1.5" aria-label="Included in this chart link">
+                {linkBadges.map((badge) => (
+                  <span
+                    key={badge}
+                    className="inline-flex items-center px-1.5 py-0.5 rounded-full border border-loom-accent/35 bg-loom-accent/10 text-[10px] font-medium text-loom-accent"
+                  >
+                    {badge}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
           <button
             type="button"

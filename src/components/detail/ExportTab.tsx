@@ -34,6 +34,7 @@ import { buildZip, downloadBlob } from "@/lib/zipStore";
 import { resolveDataProvenance } from "@/lib/dataProvenance";
 import { SpecParityBadge } from "./SpecParityBadge";
 import { chartSpecParity } from "@/lib/chartSpecParity";
+import { svgExportMode } from "@/lib/chartSupport";
 
 export default function ExportTab() {
   const {
@@ -60,6 +61,8 @@ export default function ExportTab() {
     dashboards,
     activeDashboardId,
     vegaSpec,
+    chartAnnotations,
+    customRefLines,
   } = useLoomStore(
     useShallow((s) => ({
       activeChart: s.activeChart,
@@ -85,6 +88,8 @@ export default function ExportTab() {
       dashboards: s.dashboards,
       activeDashboardId: s.activeDashboardId,
       vegaSpec: s.vegaSpec,
+      chartAnnotations: s.chartAnnotations,
+      customRefLines: s.customRefLines,
     })),
   );
   const [pngFeedback, setPngFeedback] = useState(false);
@@ -500,6 +505,10 @@ export default function ExportTab() {
   const hasQueryData = queryResult && queryResult.rows.length > 0;
   const preset = getSocialPreset(socialPresetId);
   const hasStory = dashboards.length > 0;
+  const svgMode = svgExportMode(vegaSpec, activeChart?.kind);
+  const annotationCount = activeChart ? (chartAnnotations[activeChart.id]?.length ?? 0) : 0;
+  const refLineCount = activeChart ? (customRefLines[activeChart.id]?.length ?? 0) : 0;
+  const isRasterSvgFallback = svgMode === "off" || Boolean(svgExportLabel?.includes("Visual SVG snapshot"));
 
   return (
     <div className="p-3 space-y-4">
@@ -710,7 +719,7 @@ export default function ExportTab() {
                 aria-label="Copy chart as SVG to clipboard"
                 className="w-full px-3 py-2 text-xs font-medium text-loom-text bg-loom-elevated border border-loom-border rounded hover:border-loom-accent disabled:opacity-50"
               >
-                {svgFeedback ? "Copied!" : svgExportLabel ? "Copy SVG (Vega approx.)" : "Copy SVG"}
+                {svgFeedback ? "Copied!" : isRasterSvgFallback ? "Copy SVG (raster fallback)" : svgExportLabel ? "Copy SVG (Vega approx.)" : "Copy SVG"}
               </button>
               <button
                 type="button"
@@ -721,6 +730,27 @@ export default function ExportTab() {
               >
                 Download SVG
               </button>
+              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded border font-medium ${
+                    isRasterSvgFallback
+                      ? "border-loom-warning/40 bg-loom-warning/10 text-loom-warning-text"
+                      : "border-loom-accent/40 bg-loom-accent/10 text-loom-accent"
+                  }`}
+                >
+                  {isRasterSvgFallback ? "Raster-backed fallback" : "Vector SVG"}
+                </span>
+                {annotationCount > 0 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-loom-border bg-loom-elevated text-loom-text">
+                    {annotationCount} vector note{annotationCount === 1 ? "" : "s"}
+                  </span>
+                ) : null}
+                {refLineCount > 0 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-loom-border bg-loom-elevated text-loom-text">
+                    {refLineCount} ref line{refLineCount === 1 ? "" : "s"}
+                  </span>
+                ) : null}
+              </div>
               {svgExportLabel && (
                 <p className="text-2xs text-loom-muted leading-snug">{svgExportLabel}</p>
               )}

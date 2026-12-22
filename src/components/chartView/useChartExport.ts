@@ -20,10 +20,54 @@ import { ensureChartFontLoaded, resolveChartFontFamily } from "@/lib/fontCatalog
 import { resolveChartAxisFontSize } from "@/lib/chartType";
 import { applyChartSpecColors } from "@/lib/chartSpecColors";
 import { svgExportMode } from "@/lib/chartSupport";
-import { injectAnnotationsIntoSvg, wrapSnapshotAsVisualSvg } from "@/lib/svgExportEnrich";
+import { injectAnnotationsIntoSvg, injectRefLinesIntoSvg, wrapSnapshotAsVisualSvg, type SvgPlotBounds } from "@/lib/svgExportEnrich";
 import { svgExportFootnote } from "@/lib/specParityUi";
 import { registerStageProbe } from "@/lib/captureHelpers";
 
+
+function numericDomainBounds(
+  sampleRows: ChartExportState["sampleRows"],
+  active: ChartRecommendation | null,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): SvgPlotBounds | null {
+  if (!sampleRows?.rows.length || !active || right <= left || bottom <= top) return null;
+  const extent = (field?: string | null): [number, number] | null => {
+    if (!field) return null;
+    const idx = sampleRows.columns.indexOf(field);
+    if (idx < 0) return null;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const r of sampleRows.rows) {
+      const v = Number(r[idx]);
+      if (!Number.isFinite(v)) continue;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
+  };
+  const xExt = extent(active.xField);
+  const yExt = extent(active.yField);
+  if (!xExt && !yExt) return null;
+  const isBarLike = active.kind === "bar" || active.kind === "lollipop" || active.kind === "histogram";
+  const horizontal = active.layoutDirection === "right" || active.layoutDirection === "left";
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    ...(xExt ? { xMin: xExt[0], xMax: xExt[1] } : {}),
+    ...(yExt
+      ? {
+          yMin: isBarLike && yExt[0] > 0 ? 0 : yExt[0],
+          yMax: isBarLike && yExt[1] < 0 ? 0 : yExt[1],
+        }
+      : {}),
+    valueAxis: horizontal ? "x" : "y",
+  };
+}
 
 /** Draw a stage layer onto the w×h composite: 1:1 when sizes match, scaled otherwise (preset captures). */
 function drawLayer(ctx: CanvasRenderingContext2D, layer: CanvasImageSource & { width: number; height: number }, w: number, h: number): void {
@@ -281,17 +325,45 @@ export function useChartExport(ctx: UseChartExportArgs): void {
             if (!dataUrl) return null;
             const active = exportStateRef.current.activeChart;
             const anns = active ? (st.chartAnnotations[active.id] ?? []) : [];
+            const refLines = active ? (st.customRefLines[active.id] ?? []) : [];
             const theme = resolveRuntimeTheme(st.appSettings.theme);
             const ui = getThemeUiColors(theme);
             const host = canvas2DRef.current || canvasRef.current || axesOverlayRef.current;
             const w = host?.clientWidth || 800;
             const h = host?.clientHeight || 500;
-            return wrapSnapshotAsVisualSvg(dataUrl, w, h, anns, {
-              bg: ui.bg,
-              border: ui.border,
-              text: ui.text,
-              accent: ui.accent,
-            });
+            const pad = active
+              ? resolveChartPad({
+                  kind: active.kind,
+                  width: w,
+                  height: h,
+                  basePad: st.chartVisualOverrides.chartPadding ?? DEFAULT_PAD,
+                  titleLayout: st.chartVisualOverrides.titleLayout,
+                  tickRotation: st.chartVisualOverrides.tickRotation ?? 0,
+                  chartFrame: st.chartVisualOverrides.chartFrame,
+                  isCompact: false,
+                  legendPosition: st.chartVisualOverrides.legendPosition,
+                  axisFontSize: st.chartVisualOverrides.axisFontSize,
+                  sourceFootnote: Boolean(exportStateRef.current.chartFootnoteText),
+                  chromeInfoBand: st.chartVisualOverrides.chromeInfoBand ?? "footer",
+                })
+              : DEFAULT_PAD;
+            const refBounds = refLines.length
+              ? numericDomainBounds(exportStateRef.current.sampleRows, active, pad, pad, w - pad, h - pad)
+              : null;
+            return wrapSnapshotAsVisualSvg(
+              dataUrl,
+              w,
+              h,
+              anns,
+              {
+                bg: ui.bg,
+                border: ui.border,
+                text: ui.text,
+                accent: ui.accent,
+              },
+              refLines,
+              refBounds ?? undefined,
+            );
           }
         : async (): Promise<string | null> => {
             const { vegaSpec: spec, sampleRows: rows, colors: exportColors, continuousStops: exportStops } =
@@ -353,18 +425,61 @@ export function useChartExport(ctx: UseChartExportArgs): void {
               const compiled = compile(specWithData as Parameters<typeof compile>[0]);
               const view = new vega.View(vega.parse(compiled.spec), { renderer: "none" });
               await view.runAsync();
-              const svg = await view.toSVG();
-              view.finalize();
+              let svg = await view.toSVG();
               const active = exportStateRef.current.activeChart;
+              const refLines = active ? (current.customRefLines[active.id] ?? []) : [];
+              let vegaBounds: SvgPlotBounds | null = null;
+              if (refLines.length) {
+                try {
+                  const vp = view.padding() as { left?: number; top?: number; right?: number; bottom?: number } | undefined;
+                  const pl = Number.isFinite(vp?.left) ? vp!.left! : 0;
+                  const pt = Number.isFinite(vp?.top) ? vp!.top! : 0;
+                  const left = pl;
+                  const top = pt;
+                  const right = pl + view.width();
+                  const bottom = pt + view.height();
+                  const numDomain = (name: string): [number, number] | null => {
+                    const sc = view.scale(name) as { domain?: () => unknown[] } | undefined;
+                    const dom = typeof sc?.domain === "function" ? sc.domain() : null;
+                    if (!Array.isArray(dom) || dom.length !== 2) return null;
+                    const a = Number(dom[0]);
+                    const b = Number(dom[1]);
+                    return Number.isFinite(a) && Number.isFinite(b) && a !== b ? [a, b] : null;
+                  };
+                  const xDom = numDomain("x");
+                  const yDom = numDomain("y");
+                  if (xDom || yDom) {
+                    const horizontal = active?.layoutDirection === "right" || active?.layoutDirection === "left";
+                    vegaBounds = {
+                      left,
+                      top,
+                      right,
+                      bottom,
+                      ...(xDom ? { xMin: xDom[0], xMax: xDom[1] } : {}),
+                      ...(yDom ? { yMin: yDom[0], yMax: yDom[1] } : {}),
+                      valueAxis: horizontal ? "x" : "y",
+                    };
+                  } else {
+                    vegaBounds = numericDomainBounds(rows, active, left, top, right, bottom);
+                  }
+                } catch {
+                  vegaBounds = null;
+                }
+              }
+              view.finalize();
               const anns = active ? (current.chartAnnotations[active.id] ?? []) : [];
-              if (!anns.length) return svg;
+              if (!anns.length && !refLines.length) return svg;
               const ui = getThemeUiColors(resolveRuntimeTheme(current.appSettings.theme));
-              return injectAnnotationsIntoSvg(svg, anns, {
+              const theme = {
                 bg: ui.bg,
                 border: ui.border,
                 text: ui.text,
                 accent: ui.accent,
-              });
+              };
+              if (refLines.length && vegaBounds) {
+                svg = injectRefLinesIntoSvg(svg, refLines, vegaBounds, theme);
+              }
+              return anns.length ? injectAnnotationsIntoSvg(svg, anns, theme) : svg;
             } catch (e) {
               console.warn("[Loom] SVG export failed:", e);
               return null;
