@@ -634,11 +634,12 @@ describe("chartExtraSpecs & chartCapabilities catalog consistency QA", () => {
       expect(spec.label.trim().length).toBeGreaterThan(0);
       expect(spec.ariaLabel.trim().length).toBeGreaterThan(0);
 
-      // Verify nullOnDefault patch behavior
+      // Verify nullOnDefault patch behavior (rollingWindow maps "7"/"30" -> numeric 7/30)
       const defaultPatch = patchForChartExtraValue(spec, spec.defaultValue);
       expect(defaultPatch[spec.id]).toBe(spec.nullOnDefault ? null : spec.defaultValue);
       const nonDefault = spec.options.find((o) => o.value !== spec.defaultValue)!;
-      expect(patchForChartExtraValue(spec, nonDefault.value)[spec.id]).toBe(nonDefault.value);
+      const expectedPatched = spec.id === "rollingWindow" ? Number(nonDefault.value) : nonDefault.value;
+      expect(patchForChartExtraValue(spec, nonDefault.value)[spec.id]).toBe(expectedPatched);
 
       // Verify readChartExtraValue falls back to defaultValue
       const blankRec = makeChart("bar");
@@ -648,9 +649,10 @@ describe("chartExtraSpecs & chartCapabilities catalog consistency QA", () => {
     for (const kind of ALL_KINDS) {
       const caps = chartCapabilities(kind);
       const primary = getChartExtraSpecs(caps, "primary");
+      const compare = getChartExtraSpecs(caps, "compare");
       const series = getChartExtraSpecs(caps, "seriesTools");
       const expected = CHART_EXTRA_SPECS.filter((s) => Boolean(caps[s.capKey as keyof ChartCapabilities]));
-      expect([...primary, ...series].map((s) => s.id).sort()).toEqual(expected.map((s) => s.id).sort());
+      expect([...primary, ...compare, ...series].map((s) => s.id).sort()).toEqual(expected.map((s) => s.id).sort());
     }
   });
 

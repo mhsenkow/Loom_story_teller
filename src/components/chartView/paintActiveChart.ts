@@ -1072,6 +1072,7 @@ export function dispatchChartBody(a: ChartBodyDispatchArgs): string | undefined 
                 pyramidScaleMode: opts.pyramidScaleMode ?? activeChart.pyramidScaleMode ?? undefined,
                 deltaDisplay: opts.deltaDisplay ?? activeChart.deltaDisplay ?? undefined,
                 layoutDirection: activeChart.layoutDirection,
+                sortOrder: activeChart.sortOrder ?? undefined,
                 fieldDisplayNames: displayNames,
                 plotBounds: opts.plotBounds,
                 hits,

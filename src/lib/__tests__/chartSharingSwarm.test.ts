@@ -272,6 +272,22 @@ describe("chartLink — lossless roundtrip, strict clamping & summarizeChartLink
     expect(tampered.annotations).toEqual([{ id: "clamp", text: "c", x: 0.2, y: 0.8, width: 1, fontSize: 8 }]);
     expect(tampered.analysis).toBeUndefined();
   });
+
+  it("roundtrips compareMode and emits crisp mode badges", () => {
+    const link = chartLinkFromState({
+      selectedFile: { path: "mock://x.csv", name: "x.csv" },
+      activeChart: { ...rec, compareMode: "yoy", comparePrevious: true },
+    })!;
+    expect(link.chart.compareMode).toBe("yoy");
+    expect(link.chart.comparePrevious).toBe(true);
+    const decoded = decodeChartLink(encodeChartLink(link))!;
+    expect(decoded.chart.compareMode).toBe("yoy");
+    expect(decoded.chart.comparePrevious).toBe(true);
+    expect(summarizeChartLinkState(decoded)).toContain("YoY");
+    const restored = restoreChartRec(decoded, BASE_COLUMNS, [], "x")!;
+    expect(restored.compareMode).toBe("yoy");
+    expect(restored.comparePrevious).toBe(true);
+  });
 });
 
 describe("MCP renderCompactSvgPreview — extended chart kinds", () => {

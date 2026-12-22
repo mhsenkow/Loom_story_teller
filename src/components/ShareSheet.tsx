@@ -1768,7 +1768,7 @@ function ShareSheetBody() {
         <>
           <p className="text-2xs text-loom-muted text-center" id="share-public-note">
             {link
-              ? "Frozen snapshot (90-day) · anyone with the link"
+              ? "Reusing your frozen snapshot (90-day) · anyone with the link"
               : isLiveSource
                 ? "Live link reopens fresh feed data · Share creates a frozen snapshot (90-day)"
                 : "Frozen snapshot (90-day) · anyone with the link"}

@@ -218,8 +218,9 @@ describe("story unfurl contract", () => {
     expect(html).toContain(`<img src="${out.url}.fig.png" alt="Slime-mold network`);
     expect(html).toContain(`width="1600" height="1000"`);
     expect(html).toContain(
-      `Data: <a href="https://data.cityofchicago.org/" target="_blank" rel="noopener nofollow">Chicago Data Portal</a> · captured Dec 20, 2026`,
+      `<span class="meta-badge">Data: <a href="https://data.cityofchicago.org/" target="_blank" rel="noopener nofollow">Chicago Data Portal</a></span>`,
     );
+    expect(html).toContain(`<span class="meta-badge">Captured Dec 20, 2026</span>`);
     expect(html).toContain(`rel="icon" type="image/png" sizes="32x32" href="${ORIGIN}/favicon-32x32.png"`);
     expect(html).toContain(`rel="apple-touch-icon"`);
     expect(html).toContain("@media (prefers-color-scheme: light)");

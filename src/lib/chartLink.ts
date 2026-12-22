@@ -19,6 +19,7 @@ import {
   type ChartSortOrder,
   type YAggregateOption,
 } from "./recommendations";
+import { resolveChartCompareMode, type ChartCompareMode } from "./recs/types";
 import { CHART_ASPECTS, type ChartAspectId, type ChartDeviceId } from "./chartViewport";
 import type { AppSettings, ChartViewItem, ChartVisualOverrides, ColumnInfo, FileEntry } from "./store";
 import { sanitizeChartVisualOverrides } from "./chartVisualSanitize";
@@ -67,6 +68,7 @@ export interface ChartLinkChart {
   groupInto?: number;
   y2Field?: string;
   comparePrevious?: boolean;
+  compareMode?: ChartCompareMode;
   rollingWindow?: 7 | 30;
   yScale?: "linear" | "log" | "symlog";
   seriesNormalize?: "index100" | "zscore";
@@ -260,6 +262,7 @@ const LINK_OPTION_FIELDS = [
   "topN",
   "groupInto",
   "comparePrevious",
+  "compareMode",
   "rollingWindow",
   "yScale",
   "seriesNormalize",
@@ -279,13 +282,15 @@ type LinkOptionField = (typeof LINK_OPTION_FIELDS)[number];
 function linkChartOptions(
   rec: Pick<ChartRecommendation, LinkOptionField> | Pick<ChartLinkChart, LinkOptionField>,
 ): Pick<ChartLinkChart, LinkOptionField> {
+  const compareMode = resolveChartCompareMode(rec);
   return {
     topN:
       typeof rec.topN === "number" && Number.isFinite(rec.topN)
         ? Math.max(3, Math.min(50, Math.round(rec.topN)))
         : undefined,
     groupInto: clampGroupInto(rec.groupInto) ?? undefined,
-    comparePrevious: rec.comparePrevious || undefined,
+    comparePrevious: compareMode !== "off" || undefined,
+    compareMode: compareMode !== "off" ? compareMode : undefined,
     rollingWindow: rec.rollingWindow === 7 || rec.rollingWindow === 30 ? rec.rollingWindow : undefined,
     yScale: rec.yScale && rec.yScale !== "linear" ? rec.yScale : undefined,
     seriesNormalize: rec.seriesNormalize === "index100" || rec.seriesNormalize === "zscore" ? rec.seriesNormalize : undefined,
@@ -505,6 +510,7 @@ const CHART_KEYS: [keyof ChartLinkChart, string][] = [
   ["groupInto", "gi"],
   ["y2Field", "y2"],
   ["comparePrevious", "cp"],
+  ["compareMode", "cm2"],
   ["rollingWindow", "rw"],
   ["yScale", "ys"],
   ["seriesNormalize", "sn"],
@@ -604,6 +610,7 @@ export function decodeChartLink(hash: string): ChartLink | null {
       f === "topN" ||
       f === "groupInto" ||
       f === "comparePrevious" ||
+      f === "compareMode" ||
       f === "rollingWindow" ||
       f === "yScale" ||
       f === "seriesNormalize" ||
@@ -631,6 +638,10 @@ export function decodeChartLink(hash: string): ChartLink | null {
   const grouped = clampGroupInto(typeof cr.gi === "number" ? cr.gi : null);
   if (grouped) chart.groupInto = grouped;
   if (cr.cp === true) chart.comparePrevious = true;
+  if (cr.cm2 === "half" || cr.cm2 === "yoy" || cr.cm2 === "mom" || cr.cm2 === "wow") {
+    chart.compareMode = cr.cm2;
+    chart.comparePrevious = true;
+  }
   if (cr.rw === 7 || cr.rw === 30) chart.rollingWindow = cr.rw;
   if (cr.ys === "log" || cr.ys === "symlog" || cr.ys === "linear") chart.yScale = cr.ys;
   if (cr.sn === "index100" || cr.sn === "zscore") chart.seriesNormalize = cr.sn;
@@ -844,6 +855,7 @@ export function restoreChartRec(
       groupInto: c.groupInto ?? null,
       y2Field: c.y2Field ?? null,
       comparePrevious: c.comparePrevious ?? null,
+      compareMode: c.compareMode ?? null,
       rollingWindow: c.rollingWindow ?? null,
       yScale: c.yScale ?? null,
       seriesNormalize: c.seriesNormalize ?? null,
@@ -890,6 +902,10 @@ export function restoreChartRec(
   if (c.topN != null) out.topN = c.topN;
   if (c.groupInto) out.groupInto = c.groupInto;
   if (c.comparePrevious) out.comparePrevious = c.comparePrevious;
+  if (c.compareMode) {
+    out.compareMode = c.compareMode;
+    if (c.compareMode !== "off") out.comparePrevious = true;
+  }
   if (c.rollingWindow) out.rollingWindow = c.rollingWindow;
   if (c.yScale) out.yScale = c.yScale;
   if (c.seriesNormalize) out.seriesNormalize = c.seriesNormalize;
@@ -925,7 +941,11 @@ export function summarizeChartLinkState(link: ChartLink | null | undefined): str
   if (c.rollingWindow) badges.push(`${c.rollingWindow}-pt rolling`);
   if (c.seriesNormalize === "index100") badges.push("Index 100");
   else if (c.seriesNormalize === "zscore") badges.push("Z-score");
-  if (c.comparePrevious) badges.push("vs earlier");
+  if (c.compareMode === "yoy") badges.push("YoY");
+  else if (c.compareMode === "mom") badges.push("MoM");
+  else if (c.compareMode === "wow") badges.push("WoW");
+  else if (c.compareMode === "half") badges.push("Prev ½");
+  else if (c.comparePrevious) badges.push("vs earlier");
   if (c.sortOrder === "value-desc") badges.push("Sorted desc");
   else if (c.sortOrder === "value-asc") badges.push("Sorted asc");
   else if (c.sortOrder === "label-asc") badges.push("Sorted A–Z");

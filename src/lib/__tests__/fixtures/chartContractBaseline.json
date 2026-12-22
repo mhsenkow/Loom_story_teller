@@ -20,17 +20,17 @@
     "metadata": "5d71d566ee2199386863f7d9e8be8c11d57cb93cd2113313a97a34f69b2b51f1"
   },
   "bar": {
-    "paint": "1b22fa42237a4a720d34dc6702adece1ca5cf5c2383a41825228d8516470aeb4",
+    "paint": "221adaa978a04f93d923137f3ac989a96af20bb39fa8c112ab06a058b4d84faf",
     "hitCount": 15,
     "metadata": "ef84ece090973b35655b1812533691319320ccb0e4fd928250e39445989f74bc"
   },
   "lollipop": {
-    "paint": "297712b3dee23eb507b791c740870133c8f252353f12d4507ba06fde9c22ae98",
+    "paint": "c29386d3cd7d1b31817c8d53ff6e816233a65108c218c9942fb9c876293e6f8b",
     "hitCount": 5,
     "metadata": "97bbe9ea04a2692a21c732ee4a2cf78e18e83e8374a6aa066f2fabf92efc1ae1"
   },
   "dumbbell": {
-    "paint": "f09e1eb793fa4a678760a5a96ee05d685cfb8849fc4f7a5d481430d17125207a",
+    "paint": "c665e7ce7a94018496f859488d77a72af786da4a795ff376eb04f5e8df79b719",
     "hitCount": 5,
     "metadata": "67f6f0a02b1df56a7e7d6f533a37fa02ebf26ca1caf94dc51741d555eabcce33"
   },
@@ -55,7 +55,7 @@
     "metadata": "4e6a313f15e097cf5e37c12be0c9a36eb32ce56d2ad3911be9d3f17a2a4ecb58"
   },
   "waterfall": {
-    "paint": "f781d8eb2356659faf76c5a43410ceb6cddee0fa0034c34c165d5ee36b6c28e7",
+    "paint": "17d593dbb8faeff8d4b550ce8d420db8fe6acece2211b5d2792084cb83195a85",
     "hitCount": 6,
     "metadata": "3e56983048e3b19b03736505defc64653786044c3515a8b3e2207b6dcb192d15"
   },
@@ -175,7 +175,7 @@
     "metadata": "8b6ec06e40cadc6acad4ad3fb9347292a3f7dc25e46a510e838c72a61277f71d"
   },
   "slope": {
-    "paint": "83497727743eb70a9c91a80ef9bf4168ec7308c9181b573bf08b1755855d0ab2",
+    "paint": "ff1b4f0a4cf5532428cb8c9411373ef2e5bfcb4cf08e3a315b81c2d4d8862d2c",
     "hitCount": 10,
     "metadata": "afbdec70d070dd5fe91641f962599c8791928be6c60d46c3a62b87f7e1ef67c3"
   },
@@ -300,17 +300,17 @@
     "metadata": "fd143cd546b657c97dc11b01ee1f0ac2b8699c7e572137808e13d331c3ae90ec"
   },
   "bullet": {
-    "paint": "c719990b721266e636bd381e24d8ae637ea988e98789a58b99b31423acc6b23d",
+    "paint": "dad44c78c54b7a12c228ffa7bb1e112b5c399f2983ec5d6255c3d255cd43f19f",
     "hitCount": 5,
     "metadata": "16425bdf35bd5f753952488052dc6a05c00ee094c93f11b14572a8ac5876ed8c"
   },
   "alluvial": {
-    "paint": "0e4e6da2162f67cf5cdda696884282ee8daef6d02b7f4f59ea52860a5f589f1b",
-    "hitCount": 8,
+    "paint": "1b9921d6a5a3bca9752c6f2ce4ebbf63deb173cfc2cde07277ae78e373bc3cd3",
+    "hitCount": 23,
     "metadata": "64632f5d019545dc89957177364bf85d38b53ec0ce04ccc8beb512063b0b2cfb"
   },
   "dotPlot": {
-    "paint": "14999879c23a7d2b310123d8000726a1770f0cc20a98abbb1088d64f360c5b7a",
+    "paint": "47f9041f14d79228ca049fc7f3a30bf59351dcbe057a9e9b93e40da0ea26585a",
     "hitCount": 15,
     "metadata": "337c4eb45dee3e3b28f91c75d21ccb096f7c64bdb1c063e2d5036a6571c9d3dc"
   },
@@ -320,12 +320,12 @@
     "metadata": "2cd2fa6a60566a479ab64108d11c668423e4232fe4c6afb5acf07f36f313c330"
   },
   "divergingBar": {
-    "paint": "ad39276091f3b92fe55e6d77fa566e9a4e2cfe3f9173c1f029fd36fa6aa0fb2e",
+    "paint": "4fa16b71f67bdeb8dd4c04649ca543ae2b163e515dce1e07dc242cdf922749b2",
     "hitCount": 10,
     "metadata": "156b07582aeae867109f48aaa8664294dc9f2ee30fd0687106cdcb6d1a6474e8"
   },
   "candlestick": {
-    "paint": "c2e67821f82a277d82422407703defa6418e416b12f98e4749d5baf81befd963",
+    "paint": "448346ec73702ecf2ed553eaae3f03fc60fadf583bb15a8cf783dcc950e463fb",
     "hitCount": 30,
     "metadata": "14ff81a2b4cdb52a32fc722b167c60d4a031dcabeecaffe338eca074249525e8"
   },
@@ -335,7 +335,7 @@
     "metadata": "4972f5efd08ad55181d5be29538405bd47b8ed5607010fe9179d5d49d9eefc6d"
   },
   "windRose": {
-    "paint": "3e0c2c9280eb4051c515e4243b1a3d84bd09ebada514e20297850d49ae45259a",
+    "paint": "c42c63aa0a8187ad9c6b3436f77dd8d414f0a441ca032aceae0537deac0b1572",
     "hitCount": 5,
     "metadata": "89694c3cae5784b770c40d90edbc8695bdf4092ed79387c500c5f79f286164fc"
   },

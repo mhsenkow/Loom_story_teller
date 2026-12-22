@@ -76,7 +76,7 @@ async function openDestinations() {
 
 it("says the link is public before the Share tap", async () => {
   render(<ShareSheet />);
-  expect(await screen.findByText("Public link · 90 days · anyone with the link")).toBeInTheDocument();
+  expect(await screen.findByText("Frozen snapshot (90-day) · anyone with the link")).toBeInTheDocument();
 });
 
 it("features LinkedIn, X and WhatsApp; Mastodon, SeenU and Bluesky sit under More places", async () => {
@@ -135,7 +135,7 @@ it("reuses the published link when the sheet is reopened", async () => {
   await waitFor(() => expect(publishStoryToWorker).toHaveBeenCalledTimes(1));
   cleanup();
   render(<ShareSheet />);
-  expect(await screen.findByText("Reusing your public link · 90 days · anyone with the link")).toBeInTheDocument();
+  expect(await screen.findByText("Reusing your frozen snapshot (90-day) · anyone with the link")).toBeInTheDocument();
   const share = screen.getByRole("button", { name: "Share" });
   await waitFor(() => expect(share).not.toBeDisabled());
   fireEvent.click(share);

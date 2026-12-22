@@ -268,6 +268,7 @@ export default function ChartPanelTab() {
       groupInto: activeChart?.groupInto ?? null,
       y2Field: activeChart?.y2Field ?? null,
       comparePrevious: activeChart?.comparePrevious ?? null,
+      compareMode: activeChart?.compareMode ?? null,
       rollingWindow: activeChart?.rollingWindow ?? null,
       yScale: activeChart?.yScale ?? null,
       seriesNormalize: activeChart?.seriesNormalize ?? null,
@@ -304,6 +305,7 @@ export default function ChartPanelTab() {
       activeChart?.groupInto,
       activeChart?.y2Field,
       activeChart?.comparePrevious,
+      activeChart?.compareMode,
       activeChart?.rollingWindow,
       activeChart?.yScale,
       activeChart?.seriesNormalize,
@@ -578,7 +580,11 @@ export default function ChartPanelTab() {
         activeChart.yField,
         activeChart.colorField,
         tableName,
-        { ...extraFromChart(), comparePrevious: on },
+        {
+          ...extraFromChart(),
+          comparePrevious: on,
+          compareMode: on ? (activeChart.compareMode && activeChart.compareMode !== "off" ? activeChart.compareMode : "half") : "off",
+        },
       );
       if (rec) commitRec(rec);
     },
@@ -629,6 +635,7 @@ export default function ChartPanelTab() {
         groupInto: caps.groupChannels ? base.groupInto : null,
         y2Field: caps.compareY ? base.y2Field : null,
         comparePrevious: caps.comparePrevious ? base.comparePrevious : null,
+        compareMode: caps.comparePrevious ? base.compareMode : null,
         deltaDisplay: caps.deltaDisplay ? base.deltaDisplay : null,
         // Pass null explicitly so bubble/dumbbell don't auto-fill on kind switch
         sizeField: caps.sizeChannel ? base.sizeField : null,
