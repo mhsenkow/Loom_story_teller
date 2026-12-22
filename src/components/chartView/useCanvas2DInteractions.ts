@@ -5,6 +5,7 @@ import type React from "react";
 import { stageDpr } from "./constants";
 import { chartFontStack } from "@/lib/fontCatalog";
 import { keyboardNavigableHits, nextMarkIndex } from "@/lib/chartMarkKeyboard";
+import { isEntityRowMatch, resolveDiscoverEntityHover, type DiscoverEntityHoverState } from "@/lib/discoverEntityHover";
 import {
   calloutLines,
   drawMarkFocus,
@@ -123,6 +124,58 @@ export type UseCanvas2DInteractionsArgs = {
   } | null>;
   sceneOrbitDragRef: MutableRefObject<{ x: number; y: number; yaw: number; pitch: number } | null>;
 };
+
+export function stepMarkIndex(current: number, len: number, key: string): number {
+  if (len <= 0) return -1;
+  if (key === "ArrowRight" || key === "ArrowDown") return nextMarkIndex(current, len, 1);
+  if (key === "ArrowLeft" || key === "ArrowUp") return nextMarkIndex(current, len, -1);
+  if (key === "Home") return 0;
+  if (key === "End") return len - 1;
+  return -1;
+}
+
+/** Partition hits into entity-matching peers and non-matching marks for hover emphasis. */
+export function partitionEntityHoverTargets(
+  targets: HitTarget[],
+  rows: readonly (readonly unknown[])[],
+  entityHover: DiscoverEntityHoverState | null,
+  maxTargets = 800,
+): { matching: HitTarget[]; dimmed: HitTarget[] } {
+  if (!entityHover || targets.length === 0 || targets.length > maxTargets || entityHover.matchCount >= entityHover.totalCount) {
+    return { matching: [], dimmed: [] };
+  }
+  const matching: HitTarget[] = [];
+  const dimmed: HitTarget[] = [];
+  for (const t of targets) {
+    const ri = t.rowIndex;
+    const row = ri != null && ri >= 0 && ri < rows.length ? rows[ri] : null;
+    if (row && isEntityRowMatch(entityHover.fieldIdx, entityHover.value, row)) matching.push(t);
+    else if (row) dimmed.push(t);
+  }
+  return { matching, dimmed };
+}
+
+function dimHitGeometry(ctx: CanvasRenderingContext2D, hit: HitTarget, bg: string): void {
+  ctx.save();
+  ctx.fillStyle = bg;
+  ctx.globalAlpha = 0.44;
+  if (hit.shape === "circle") {
+    ctx.beginPath();
+    ctx.arc(hit.cx, hit.cy, Math.max(4, hit.r) + 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hit.shape === "arc") {
+    ctx.beginPath();
+    ctx.arc(hit.cx, hit.cy, hit.r1 + 0.5, hit.a0, hit.a1);
+    if (hit.r0 > 0) ctx.arc(hit.cx, hit.cy, Math.max(0, hit.r0 - 0.5), hit.a1, hit.a0, true);
+    else ctx.lineTo(hit.cx, hit.cy);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    const m = hit.mark ?? hit;
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+  }
+  ctx.restore();
+}
 
 export function buildScatterHitForRow(
   data: UseCanvas2DInteractionsArgs["scatterDataRef"]["current"],
@@ -439,6 +492,32 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const ink = { accent: themeUi.accent, bg: themeUi.bg, text: themeUi.text, muted: themeUi.label, border: themeUi.border };
     const resolved = resolvedPins;
+    const sr = canvas2DHitRef.current;
+    const rawSample = sampleRowsRef.current;
+    const hoveredIdx = hoverMark?.rowIndex ?? chartTooltip?.rowIndex ?? null;
+    const entityRows = sr?.rows ?? rawSample?.rows;
+    const entityCols = sr?.columns ?? rawSample?.columns;
+    const entityHover =
+      entityRows && entityCols && hoveredIdx != null
+        ? resolveDiscoverEntityHover(activeChart, entityCols, entityRows, hoveredIdx)
+        : null;
+    if (entityHover && entityRows) {
+      const entityTargets =
+        sr?.targets?.length
+          ? sr.targets
+          : usesScatterNavigation(activeChart) && scatterDataRef.current && scatterDataRef.current.rowIndices.length <= 800
+            ? scatterDataRef.current.rowIndices
+                .map((ri) => buildScatterHitForRow(scatterDataRef.current, ri, pointSize))
+                .filter((h): h is HitTarget => h != null)
+            : [];
+      const { matching, dimmed } = partitionEntityHoverTargets(entityTargets, entityRows, entityHover);
+      for (const hit of dimmed) dimHitGeometry(ctx, hit, ink.bg);
+      for (const hit of matching) {
+        if (hit === hoverMark || (hoverMark && hit.rowIndex != null && hit.rowIndex === hoverMark.rowIndex)) continue;
+        if (resolved.some((r) => r.hit === hit)) continue;
+        drawMarkFocus(ctx, hit, markFocusStyle(activeChart.kind, hit), ink, 0.55);
+      }
+    }
     for (const { hit } of resolved) if (hit) drawMarkFocus(ctx, hit, markFocusStyle(activeChart.kind, hit), ink, 1);
     if (
       hoverMark &&
@@ -475,6 +554,11 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     themeUi,
     chartFontFamily,
     chartRenderOpts.axisFontSize,
+    chartTooltip?.rowIndex,
+    pointSize,
+    scatterDataRef,
+    sampleRowsRef,
+    canvas2DHitRef,
     resolvedPins,
     focusLayerRef,
     pinnedBoxesRef,
@@ -526,13 +610,11 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
         "move",
       );
     };
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+    const stepped = stepMarkIndex(keyboardMarkIndex, hits.length, e.key);
+    if (stepped >= 0) {
       e.preventDefault();
-      focusAt(nextMarkIndex(keyboardMarkIndex, hits.length, 1));
-    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      e.preventDefault();
-      focusAt(nextMarkIndex(keyboardMarkIndex, hits.length, -1));
-    } else if ((e.key === "Enter" || e.key === " ") && keyboardMarkIndex >= 0 && chartTooltip) {
+      focusAt(stepped);
+    } else if ((e.key === "Enter" || e.key === " ") && (keyboardMarkIndex >= 0 || hoverMark) && chartTooltip) {
       e.preventDefault();
       const wasPinned = !!hoverRef && pinnedTooltips.some((t) => t.chartId === activeChart?.id && sameMark(t.ref, hoverRef));
       pinMark(hoverMark, chartTooltip);
@@ -540,7 +622,7 @@ export function useCanvas2DInteractions(args: UseCanvas2DInteractionsArgs) {
     } else if (e.key === "Escape" && (keyboardMarkIndex >= 0 || hoverMark || chartTooltip)) {
       e.preventDefault();
       e.stopPropagation();
-      setMarkAnnouncement("");
+      setMarkAnnouncement("Mark selection cleared");
       setKeyboardMarkIndex(-1);
       setHoverMark(null);
       setChartTooltip(null);

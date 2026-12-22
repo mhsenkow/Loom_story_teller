@@ -4,21 +4,166 @@ import { chartFontStack } from "@/lib/fontCatalog";
 import { groupChartChannels } from "@/lib/channelGroups";
 import { drawAxisFieldLabels, drawAxisFrame, drawChartSourceFootnote, drawChartTitleBlock, drawLogOmittedPill } from "@/lib/chartLooks";
 import { FOOTNOTE_BAND_PX, resolveChartPad } from "@/lib/chartLayout";
-import { buildCategoricalLegendEntries, drawLegend } from "@/lib/chartLegend";
+import { formatDataValue } from "@/lib/chartAxes";
+import { buildCategoricalLegendEntries, drawLegend, roundedBox } from "@/lib/chartLegend";
 import { getThemeUiColors } from "@/lib/chartPalettes";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
 import { drawAxisTicks, drawGridLines } from "@/lib/canvasCharts/primitives";
-import { drawReferenceLines } from "@/lib/canvasCharts/axisHelpers";
 import { DEFAULT_PAD } from "@/lib/canvasCharts/shared";
 import { plotOf } from "@/lib/canvasCharts/plumbing";
 import { scaleDomain, scaleY, type YScaleKind } from "@/lib/dsTransforms";
 import { drawFireflyChrome, drawOrbitSceneChrome, extractGpuScenePoints, isWebGpuDrawableScene } from "@/lib/gpuScenes";
 import { isWebGpuGlobeKind } from "@/lib/geoMaps";
+import { drawGhostWatermark } from "./paintPasses";
 import type { ScatterDataBounds } from "./extractScatterData";
 import { getEffectiveScatterBounds } from "./extractScatterData";
 import { stageDpr } from "./constants";
 import type { ChartRecommendation } from "@/lib/recommendations";
 import { drawEmptyMessage, resolveChartInk } from "@/lib/chartInk";
+
+export type OverlayRefLine = { id: string; axis: "x" | "y"; value: number; value2?: number; label: string };
+export type RefLinePillLayout = {
+  id: string;
+  axis: "x" | "y";
+  pos: number;
+  band: [number, number] | null;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+/** Compute collision-safe ref-line and shaded-band label boxes clamped strictly inside `rect`. */
+export function layoutRefLineLabels(
+  lines: OverlayRefLine[],
+  scaleX: ((v: number) => number) | null | undefined,
+  scaleYFn: ((v: number) => number) | null | undefined,
+  valueAxis: "x" | "y",
+  rect: { left: number; top: number; right: number; bottom: number },
+  measureWidth: (text: string) => number,
+  pillH: number,
+  gap = 3,
+): RefLinePillLayout[] {
+  const inset = 4;
+  const minX = rect.left + inset;
+  const maxX = rect.right - inset;
+  const minY = rect.top + inset;
+  const maxY = rect.bottom - inset;
+  const placed: RefLinePillLayout[] = [];
+  const overlaps = (x: number, y: number, w: number, h: number) =>
+    placed.some((p) => x < p.x + p.w + gap && x + w + gap > p.x && y < p.y + p.h + gap && y + h + gap > p.y);
+
+  for (const line of lines) {
+    const axis = line.axis === "y" ? valueAxis : valueAxis === "x" ? "y" : "x";
+    const scale = axis === "x" ? scaleX : scaleYFn;
+    if (!scale || !Number.isFinite(line.value)) continue;
+    let band: [number, number] | null = null;
+    let text = `${line.label || "Ref"} · ${formatDataValue(line.value)}`;
+    if (line.value2 != null && Number.isFinite(line.value2)) {
+      const lo = Math.min(line.value, line.value2);
+      const hi = Math.max(line.value, line.value2);
+      const p0 = scale(lo);
+      const p1 = scale(hi);
+      const a = Math.max(axis === "x" ? rect.left : rect.top, Math.min(p0, p1));
+      const b = Math.min(axis === "x" ? rect.right : rect.bottom, Math.max(p0, p1));
+      if (b - a >= 1) {
+        band = [a, b];
+        text = `${line.label || "Band"} · ${formatDataValue(lo)}–${formatDataValue(hi)}`;
+      }
+    }
+    const pos = scale(line.value);
+    const inBounds = axis === "x" ? pos >= rect.left - 0.5 && pos <= rect.right + 0.5 : pos >= rect.top - 0.5 && pos <= rect.bottom + 0.5;
+    if (!inBounds && !band) continue;
+    const w = Math.min(Math.max(24, maxX - minX), measureWidth(text) + 10);
+    const h = Math.min(pillH, Math.max(12, maxY - minY));
+    const clampX = (x: number) => Math.max(minX, Math.min(maxX - w, x));
+    const clampY = (y: number) => Math.max(minY, Math.min(maxY - h, y));
+    let x = axis === "x" ? clampX(pos + 4) : clampX(maxX - w);
+    let y = axis === "x" ? clampY(minY) : clampY(pos - h - 2);
+    if (band && axis === "y") y = clampY((band[0] + band[1] - h) / 2);
+    if (band && axis === "x") x = clampX((band[0] + band[1] - w) / 2);
+    const step = h + gap;
+    let tries = 0;
+    while (overlaps(x, y, w, h) && tries++ < 12) {
+      const down = clampY(y + step);
+      const up = clampY(y - step);
+      if (down !== y && !overlaps(x, down, w, h)) y = down;
+      else if (up !== y && !overlaps(x, up, w, h)) y = up;
+      else if (axis === "x") {
+        const right = clampX(x + w + gap);
+        const left = clampX(x - w - gap);
+        if (right !== x && !overlaps(right, y, w, h)) x = right;
+        else if (left !== x && !overlaps(left, y, w, h)) x = left;
+        else y = down;
+      } else {
+        const left = clampX(x - Math.max(24, w * 0.5) - gap);
+        if (left !== x && !overlaps(left, y, w, h)) x = left;
+        else y = down === y ? up : down;
+      }
+    }
+    placed.push({ id: line.id, axis, pos, band, text, x, y, w, h });
+  }
+  return placed;
+}
+
+function drawOverlayRefLines(
+  ctx: CanvasRenderingContext2D,
+  lines: OverlayRefLine[],
+  scales: NonNullable<ChartRenderOpts["scales"]>,
+  opts: ChartRenderOpts,
+  ui: { bg: string; text: string; border: string },
+) {
+  const { rect } = scales;
+  const font = `10px ${chartFontStack(opts.fontFamily)}`;
+  ctx.save();
+  ctx.font = font;
+  const pills = layoutRefLineLabels(lines, scales.x, scales.y, scales.valueAxis ?? "y", rect, (t) => ctx.measureText(t).width, Math.max(16, (opts.axisFontSize ?? 11) + 5));
+  for (const p of pills) {
+    if (p.band) {
+      const [a, b] = p.band;
+      ctx.fillStyle = ui.text;
+      ctx.globalAlpha = 0.08;
+      if (p.axis === "x") ctx.fillRect(a, rect.top, b - a, rect.bottom - rect.top);
+      else ctx.fillRect(rect.left, a, rect.right - rect.left, b - a);
+      ctx.globalAlpha = 0.3;
+      ctx.strokeStyle = ui.border;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      if (p.axis === "x") { ctx.moveTo(a, rect.top); ctx.lineTo(a, rect.bottom); ctx.moveTo(b, rect.top); ctx.lineTo(b, rect.bottom); }
+      else { ctx.moveTo(rect.left, a); ctx.lineTo(rect.right, a); ctx.moveTo(rect.left, b); ctx.lineTo(rect.right, b); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const rp = Math.round(p.pos) + 0.5;
+    if (p.axis === "x" ? p.pos >= rect.left - 0.5 && p.pos <= rect.right + 0.5 : p.pos >= rect.top - 0.5 && p.pos <= rect.bottom + 0.5) {
+      ctx.globalAlpha = 0.8;
+      ctx.strokeStyle = ui.text;
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      if (p.axis === "x") { ctx.moveTo(rp, rect.top); ctx.lineTo(rp, rect.bottom); }
+      else { ctx.moveTo(rect.left, rp); ctx.lineTo(rect.right, rp); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = ui.bg;
+    ctx.beginPath();
+    roundedBox(ctx, p.x, p.y, p.w, p.h, 4);
+    ctx.fill();
+    ctx.strokeStyle = ui.border;
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = ui.text;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(p.text, p.x + 5, p.y + p.h / 2, Math.max(8, p.w - 10));
+  }
+  ctx.restore();
+}
 
 export type UseAxesOverlayArgs = {
   axesOverlayRef: RefObject<HTMLCanvasElement | null>;
@@ -51,8 +196,10 @@ export type UseAxesOverlayArgs = {
     legendWidth?: number;
     legendHeight?: number;
   };
-  customRefLines: Record<string, { id: string; axis: "x" | "y"; value: number; value2?: number; label: string }[]>;
+  customRefLines: Record<string, OverlayRefLine[]>;
   focusedSeries: string | null;
+  crosshairPos?: { dataX: number; dataY: number; screenX: number; screenY: number } | null;
+  reducedMotion?: boolean;
 };
 
 export function useAxesOverlay(args: UseAxesOverlayArgs) {
@@ -83,6 +230,8 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     chartVisualOverrides,
     customRefLines,
     focusedSeries,
+    crosshairPos,
+    reducedMotion,
   } = args;
 
   useEffect(() => {
@@ -195,6 +344,7 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
         axisFontSize: chartRenderOpts.axisFontSize,
       });
       paintFootnote();
+      drawGhostWatermark(ctx, chartRenderOpts, sampleRows?.rows.length ?? 0, w, h, scenePad, chartFontStack(chartRenderOpts.fontFamily), ui.text);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return;
     }
@@ -296,8 +446,35 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     drawAxisTicks(ctx, eff.xMin, eff.xMax, yMin, yMax, w, h, overlayPad, overlayOpts);
     const refLines = activeChart ? customRefLines[activeChart.id] ?? [] : [];
     if (refLines.length && overlayOpts.scales) {
-      drawReferenceLines(ctx, refLines, overlayOpts.scales, overlayOpts);
+      drawOverlayRefLines(ctx, refLines, overlayOpts.scales, overlayOpts, ui);
     }
+    if (crosshairPos && overlayOpts.scales) {
+      const { rect } = overlayOpts.scales;
+      const cx = toSX(crosshairPos.dataX);
+      const cy = toSY(crosshairPos.dataY);
+      if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
+        const staticMotion = reducedMotion ?? (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        ctx.clip();
+        ctx.setLineDash(staticMotion ? [] : [4, 3]);
+        ctx.strokeStyle = ui.bg;
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, rect.top); ctx.lineTo(cx, rect.bottom);
+        ctx.moveTo(rect.left, cy); ctx.lineTo(rect.right, cy);
+        ctx.stroke();
+        ctx.strokeStyle = ui.accent;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+    drawGhostWatermark(ctx, overlayOpts, sd.points.length, w, h, overlayPad, chartFontStack(overlayOpts.fontFamily), ui.text);
     if (sd.droppedLogCount) {
       const plot = plotOf(w, h, overlayPad);
       drawLogOmittedPill(ctx, plot, sd.droppedLogCount, overlayOpts);
@@ -332,16 +509,27 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
       );
     }
     if (focusedSeries) {
-      ctx.font = `${overlayOpts.axisFontSize ?? 11}px ${chartFontStack(overlayOpts.fontFamily)}`;
-      ctx.fillStyle = ui.label;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
       const unitBits = [chartRenderOpts.xUnit, chartRenderOpts.yUnit].filter(Boolean).join(" · ");
-      ctx.fillText(
-        `Series focus: ${focusedSeries}${unitBits ? ` · ${unitBits}` : ""}`,
-        overlayPad,
-        h - Math.max(18, overlayPad * 0.6),
-      );
+      const label = `Series focus: ${focusedSeries}${unitBits ? ` · ${unitBits}` : ""}`;
+      ctx.save();
+      ctx.font = `${overlayOpts.axisFontSize ?? 11}px ${chartFontStack(overlayOpts.fontFamily)}`;
+      const pillW = Math.min(Math.max(40, w - 2 * overlayPad), ctx.measureText(label).width + 14);
+      const pillH = Math.max(18, (overlayOpts.axisFontSize ?? 11) + 6);
+      const py = Math.max(4, h - Math.max(22, overlayPad * 0.6) - 2);
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = ui.bg;
+      ctx.beginPath();
+      roundedBox(ctx, overlayPad, py, pillW, pillH, 4);
+      ctx.fill();
+      ctx.strokeStyle = ui.border;
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ui.text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, overlayPad + 7, py + pillH / 2, Math.max(12, pillW - 14));
+      ctx.restore();
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }, [
@@ -372,5 +560,7 @@ export function useAxesOverlay(args: UseAxesOverlayArgs) {
     axesOverlayRef,
     customRefLines,
     focusedSeries,
+    crosshairPos,
+    reducedMotion,
   ]);
 }

@@ -32,6 +32,9 @@ export type ChartHoverTooltipProps = {
   onPin: () => void;
   onFilterMark?: () => void;
   onDismiss?: () => void;
+  entityBadge?: { field: string; value: string; matchCount: number; totalCount: number } | null;
+  comparisonBadge?: string | null;
+  showKeyHint?: boolean;
 };
 
 export function ChartHoverTooltip(props: ChartHoverTooltipProps): ReactNode {
@@ -69,6 +72,9 @@ export function ChartHoverTooltip(props: ChartHoverTooltipProps): ReactNode {
       onFilterMark={props.onFilterMark}
       markPinned={markPinned}
       stageRect={stageRect}
+      entityBadge={props.entityBadge}
+      comparisonBadge={props.comparisonBadge}
+      showKeyHint={props.showKeyHint}
       onDismiss={stickyTooltip ? onDismiss : undefined}
     />
   );
@@ -85,32 +91,50 @@ export type CrosshairTooltipProps = {
   axisFontSize: number;
 };
 
+export function formatCrosshairValue(dataX: number, xTypeHint: string): string {
+  return xTypeHint.includes("timestamp") || xTypeHint.includes("date") || dataX > 1e11
+    ? new Date(dataX).toISOString().replace("T", " ").slice(0, 19)
+    : formatAxisValue(dataX);
+}
+
 export function CrosshairTooltip(props: CrosshairTooltipProps): ReactNode {
   const { crosshairPos, sx, sy, xField, yField, xTypeHint, fontFamily, axisFontSize } = props;
-  const xValue =
-    xTypeHint.includes("timestamp") || xTypeHint.includes("date") || crosshairPos.dataX > 1e11
-      ? new Date(crosshairPos.dataX).toISOString().replace("T", " ").slice(0, 19)
-      : formatAxisValue(crosshairPos.dataX);
+  const xValue = formatCrosshairValue(crosshairPos.dataX, xTypeHint);
+  const yValue = formatAxisValue(crosshairPos.dataY);
 
   return (
     <>
       <div
-        className="absolute pointer-events-none bg-loom-accent/30 z-[5]"
-        style={{ left: sx, top: 0, width: 1, height: "100%" }}
+        className="absolute pointer-events-none z-[5] motion-reduce:transition-none"
+        style={{ left: sx, top: 0, width: 1, height: "100%", borderLeft: "1px dashed color-mix(in srgb, var(--loom-accent) 65%, transparent)", boxShadow: "0 0 0 0.5px color-mix(in srgb, var(--loom-bg) 55%, transparent)" }}
         aria-hidden="true"
       />
       <div
-        className="absolute pointer-events-none bg-loom-accent/30 z-[5]"
-        style={{ left: 0, top: sy, width: "100%", height: 1 }}
+        className="absolute pointer-events-none z-[5] motion-reduce:transition-none"
+        style={{ left: 0, top: sy, width: "100%", height: 1, borderTop: "1px dashed color-mix(in srgb, var(--loom-accent) 65%, transparent)", boxShadow: "0 0 0 0.5px color-mix(in srgb, var(--loom-bg) 55%, transparent)" }}
         aria-hidden="true"
       />
+      <span
+        className="absolute pointer-events-none z-[6] -translate-x-1/2 bottom-1 px-1.5 py-0.5 rounded bg-loom-surface/95 border border-loom-accent/40 text-2xs font-mono tabular-nums text-loom-text"
+        style={{ left: sx }}
+        aria-hidden="true"
+      >
+        {xValue}
+      </span>
+      <span
+        className="absolute pointer-events-none z-[6] -translate-y-1/2 left-1 px-1.5 py-0.5 rounded bg-loom-surface/95 border border-loom-accent/40 text-2xs font-mono tabular-nums text-loom-text"
+        style={{ top: sy }}
+        aria-hidden="true"
+      >
+        {yValue}
+      </span>
       <ChartTooltipCard
         tip={{
           clientX: crosshairPos.screenX,
           clientY: crosshairPos.screenY,
           rowIndex: -1,
           columns: [xField ?? "x", yField ?? "y"],
-          row: [xValue, formatAxisValue(crosshairPos.dataY)],
+          row: [xValue, yValue],
         }}
         presentation="compact"
         fontFamily={fontFamily}

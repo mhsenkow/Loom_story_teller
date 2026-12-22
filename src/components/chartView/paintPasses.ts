@@ -144,7 +144,7 @@ export function paintDataCubePass(
   };
 
   cubeFrameRef.current = { cube: dataCube, opts: cubeOpts, w, h, baseCamera: sceneOrbit };
-  reportArrangementLayout({ plot: { x: 24, y: 24, w: w - 48, h: h - 48 } });
+  reportArrangementLayout({ plot: { x: 24, y: 24, w: Math.max(0, w - 48), h: Math.max(0, h - 48) } });
 
   if (useWebGpuCube && cubeRendererRef.current && octx) {
     const view = dataCubeChartView(dataCube, w, h, cubeOpts);
@@ -159,6 +159,7 @@ export function paintDataCubePass(
         ...footnoteOpts(themeUi.label, themeUi.border),
       });
     }
+    drawGhostWatermark(octx, chartRenderOpts, p.sampleRows.total_rows, w, h, 24, chartFontFamily, themeUi.text);
     octx.setTransform(1, 0, 0, 1, 0, 0);
   } else {
     renderDataCubeCanvas(ctx, dataCube, w, h, cubeOpts);
@@ -168,6 +169,8 @@ export function paintDataCubePass(
         ...footnoteOpts(themeUi.label, themeUi.border),
       });
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawGhostWatermark(ctx, chartRenderOpts, p.sampleRows.total_rows, w, h, 24, chartFontFamily, themeUi.text);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   notifyChartPainted();
@@ -266,6 +269,40 @@ export function paintGpuScenePass(p: ChartPaintParams): void {
         ? FOOTNOTE_BAND_PX
         : 0);
 
+    const buildSceneHit = (
+      cx: number,
+      cy: number,
+      r: number,
+      rowIndex: number | undefined,
+      yVal: number,
+      cols: string[],
+      fieldList: (string | null | undefined)[],
+    ): HitTarget => {
+      const row = rowIndex != null && rowIndex >= 0 && rowIndex < sceneRows.length ? sceneRows[rowIndex] : null;
+      const fields = fieldList.filter((f): f is string => !!f && cols.includes(f));
+      const label = row && fields.length ? String(row[cols.indexOf(fields[0]!)] ?? "") : "";
+      return {
+        shape: "circle",
+        cx,
+        cy,
+        r,
+        match: [],
+        rowIndex,
+        ...(row && fields.length
+          ? {
+              summary: {
+                columns: fields,
+                row: fields.map((f) => {
+                  const v = row[cols.indexOf(f)];
+                  return v == null || typeof v === "boolean" ? (v == null ? null : String(v)) : v;
+                }),
+              },
+              reading: Number.isFinite(yVal) ? { label, value: yVal, measure: activeChart.yField ?? activeChart.xField } : undefined,
+            }
+          : {}),
+      };
+    };
+
     if (activeChart.kind === "scatter3d") {
       const orbitPad = scenePad();
       const orbitHeight = sceneHeight();
@@ -284,14 +321,17 @@ export function paintGpuScenePass(p: ChartPaintParams): void {
         alpha: packed.sizeRange ? 1 : 0,
         size: points.length > 4000 ? 0.65 : points.length > 1500 ? 0.8 : 1,
       };
-      const targets: HitTarget[] = layout.projected.map((pt) => ({
-        shape: "circle",
-        cx: pt.sx,
-        cy: pt.sy,
-        r: Math.max(6, radiusFromPointSize(pointSize, 3) * 2),
-        match: [],
-        rowIndex: pt.p.row ?? pt.p.trail,
-      }));
+      const targets: HitTarget[] = layout.projected.map((pt) =>
+        buildSceneHit(
+          pt.sx,
+          pt.sy,
+          Math.max(6, radiusFromPointSize(pointSize, 3) * 2),
+          pt.p.row ?? pt.p.trail,
+          pt.p.y,
+          sceneCols,
+          [activeChart.xField, activeChart.yField, activeChart.zField, activeChart.colorField],
+        ),
+      );
       canvas2DHitRef.current = {
         kind: activeChart.kind,
         frameH: h,
@@ -316,14 +356,17 @@ export function paintGpuScenePass(p: ChartPaintParams): void {
       plotRect = { left: lay.left, top: lay.top, right: lay.right, bottom: lay.bottom };
       crowd = fireflyDensity(points.length, lay.right - lay.left, lay.bottom - lay.top);
       const ffCols = sampleRows.columns;
-      const targets: HitTarget[] = points.map((pt) => ({
-        shape: "circle",
-        cx: lay.sx(pt.x),
-        cy: lay.sy(pt.y),
-        r: 6,
-        match: [],
-        rowIndex: pt.row ?? pt.trail,
-      }));
+      const targets: HitTarget[] = points.map((pt) =>
+        buildSceneHit(
+          lay.sx(pt.x),
+          lay.sy(pt.y),
+          6,
+          pt.row ?? pt.trail,
+          pt.y,
+          ffCols,
+          [activeChart.xField, activeChart.yField, activeChart.colorField],
+        ),
+      );
       canvas2DHitRef.current = {
         kind: activeChart.kind,
         frameH: h,
@@ -491,7 +534,7 @@ export function drawGhostWatermark(
   fontFamily: string,
   fallbackTextColor: string,
 ): void {
-  if (!opts.ghostEnabled) return;
+  if (!opts.ghostEnabled || !Number.isFinite(totalRows) || totalRows <= 0 || w < 100 || h < 70) return;
   const weight = opts.ghostWeight === "whisper" ? 0.12 : opts.ghostWeight === "firm" ? 0.35 : 0.22;
   const place = opts.ghostPlace ?? "se";
   const gw = Math.min(160, w * 0.28);
@@ -499,14 +542,23 @@ export function drawGhostWatermark(
   const gx = place === "sw" || place === "nw" ? pad : w - pad - gw;
   const gy = place === "ne" || place === "nw" ? pad + 8 : h - pad - gh - 8;
   ctx.save();
-  ctx.globalAlpha = weight;
   ctx.fillStyle = opts.themeText ?? fallbackTextColor;
   ctx.font = chartFont(28, fontFamily, 600);
   ctx.textAlign = place.endsWith("e") ? "right" : "left";
   const tx = place.endsWith("e") ? gx + gw : gx;
-  ctx.fillText(String(totalRows), tx, gy + 30);
-  ctx.globalAlpha = weight * 0.8;
+  const paintText = (text: string, y: number, alpha: number) => {
+    if (opts.themeBg) {
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.strokeStyle = opts.themeBg;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.strokeText(text, tx, y);
+    }
+    ctx.globalAlpha = alpha;
+    ctx.fillText(text, tx, y);
+  };
+  paintText(String(totalRows), gy + 30, weight);
   ctx.font = chartFont(chartTypeRamp(opts.axisFontSize).mark, fontFamily);
-  ctx.fillText("rows", tx, gy + 44);
+  paintText("rows", gy + 44, weight * 0.8);
   ctx.restore();
 }

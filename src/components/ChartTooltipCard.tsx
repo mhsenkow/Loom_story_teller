@@ -34,6 +34,9 @@ export function ChartTooltipCard({
   onFilterMark,
   markPinned = false,
   announce = true,
+  entityBadge,
+  comparisonBadge,
+  showKeyHint,
 }: {
   tip: ChartTooltipPayload;
   presentation: ChartTooltipPresentation;
@@ -52,6 +55,12 @@ export function ChartTooltipCard({
   markPinned?: boolean;
   /** Speak updates as a live status; off when the host announces (e.g. keyboard steps) itself. */
   announce?: boolean;
+  /** Entity group badge resolved from `resolveDiscoverEntityHover`. */
+  entityBadge?: { field: string; value: string; matchCount: number; totalCount: number } | null;
+  /** Compact delta comparison against a pinned mark. */
+  comparisonBadge?: string | null;
+  /** Show compact keyboard hint footer (`Shift+click to filter · Enter to pin`). */
+  showKeyHint?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
@@ -81,9 +90,31 @@ export function ChartTooltipCard({
   const rows = tip.columns.slice(0, presentation === "compact" ? 3 : 10);
   const more = tip.columns.length - rows.length;
   const typeStyle = { fontFamily: chartFontStack(fontFamily), fontSize: resolveChartAxisFontSize(axisFontSize), lineHeight: 1.5 };
+  const keyHintVisible = showKeyHint ?? (!pinned && presentation !== "compact" && Boolean(onPin || onFilterMark));
 
   const body = (
     <>
+      {(entityBadge || comparisonBadge) && (
+        <div className="flex flex-wrap items-center gap-1 mb-1.5 min-w-0">
+          {entityBadge && (
+            <span
+              data-loom-tooltip-entity
+              className="inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-full text-2xs font-medium border border-loom-accent/35 bg-loom-accent/10 text-loom-accent [overflow-wrap:anywhere]"
+            >
+              <span className="truncate">{entityBadge.value}</span>
+              <span className="tabular-nums opacity-80 shrink-0">{entityBadge.matchCount}/{entityBadge.totalCount}</span>
+            </span>
+          )}
+          {comparisonBadge && (
+            <span
+              data-loom-tooltip-compare
+              className="inline-flex items-center max-w-full px-1.5 py-0.5 rounded-full text-2xs font-mono tabular-nums border border-loom-border bg-loom-elevated text-loom-text [overflow-wrap:anywhere]"
+            >
+              {comparisonBadge}
+            </span>
+          )}
+        </div>
+      )}
       <div
         className={
           presentation === "compact"
@@ -121,6 +152,11 @@ export function ChartTooltipCard({
           Link: {link.field}={link.value}
         </div>
       )}
+      {keyHintVisible && (
+        <div className="text-2xs text-loom-muted border-t border-loom-border/40 mt-1 pt-1 leading-snug">
+          Shift+click to filter · Enter to {markPinned ? "unpin" : "pin"}
+        </div>
+      )}
     </>
   );
 
@@ -144,7 +180,7 @@ export function ChartTooltipCard({
             ? "px-2 py-1 rounded-lg border-loom-border/70 bg-loom-surface/95 backdrop-blur-sm"
             : `px-2.5 py-2 rounded-md bg-loom-surface ${pinned ? "border-loom-accent/60" : "border-loom-border"}`
       }`}
-      style={{ ...typeStyle, ...layout, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain" }}
+      style={{ ...typeStyle, ...layout, maxWidth: "calc(100vw - 16px)", boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain" }}
       role={pinned ? "group" : announce ? "status" : undefined}
       aria-label={pinned ? "Pinned chart values" : undefined}
     >

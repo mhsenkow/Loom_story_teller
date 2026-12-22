@@ -22,9 +22,46 @@ import { chartTypeRamp } from "@/lib/chartType";
 import { CHART_KIND_CATALOG } from "@/lib/chartKindSearch";
 import { markRefForHit, sameMark } from "@/lib/markFocus";
 import { deltaDiff, deltaPct } from "@/lib/deltaCompare";
+import { resolveDiscoverEntityHover } from "@/lib/discoverEntityHover";
 import { useLoomStore } from "@/lib/store";
 import { webGpuScatterFallbackReason } from "@/lib/webGpuScatterEligibility";
 import type { ChartViewRuntime } from "./chartViewRuntime";
+
+function formatPinDelta(
+  a: { columns?: string[]; row?: unknown[] },
+  b: { columns?: string[]; row?: unknown[] },
+  yField: string | null | undefined,
+  xField: string | null | undefined,
+  yUnit: string | null,
+): string | null {
+  const numOf = (p: { columns?: string[]; row?: unknown[] }): number | null => {
+    if (!p.row?.length) return null;
+    const cols = p.columns ?? [];
+    if (yField) {
+      const yi = cols.findIndex((c) => c === yField || c.toLowerCase().includes(yField.toLowerCase()));
+      if (yi >= 0 && Number.isFinite(Number(p.row[yi]))) return Number(p.row[yi]);
+    }
+    for (let i = p.row.length - 1; i >= 0; i--) {
+      const v = p.row[i];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      if (typeof v === "string" && v.trim() !== "") {
+        const n = Number(v.replace(/[$,%\s,]/g, ""));
+        if (Number.isFinite(n)) return n;
+      }
+    }
+    return null;
+  };
+  const va = numOf(a);
+  const vb = numOf(b);
+  if (va == null || vb == null) return null;
+  const fmt = (v: number) => formatUnitValue(v, { unit: yUnit, compact: true });
+  const diff = deltaDiff(va, vb);
+  const pct = deltaPct(va, vb);
+  const ratio = Math.abs(va) > 1e-12 && va * vb > 0 ? vb / va : null;
+  const lbl = (p: { columns?: string[]; row?: unknown[] }, fallback: string) =>
+    p.columns?.length && xField ? String(p.row?.[p.columns.indexOf(xField)] ?? fallback) : fallback;
+  return `${lbl(a, "A")}→${lbl(b, "B")}: Δ ${diff > 0 ? "+" : ""}${fmt(diff)}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct.toFixed(1)}%)` : ""}${ratio != null ? ` · ${ratio.toFixed(2)}×` : ""}`;
+}
 
 
 export function ChartStage({ d }: { d: ChartViewRuntime }) {
@@ -637,6 +674,13 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
                 }
               }}
               onKeyDown={(e) => {
+                if (e.key === "Escape" && scatterTooltip) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setScatterTooltip(null);
+                  setHoveredRowIndex(null);
+                  return;
+                }
                 if (e.key !== "Enter" && e.key !== " ") return;
                 e.preventDefault();
                 if (chartInteractionMode === "pan" && scatterTooltip && activeChart) {
@@ -906,42 +950,11 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           {/* Pinned readouts are drawn on the focus layer; when 2 marks are pinned, show automatic Δ / % / ratio. */}
           {activeChart && pinnedTooltips.some((t: { chartId: string }) => t.chartId === activeChart.id) && (() => {
             const chartPins = pinnedTooltips.filter((t: { chartId: string }) => t.chartId === activeChart.id);
-            let deltaText: string | null = null;
-            if (chartPins.length === 2) {
-              const extractPinNumber = (pin: { columns?: string[]; row?: unknown[] }): number | null => {
-                if (!pin.row?.length) return null;
-                const cols = pin.columns ?? [];
-                if (activeChart.yField) {
-                  const yi = cols.findIndex((c) => c === activeChart.yField || c.toLowerCase().includes(activeChart.yField!.toLowerCase()));
-                  if (yi >= 0) {
-                    const n = Number(pin.row[yi]);
-                    if (Number.isFinite(n)) return n;
-                  }
-                }
-                for (let i = pin.row.length - 1; i >= 0; i--) {
-                  const v = pin.row[i];
-                  if (typeof v === "number" && Number.isFinite(v)) return v;
-                  if (typeof v === "string" && v.trim() !== "") {
-                    const n = Number(v.replace(/[$,%\s,]/g, ""));
-                    if (Number.isFinite(n)) return n;
-                  }
-                }
-                return null;
-              };
-              const a = extractPinNumber(chartPins[0]!);
-              const b = extractPinNumber(chartPins[1]!);
-              if (a != null && b != null) {
-                const yUnit = chartRenderOpts.yUnit ?? columnStats.find((c) => c.name === activeChart.yField)?.unit ?? null;
-                const fmt = (v: number) => formatUnitValue(v, { unit: yUnit, compact: true });
-                const diff = deltaDiff(a, b);
-                const pct = deltaPct(a, b);
-                const sign = diff > 0 ? "+" : "";
-                const ratio = Math.abs(a) > 1e-12 && a * b > 0 ? b / a : null;
-                const labelA = chartPins[0]!.columns?.length ? String(chartPins[0]!.row?.[chartPins[0]!.columns.indexOf(activeChart.xField ?? "")] ?? "A") : "A";
-                const labelB = chartPins[1]!.columns?.length ? String(chartPins[1]!.row?.[chartPins[1]!.columns.indexOf(activeChart.xField ?? "")] ?? "B") : "B";
-                deltaText = `${labelA}→${labelB}: Δ ${sign}${fmt(diff)}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct.toFixed(1)}%)` : ""}${ratio != null ? ` · ${ratio.toFixed(2)}×` : ""}`;
-              }
-            }
+            const yUnit = chartRenderOpts.yUnit ?? columnStats.find((c) => c.name === activeChart.yField)?.unit ?? null;
+            const deltaText =
+              chartPins.length === 2
+                ? formatPinDelta(chartPins[0]!, chartPins[1]!, activeChart.yField, activeChart.xField, yUnit)
+                : null;
             return (
               <div
                 className="absolute right-2 z-[6] flex items-center gap-1.5 text-2xs text-loom-text bg-loom-surface/95 border border-loom-border rounded-full pl-2.5 pr-1 py-0.5 shadow-sm"
@@ -1007,56 +1020,75 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
               Reset X zoom
             </button>
           )}
-          <ChartEditSqlPill />
-          {activeChart?.rowField && sampleRows && (() => {
-            const ri = sampleRows.columns.indexOf(activeChart.rowField!);
-            if (ri < 0 || countFacetGroupsDropped(sampleRows.rows, ri) <= 0) return null;
-            const pages = facetGroupPageCount(sampleRows.rows, ri);
+          <div className="absolute top-2 left-2 z-[6] flex flex-col items-start gap-1 pointer-events-none">
+            <ChartEditSqlPill />
+            {activeChart?.rowField && sampleRows && (() => {
+              const ri = sampleRows.columns.indexOf(activeChart.rowField!);
+              if (ri < 0 || countFacetGroupsDropped(sampleRows.rows, ri) <= 0) return null;
+              const pages = facetGroupPageCount(sampleRows.rows, ri);
+              return (
+                <button
+                  type="button"
+                  onClick={() => setFacetPage?.(((facetPage ?? 0) + 1) % pages)}
+                  aria-label={`Show next facet group (${facetPage + 1} of ${pages})`}
+                  className="pointer-events-auto px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface/90 text-loom-text hover:bg-loom-elevated"
+                >
+                  More facet groups ({facetPage + 1}/{pages})
+                </button>
+              );
+            })()}
+          </div>
+          {activeChart && (chartAnnotations[activeChart.id] ?? []).some((a: { arrowTo?: { x: number; y: number } }) => a.arrowTo) && (() => {
+            const vw = Math.max(1, containerSize.w);
+            const vh = Math.max(1, containerSize.h);
+            const toneColor = (tone?: string) =>
+              tone === "accent" ? "var(--loom-accent)" : tone === "warn" ? "var(--loom-warning)" : "var(--loom-border)";
             return (
-              <button
-                type="button"
-                onClick={() => setFacetPage?.(((facetPage ?? 0) + 1) % pages)}
-                aria-label={`Show next facet group (${facetPage + 1} of ${pages})`}
-                className="absolute top-2 left-2 z-[6] px-2 py-1 text-2xs rounded border border-loom-border bg-loom-surface/90 text-loom-text hover:bg-loom-elevated"
+              <svg
+                className="absolute inset-0 w-full h-full pointer-events-none z-[3]"
+                viewBox={`0 0 ${vw} ${vh}`}
+                aria-hidden
               >
-                More facet groups ({facetPage + 1}/{pages})
-              </button>
+                <defs>
+                  {(["neutral", "accent", "warn"] as const).map((tone) => (
+                    <marker key={tone} id={`loom-arrow-${tone}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                      <path d="M0,1 L7,4 L0,7 z" fill={toneColor(tone)} />
+                    </marker>
+                  ))}
+                </defs>
+                {(chartAnnotations[activeChart.id] ?? []).map((saved: import("@/lib/canvasArrangement").CanvasAnnotation) => {
+                  const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
+                  if (!a.arrowTo) return null;
+                  const tone = a.tone === "accent" || a.tone === "warn" ? a.tone : "neutral";
+                  const tx = a.arrowTo.x * vw;
+                  const ty = a.arrowTo.y * vh;
+                  return (
+                    <g key={`arrow-${a.id}`}>
+                      <line
+                        x1={a.x * vw}
+                        y1={a.y * vh}
+                        x2={tx}
+                        y2={ty}
+                        stroke={toneColor(tone)}
+                        strokeWidth={1.5}
+                        strokeLinecap="round"
+                        markerEnd={`url(#loom-arrow-${tone})`}
+                      />
+                      <circle cx={tx} cy={ty} r={2.2} fill={toneColor(tone)} opacity={0.85} />
+                    </g>
+                  );
+                })}
+              </svg>
             );
           })()}
-          {activeChart && (chartAnnotations[activeChart.id] ?? []).some((a: { arrowTo?: { x: number; y: number } }) => a.arrowTo) && (
-            <svg
-              className="absolute inset-0 w-full h-full pointer-events-none z-[3]"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              aria-hidden
-            >
-              {(chartAnnotations[activeChart.id] ?? []).map((saved: import("@/lib/canvasArrangement").CanvasAnnotation) => {
-                const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
-                if (!a.arrowTo) return null;
-                const stroke = a.tone === "accent" ? "var(--loom-accent)" : a.tone === "warn" ? "var(--loom-warning, #d97706)" : "var(--loom-border)";
-                return (
-                  <line
-                    key={`arrow-${a.id}`}
-                    x1={a.x * 100}
-                    y1={a.y * 100}
-                    x2={a.arrowTo.x * 100}
-                    y2={a.arrowTo.y * 100}
-                    stroke={stroke}
-                    strokeWidth={0.4}
-                    strokeLinecap="round"
-                  />
-                );
-              })}
-            </svg>
-          )}
           {activeChart && (chartAnnotations[activeChart.id] ?? []).map((saved: import("@/lib/canvasArrangement").CanvasAnnotation) => {
             const a = arrangementPreview && "annotation" in arrangementPreview && arrangementPreview.annotation.id === saved.id ? { ...saved, ...arrangementPreview.annotation } : saved;
             const toneClass =
               a.tone === "accent"
-                ? "border-loom-accent"
+                ? "border-loom-accent/80 bg-[color-mix(in_srgb,var(--loom-accent)_8%,var(--loom-surface)_94%)] shadow-sm"
                 : a.tone === "warn"
-                  ? "border-amber-500"
-                  : "border-loom-border";
+                  ? "border-loom-warning/80 bg-[color-mix(in_srgb,var(--loom-warning)_10%,var(--loom-surface)_94%)] shadow-sm"
+                  : "border-loom-border bg-loom-surface/95";
             return (
             // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- double-click edits note text; keyboard edit also lives in Visual → Notes
             <div
@@ -1126,6 +1158,18 @@ export function ChartStage({ d }: { d: ChartViewRuntime }) {
           pinnedTooltips={pinnedTooltips}
           stickyTooltip={stickyTooltip}
           stageRect={containerRef.current?.getBoundingClientRect() ?? null}
+          entityBadge={
+            activeChart && sampleRows && hoverTip && hoverTip.rowIndex >= 0
+              ? resolveDiscoverEntityHover(activeChart, sampleRows.columns, sampleRows.rows, hoverTip.rowIndex)
+              : null
+          }
+          comparisonBadge={(() => {
+            if (!activeChart || !hoverTip) return null;
+            const pins = pinnedTooltips.filter((t) => t.chartId === activeChart.id);
+            if (pins.length !== 1 || (hoverRef && sameMark(pins[0]!.ref, hoverRef))) return null;
+            const yUnit = chartRenderOpts.yUnit ?? columnStats.find((c) => c.name === activeChart.yField)?.unit ?? null;
+            return formatPinDelta(pins[0]!, hoverTip, activeChart.yField, activeChart.xField, yUnit);
+          })()}
           onFilterMark={
             hoverMark?.match?.length && sampleRows?.columns?.length
               ? () => {
@@ -1263,7 +1307,7 @@ function ChartEditSqlPill() {
       onClick={() => useLoomStore.getState().setViewMode("query")}
       aria-label="Edit SQL query"
       title="Return to Query view to edit this SQL"
-      className="absolute top-2 left-2 z-[6] px-2 py-0.5 text-2xs font-mono rounded-full border border-loom-border bg-loom-surface/90 text-loom-muted hover:text-loom-accent hover:border-loom-accent"
+      className="pointer-events-auto px-2 py-0.5 text-2xs font-mono rounded-full border border-loom-border bg-loom-surface/90 text-loom-muted hover:text-loom-accent hover:border-loom-accent"
     >
       Edit SQL
     </button>
