@@ -28,6 +28,7 @@ import {
   normalizeMastodonServer,
   SEENU_URL,
   facebookShareHref,
+  linkedInComposeHref,
   linkedInShareHref,
   redditShareHref,
   telegramShareHref,
@@ -948,7 +949,20 @@ function ShareSheetBody() {
     void (async () => {
       if (caption) await copyTextToClipboard(caption);
       const opened = desktopApp ? await openExternal(href) : Boolean(openedSync) || isCapacitor();
-      setToast(opened ? "LinkedIn opened — paste the caption above the link card" : "Couldn’t open LinkedIn — caption copied");
+      setToast(opened ? "LinkedIn opened with your chart card — paste the caption above it" : "Couldn’t open LinkedIn — caption copied");
+    })();
+  };
+
+  /** Best-effort LinkedIn feed composer draft with caption + link prefilled via URL. */
+  const openLinkedInDraft = () => {
+    if (!link) return;
+    const href = linkedInComposeHref(caption, link);
+    const openedSync = !desktopApp ? window.open(href, "_blank", "noopener,noreferrer") : null;
+    void (async () => {
+      const text = postText(caption, link);
+      if (text) await copyTextToClipboard(text);
+      const opened = desktopApp ? await openExternal(href) : Boolean(openedSync) || isCapacitor();
+      setToast(opened ? "LinkedIn draft opened — caption & link also copied as backup" : "Couldn’t open LinkedIn — caption & link copied");
     })();
   };
 
@@ -1663,7 +1677,12 @@ function ShareSheetBody() {
     canCopyImage
       ? feature({ label: copied === "image" ? "Image copied" : "Copy image", hint: "Paste into any post", onClick: () => handleCopyImage(false), disabled: !ready })
       : null,
-    feature({ label: "LinkedIn", hint: systemFirst ? "Image post · 4:5" : "Image post · paste", onClick: openLinkedInImage, disabled: !ready }),
+    feature({
+      label: "LinkedIn",
+      hint: systemFirst ? "Image post · 4:5" : "Opens with chart card",
+      onClick: systemFirst ? openLinkedInImage : openLinkedInCard,
+      disabled: systemFirst ? !ready : !linkReady,
+    }),
     feature({ label: "X", hint: "Caption + chart card", onClick: () => link && openLinkCard("X", xShareHref(caption, link)), disabled: !linkReady }),
     feature({ label: "WhatsApp", hint: "Chat + chart card", onClick: () => link && openLinkCard("WhatsApp", whatsappShareHref(caption, link)), disabled: !linkReady }),
   ].filter(Boolean);
@@ -1673,8 +1692,13 @@ function ShareSheetBody() {
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Featured">
         {featuredTiles}
       </div>
-      <div className="mt-2 rounded-[var(--radius-lg)] border border-loom-border overflow-hidden">
-        {dest({ label: "LinkedIn link card", hint: "The unfurl preview above · caption copied to paste", onClick: openLinkedInCard, disabled: !linkReady })}
+      <div className="mt-2 rounded-[var(--radius-lg)] border border-loom-border overflow-hidden divide-y divide-loom-border/70">
+        {!systemFirst
+          ? dest({ label: "LinkedIn draft (text + link)", hint: "Prefills composer text where supported · backed up to clipboard", onClick: openLinkedInDraft, disabled: !linkReady, compact: true })
+          : null}
+        {systemFirst
+          ? dest({ label: "LinkedIn link card", hint: "The unfurl preview above · caption copied to paste", onClick: openLinkedInCard, disabled: !linkReady })
+          : dest({ label: "LinkedIn image post (4:5 PNG)", hint: "Copies/saves full image to attach manually in LinkedIn", onClick: openLinkedInImage, disabled: !ready, compact: true })}
       </div>
       {pending ? (
         <button type="button" onClick={() => void sendPending()} className="loom-btn-primary mt-2 w-full min-h-11 text-sm rounded-[var(--radius-md)]">

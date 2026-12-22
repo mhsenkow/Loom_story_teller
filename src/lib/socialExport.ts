@@ -256,6 +256,17 @@ export function linkedInShareHref(pageUrl: string): string {
   return `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(pageUrl.trim())}`;
 }
 
+/**
+ * Unofficial LinkedIn feed deep-link that attempts to prefill caption + link
+ * in the web composer. Keep `linkedInShareHref` as the primary official link.
+ */
+export function linkedInComposeHref(caption: string, pageUrl: string): string {
+  const text = [caption.trim(), pageUrl.trim()].filter(Boolean).join("\n\n");
+  const params = new URLSearchParams({ shareActive: "true", mini: "true" });
+  if (text) params.set("text", text);
+  return `https://www.linkedin.com/feed/?${params.toString()}`;
+}
+
 /** Threads web intent. Text carries the caption and the reopen link. */
 export function threadsShareHref(caption: string, pageUrl: string): string {
   return `https://www.threads.net/intent/post?text=${encodeURIComponent(threadsPostText(caption, pageUrl))}`;

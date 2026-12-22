@@ -88,7 +88,7 @@ it("features LinkedIn, X and WhatsApp; Mastodon, SeenU and Bluesky sit under Mor
   fireEvent.click(within(where).getByRole("button", { name: /More places/ }));
   const labels = within(where).getAllByRole("button").map((b) => b.querySelector("span")?.textContent?.replace(/[▸▾]/g, "").trim());
   expect(labels).toEqual(expect.arrayContaining(["Mastodon", "SeenU", "Bluesky", "Threads", "Instagram", "Facebook", "Reddit", "Telegram", "Email"]));
-  expect(within(where).getByRole("button", { name: /LinkedIn link card/ })).toBeInTheDocument();
+  expect(within(where).getByRole("button", { name: /LinkedIn (link card|image post)/ })).toBeInTheDocument();
 });
 
 it("publishes the structured story: insight caption, alt, source and both images", async () => {
@@ -202,7 +202,7 @@ it("shows Retry instead of letterboxing when the card falls back", async () => {
   await waitFor(() => expect(screen.queryByText(/Card fell back/)).toBeNull());
 });
 
-it("opens LinkedIn link card synchronously on click before copying caption", async () => {
+it("opens LinkedIn chart card synchronously on desktop Featured click before copying caption", async () => {
   const order: string[] = [];
   vi.mocked(window.open).mockImplementation(() => {
     order.push("open");
@@ -213,9 +213,10 @@ it("opens LinkedIn link card synchronously on click before copying caption", asy
     return true;
   });
   const where = await openDestinations();
-  const cardBtn = within(where).getByRole("button", { name: /LinkedIn link card/ });
-  await waitFor(() => expect(cardBtn).not.toBeDisabled());
-  fireEvent.click(cardBtn);
+  const featured = within(where).getByRole("group", { name: "Featured" });
+  const liBtn = within(featured).getByRole("button", { name: /^LinkedIn/ });
+  await waitFor(() => expect(liBtn).not.toBeDisabled());
+  fireEvent.click(liBtn);
   expect(order[0]).toBe("open");
   expect(window.open).toHaveBeenCalledWith(
     expect.stringContaining("https://www.linkedin.com/sharing/share-offsite/?url="),
@@ -225,12 +226,11 @@ it("opens LinkedIn link card synchronously on click before copying caption", asy
   await waitFor(() => expect(copyTextToClipboard).toHaveBeenCalled());
 });
 
-it("shows Finish on LinkedIn handoff with saved PNG fallback instead of yanking focus to a blank tab", async () => {
+it("shows Finish on LinkedIn handoff with saved PNG fallback for the image-post row", async () => {
   vi.mocked(window.open).mockClear();
   const where = await openDestinations();
-  const featured = within(where).getByRole("group", { name: "Featured" });
-  const liBtn = within(featured).getByRole("button", { name: /^LinkedIn/ });
-  fireEvent.click(liBtn);
+  const imgBtn = within(where).getByRole("button", { name: /LinkedIn image post/ });
+  fireEvent.click(imgBtn);
   expect(await screen.findByText("Finish on LinkedIn")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Open LinkedIn" })).toHaveAttribute(
     "href",
