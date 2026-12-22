@@ -19,6 +19,9 @@ const NON_CARTESIAN = new Set<ChartKind>([
   // Pictorial art kinds paint their own frame
   "meadow", "bakedPie", "stainedGlass", "constellation", "treeRings", "crossStitch",
   "skyline", "solarSystem", "bookshelf",
+  // Blob kinds paint their own frame (densityJelly keeps axes)
+  "gooClusters", "voronoiTreemap", "cellCulture", "inkBlot", "slimeMold", "soapFoam", "amoeba",
+  "pebbleCairn", "lavaLamp",
 ]);
 
 /** Bottom of title band (px from canvas top) for each title layout. */

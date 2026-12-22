@@ -144,6 +144,9 @@ const oddEnc: Record<string, [number, number, number, number]> = {
   meadow: [0, 2, 1, 3], bakedPie: [0, 2, -1, -1], stainedGlass: [0, 2, -1, -1], constellation: [2, 3, 1, 4],
   treeRings: [7, 2, -1, -1], crossStitch: [0, 2, 1, -1], inkWash: [7, 2, 1, -1], skyline: [0, 2, -1, 3],
   solarSystem: [0, 2, -1, -1], bookshelf: [0, 2, -1, 3],
+  gooClusters: [0, 2, 1, -1], voronoiTreemap: [0, 2, 1, -1], cellCulture: [0, 2, 1, 4], inkBlot: [0, 2, -1, -1],
+  slimeMold: [0, 2, 1, -1], densityJelly: [2, 3, 1, -1], soapFoam: [0, 2, -1, -1], amoeba: [0, 2, 1, -1],
+  pebbleCairn: [0, 2, -1, -1], lavaLamp: [7, 2, 1, -1],
 };
 const mkOdd = (n: number, f: (i: number) => [unknown, unknown, unknown]) =>
   Array.from({ length: n }, (_, i) => {

@@ -5,6 +5,7 @@ import { enumerateDiscoverCharts, galleryKindFit } from "../discoverCandidates";
 import { buildDiscoverStories } from "../discoverStories";
 import { createDiscoverAssessor } from "../discoverSignals";
 import type { ChartRecommendation } from "../recs/types";
+import { BLOB_CHART_KINDS } from "../blobChartKinds";
 import type { ColumnInfo, QueryResult } from "../queryTypes";
 
 function mk(columns: string[], types: string[], rows: unknown[][]): [QueryResult, ColumnInfo[]] {
@@ -85,6 +86,14 @@ describe("discover coverage", () => {
       const n = stories.filter((s) => s.chartKind === k).length;
       expect(n, k).toBeGreaterThan(0);
       expect(n, k).toBeLessThanOrEqual(2);
+    }
+  });
+  it("never lets blob kinds crowd analytic charts (at most two stories each)", () => {
+    const [sample, stats] = meteo;
+    const charts = enumerateDiscoverCharts(stats, [], "meteo", sample);
+    const stories = buildDiscoverStories("meteo", stats, sample, charts, 400);
+    for (const k of BLOB_CHART_KINDS) {
+      expect(stories.filter((s) => s.chartKind === k).length, k).toBeLessThanOrEqual(2);
     }
   });
   it("keeps gallery kinds to data that suits them", () => {

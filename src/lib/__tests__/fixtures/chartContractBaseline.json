@@ -394,6 +394,56 @@
     "hitCount": 5,
     "metadata": "601eea4f69032379f4eb6f06e28df27d360fc78401b170c5893df65c100da708"
   },
+  "gooClusters": {
+    "paint": "61a15c8b3c3ccf1fffe34e932d504f4d6ecc7f5e9dddc9010d53aec718e16e3b",
+    "hitCount": 5,
+    "metadata": "c68985d4ed4ad1d76b13d383e69de1af8b8a88e620be140b152a0cac57ca36cf"
+  },
+  "voronoiTreemap": {
+    "paint": "08ac733bc1b247c510a1bc65d4df469290554dc70f46d56e3a24038cf682ad32",
+    "hitCount": 189,
+    "metadata": "19fa8ad85c37b80a626b328eb75cd7dba4359da2a2349dbade192c51be02a223"
+  },
+  "cellCulture": {
+    "paint": "c2a3a2d37aa026a0998c63ea0bf5fffdb9fdaae67aa29a4640afe5533cf51a42",
+    "hitCount": 5,
+    "metadata": "28beedcf258fbef5e2eef152a4b44322fae1ebc2e6e7092577ebe29c8bb81041"
+  },
+  "inkBlot": {
+    "paint": "4aafe96dd5f28182c16d8824ba4e8397d1097aab905d42e8dc6fb08384f3e382",
+    "hitCount": 93,
+    "metadata": "f32ac7fa30ab72cf4fa7c0c45bfaa0985d8912c7c1c433864be698d36f70858a"
+  },
+  "slimeMold": {
+    "paint": "af8c2b47724df4eb8b1c094601359e24b2344c07480dd0d472314359c5608ecc",
+    "hitCount": 79,
+    "metadata": "745a2998afd3bac996f5f8eceb6c089d069924d18b1c657fac0ad168da2fab1f"
+  },
+  "densityJelly": {
+    "paint": "b7dfdbf9082b86cbde296065bcb12ec667b0d436ccadfcc249cecbc53cf5727e",
+    "hitCount": 93,
+    "metadata": "e74ac94c455739c985e1ff00860c4a01e9b133dd299fbd45855887084f97b686"
+  },
+  "soapFoam": {
+    "paint": "461991439cc15f12f3ed8d160d514ed9b58af850588cb84e70d1f923c8ab2dc5",
+    "hitCount": 118,
+    "metadata": "a1dbe9c35e04525a6fc44e003d6f69cccfe7c5e032f15dc02b9fad2c8fe8b94f"
+  },
+  "amoeba": {
+    "paint": "3e22840b8c9377f380abb3e45b0e2543fbc37a2cc1fbeeacb12345a261026d2f",
+    "hitCount": 147,
+    "metadata": "b5c61560b0d9d376d0cbb81fa2dd410c656dd1bdc43f8b327a7fb594001c5d05"
+  },
+  "pebbleCairn": {
+    "paint": "19b3486a1e74cfba191c42ec8f00534fb8bca1921357d0c26a79ff81cc03d11f",
+    "hitCount": 101,
+    "metadata": "ea110cd03627a0e173093b5c8fbc4503f407e6b724e3988f40be783d614be9f5"
+  },
+  "lavaLamp": {
+    "paint": "c56244cf01219670220364409a4603cda624f89d761ca6e3722bf090dd8bc8db",
+    "hitCount": 45,
+    "metadata": "84ed1b00a1c660f0382f0f53a7cac84829074dda2c885a10a3289999ca4f4165"
+  },
   "scatter3d": {
     "paint": "823a0ee64c9f752cc0e5be44b490a07f94df576bd227b39be8020f04dd6eca05",
     "hitCount": 90,

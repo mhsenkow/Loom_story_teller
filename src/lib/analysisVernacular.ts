@@ -97,6 +97,26 @@ export const CHART_KIND_VERNACULAR: Partial<Record<string, string>> = {
     "solar system planets orbit orbits sun space outer space astronomy galaxy bubble chart cosmic artistic fun",
   bookshelf:
     "bookshelf bookcase books library spines shelf reading literature bar chart artistic fun",
+  gooClusters:
+    "goo gooey metaballs blobs blobby slime jelly melting fused bubbles amorphous organic bubble chart clusters artistic fun",
+  voronoiTreemap:
+    "voronoi treemap weighted voronoi power diagram cells tessellation mosaic tiles organic treemap tissue cells nested hierarchy artistic fun",
+  cellCulture:
+    "petri dish cell culture cells bacteria colonies microscope biology lab agar microbiology membrane nucleus bubble chart artistic fun",
+  inkBlot:
+    "ink blot inkblot rorschach psychology test mirror symmetric splatter butterfly blot ink splash pie chart artistic fun",
+  slimeMold:
+    "slime mold physarum network veins organic network graph mycelium fungus roots co-occurrence bipartite links artistic fun",
+  densityJelly:
+    "density jelly gummy jelly layers kernel density 2d density contour topographic topo contours heat blob scatter density artistic fun",
+  soapFoam:
+    "soap foam bubbles soap bubbles froth suds lather foam iridescent packed circles bubble chart artistic fun",
+  amoeba:
+    "amoeba blob radar radial polar organic radar pseudopods microbe protozoa spider chart blobby radar artistic fun",
+  pebbleCairn:
+    "pebble cairn stones rocks river stones stacked stones balance zen beach pebbles pile bubble chart artistic fun",
+  lavaLamp:
+    "lava lamp wax blobs retro groovy 70s lamp time series rising blobs timeline artistic fun",
   scatter3d: "3d orbit point cloud xyz three dimensional",
   dataCube: "3d cube voxel olap pivot rows columns depth multidimensional",
   firefly: "particles glow animated swarm",

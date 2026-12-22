@@ -37,6 +37,10 @@ import {
   drawMeadow, drawBakedPie, drawStainedGlass, drawConstellation, drawTreeRings,
   drawCrossStitch, drawInkWash, drawSkyline, drawSolarSystem, drawBookshelf,
 } from "./art";
+import {
+  drawGooClusters, drawVoronoiTreemap, drawCellCulture, drawInkBlot, drawSlimeMold,
+  drawDensityJelly, drawSoapFoam, drawAmoeba, drawPebbleCairn, drawLavaLamp,
+} from "./blob";
 
 type Renderer = (
   ctx: CanvasRenderingContext2D,
@@ -101,6 +105,17 @@ const RENDERERS: Record<OddChartKind, Renderer> = {
   skyline: drawSkyline,
   solarSystem: drawSolarSystem,
   bookshelf: drawBookshelf,
+  // Blob (organic) kinds — src/lib/canvasCharts/blob/<kind>.ts
+  gooClusters: drawGooClusters,
+  voronoiTreemap: drawVoronoiTreemap,
+  cellCulture: drawCellCulture,
+  inkBlot: drawInkBlot,
+  slimeMold: drawSlimeMold,
+  densityJelly: drawDensityJelly,
+  soapFoam: drawSoapFoam,
+  amoeba: drawAmoeba,
+  pebbleCairn: drawPebbleCairn,
+  lavaLamp: drawLavaLamp,
 };
 
 export function renderOddChart(

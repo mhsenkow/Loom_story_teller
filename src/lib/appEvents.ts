@@ -10,7 +10,7 @@ export type HelpRequestDetail = {
 };
 
 /** Keep in sync with `CHANGELOG[0]` in `changelog.ts` (enforced by `changelog.test.ts`). */
-export const LATEST_RELEASE_ID = "2026-12-21-art";
+export const LATEST_RELEASE_ID = "2026-12-21-blob";
 export const LATEST_RELEASE_DATE = "2026-12-21";
 export const WHATS_NEW_SEEN_KEY = "loom-whats-new-seen";
 

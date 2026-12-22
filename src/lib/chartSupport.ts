@@ -661,6 +661,26 @@ export function encodingKindBlurb(kind: ChartKind): string | null {
       return "Planet is the category; Size (aggregated) sets each planet's area. Rank sets the orbit; the sun holds the total.";
     case "bookshelf":
       return "Book is the category; Height is the Value (aggregated). Thickness (Size) widens the spines.";
+    case "gooClusters":
+      return "Blob is the category; Area is the Value (aggregated) — blob area stays true. Fuse group (Color) melts blobs of the same group together.";
+    case "voronoiTreemap":
+      return "Cell is the category; Area (aggregated) sizes each Voronoi cell. Group (Color) nests cells inside group cells.";
+    case "cellCulture":
+      return "Cell is the category; Cell area is the Value (aggregated). Colony (Color) clusters cells; Nucleus (Size) shows a second measure.";
+    case "inkBlot":
+      return "Lobe is the category; Ink (aggregated) sets each mirrored lobe's area. Top N caps the lobes.";
+    case "slimeMold":
+      return "Node is the category; Linked to (Color) adds the second node set — veins join values that share rows. Flow (aggregated, row count when empty) thickens veins.";
+    case "densityJelly":
+      return "X × Y place the points; layers of jelly hold the densest 25%, 50% and 75% of them. Jelly (Color) pours one jelly per group.";
+    case "soapFoam":
+      return "Bubble is the category; Volume (aggregated) sets each bubble's area. Top N caps the bubbles.";
+    case "amoeba":
+      return "Pseudopod is the category (one per angle); Reach (aggregated) grows each pseudopod. Series (Color) overlays one amoeba per group.";
+    case "pebbleCairn":
+      return "Pebble is the category; Weight (aggregated) sets each stone's area. The heaviest sits at the bottom of the cairn.";
+    case "lavaLamp":
+      return "Period orders the wax from the bottom up; Wax (averaged per period) sets each blob's area. Lamp (Color) gives each series its own lamp.";
     case "vectorMap":
       return "Lon/Lat place each mark; Direction (Color) or Magnitude (Size) sets arrow heading and length.";
     case "bucketField":

@@ -69,6 +69,18 @@ Dated audit / backlog dumps. **Do not treat as current product truth** — use f
 
 Session write-ups kept for context. Architecture sections below remain the map of record; these notes are not a substitute for the catalog or for reading the linked living docs.
 
+### Blob charts (2026-12-21)
+
+Ten organic `odd` kinds (`gooClusters`, `voronoiTreemap`, `cellCulture`, `inkBlot`, `slimeMold`, `densityJelly`, `soapFoam`, `amoeba`, `pebbleCairn`, `lavaLamp`) are registered the same way as the art kinds: list in `src/lib/blobChartKinds.ts` (leaf module), drawers in `src/lib/canvasCharts/blob/<kind>.ts`, discover picks and gates in `discoverBlobKindFit.ts`, search words in `CHART_KIND_VERNACULAR`.
+
+- **Shared geometry:** `blob/blobShared.ts` re-exports the art helpers and adds a seeded force layout, marching squares, metaball area calibration, closed Catmull-Rom splines, polygon clipping and inset, power diagrams, a weighted Voronoi treemap, foam walls, a 2-D KDE with quantile levels, and `hitPolygon` (polygon hover as strip rects, so no new HitTarget shape). Unit tests are in `blob/__tests__/blobShared.test.ts`.
+- **Truthful area:** every blob encodes value as area (`areaRadiusScale`, `wobblyBlob` keeps π·r², `calibrateMetaballs` undoes fusion inflation).
+- **Measured, not assumed:** fused or rounded shapes (goo, ink blot, soap foam, lava lamp, Voronoi treemap) re-measure their drawn polygons and print the worst area error in the footer. Layouts are memoized per data + size in small module-level maps, so repaints and hover are cheap.
+- **Shared drawing helpers:** `traceRoundedPolygon` clamps each corner's tangent length to half of each adjacent edge (a plain `arcTo` chain shoots spikes at acute Voronoi corners); `traceRoundRect` and `fontPx` replace per-drawer copies.
+- **Discover:** each blob kind gets at most one turn-0 candidate (`discoverBlobKindFit.ts`); `discoverCoverage.test` caps each at two stories.
+- **Perf (vitest mock canvas, 2000 rows, Top N maxed):** cold layout + paint 4–50 ms per kind, repaint 1–13 ms, mini under 12 ms.
+- **Preview:** `node scripts/preview-odd-chart.mjs <kind> [outDir] [--data=cat|xy|time]` paints any odd kind in headless Chromium and saves PNGs (light, dark, mini, no legend, one category, empty).
+
 ### Art charts and AI stylize (2026-12-21)
 
 There are ten pictorial `odd` kinds (`meadow`, `bakedPie`, `stainedGlass`, `constellation`, `treeRings`, `crossStitch`, `inkWash`, `skyline`, `solarSystem`, `bookshelf`).

@@ -9,6 +9,7 @@ import { recRandom } from "./seededRandom";
 import { inferColumnType } from "./columnClassify";
 import { isMeasureColumn } from "./recs/columns";
 import { ART_CHART_KINDS, ART_CHART_LABELS } from "./artChartKinds";
+import { BLOB_CHART_KINDS, BLOB_CHART_LABELS } from "./blobChartKinds";
 
 export const ODD_CHART_KINDS = [
   "bucketField",
@@ -53,6 +54,7 @@ export const ODD_CHART_KINDS = [
   "windRose",
   "icicle",
   ...ART_CHART_KINDS,
+  ...BLOB_CHART_KINDS,
 ] as const;
 
 export type OddChartKind = (typeof ODD_CHART_KINDS)[number];
@@ -100,6 +102,7 @@ export const ODD_CHART_KIND_OPTIONS: { value: OddChartKind; label: string }[] = 
   { value: "windRose", label: "Wind rose" },
   { value: "icicle", label: "Icicle" },
   ...ART_CHART_KINDS.map((value) => ({ value, label: ART_CHART_LABELS[value] })),
+  ...BLOB_CHART_KINDS.map((value) => ({ value, label: BLOB_CHART_LABELS[value] })),
 ];
 
 export function isOddChartKind(kind: string): kind is OddChartKind {
@@ -137,6 +140,16 @@ export const ODD_NON_CARTESIAN = new Set<string>([
   "skyline",
   "solarSystem",
   "bookshelf",
+  // Blob (organic) kinds paint their own frame — densityJelly keeps the plot gutter for its axes.
+  "gooClusters",
+  "voronoiTreemap",
+  "cellCulture",
+  "inkBlot",
+  "slimeMold",
+  "soapFoam",
+  "amoeba",
+  "pebbleCairn",
+  "lavaLamp",
 ]);
 
 export interface OddRenderOpts {
@@ -551,6 +564,32 @@ export function oddChartDataSupport(
       return (time.length > 0 || nom.length > 0) && num.length >= 1
         ? { ok: true, reason: "" }
         : { ok: false, reason: "Need a time/order column + numeric" };
+    // ---- blob kinds ------------------------------------------------------
+    case "gooClusters":
+    case "soapFoam":
+    case "slimeMold":
+      return nomN(2, 40).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–40)" };
+    case "voronoiTreemap":
+    case "cellCulture":
+      return nomN(2, 60).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (2–60)" };
+    case "inkBlot":
+    case "amoeba":
+    case "pebbleCairn":
+      return nomN(3, 30).length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a category (3–30)" };
+    case "densityJelly":
+      return num.length >= 2
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need ≥2 numeric columns" };
+    case "lavaLamp":
+      return (time.length > 0 || nom.length > 0) && num.length >= 1
+        ? { ok: true, reason: "" }
+        : { ok: false, reason: "Need a time/order column + numeric" };
     default:
       return { ok: false, reason: "Unknown odd chart" };
   }
@@ -567,7 +606,7 @@ export function getOddRandomEncoding(
     kind === "chernoff" || kind === "glyphStar" || kind === "flower" ? 3
     : kind === "pyramid" || kind === "slope" || kind === "voronoi" || kind === "contour" ||
       kind === "connectedScatter" || kind === "isoScatter" || kind === "rangeBar" ||
-      kind === "divergingBar" || kind === "combo" || kind === "candlestick" ? 2
+      kind === "divergingBar" || kind === "combo" || kind === "candlestick" || kind === "densityJelly" ? 2
     : 1;
   const num = measures.length >= need ? measures : numAll;
   const nom = nomColsOf(columns);
@@ -874,6 +913,52 @@ export function getOddRandomEncoding(
       const series = recRandom() > 0.5 ? pick(nomN(2, 4).filter((c) => c.name !== x.name)) ?? null : null;
       return { xField: x.name, yField: y.name, colorField: series?.name ?? null };
     }
+    // ---- blob kinds ------------------------------------------------------
+    case "gooClusters":
+    case "voronoiTreemap":
+    case "cellCulture": {
+      const x = pick(nomN(3, 30)) ?? pick(nomN(2, 40));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const group = recRandom() > 0.35 ? pick(nomN(2, 8).filter((c) => c.name !== x.name)) ?? null : null;
+      const size = kind === "cellCulture" && y && recRandom() > 0.5 ? pick(num.filter((c) => c.name !== y.name)) ?? null : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: group?.name ?? null, sizeField: size?.name ?? null };
+    }
+    case "inkBlot":
+    case "pebbleCairn":
+    case "soapFoam": {
+      const x = pick(nomN(3, 16)) ?? pick(nomN(2, 30));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: null };
+    }
+    case "amoeba": {
+      const x = pick(nomN(3, 16)) ?? pick(nomN(3, 30));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const series = recRandom() > 0.5 ? pick(nomN(2, 4).filter((c) => c.name !== x.name)) ?? null : null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: series?.name ?? null };
+    }
+    case "slimeMold": {
+      const x = pick(nomN(3, 20)) ?? pick(nomN(2, 40));
+      if (!x) return null;
+      const y = num.length ? pick(num)! : null;
+      const other = pick(nomN(2, 20).filter((c) => c.name !== x.name)) ?? null;
+      return { xField: x.name, yField: y?.name ?? null, colorField: other?.name ?? null };
+    }
+    case "densityJelly": {
+      if (num.length < 2) return null;
+      const shuffled = [...num].sort(() => recRandom() - 0.5);
+      const group = recRandom() > 0.5 ? pick(nomN(2, 4)) ?? null : null;
+      return { xField: shuffled[0]!.name, yField: shuffled[1]!.name, colorField: group?.name ?? null };
+    }
+    case "lavaLamp": {
+      const x = pick(time.length ? time : nom);
+      const y = pick(num);
+      if (!x || !y) return null;
+      const series = recRandom() > 0.6 ? pick(nomN(2, 4).filter((c) => c.name !== x.name)) ?? null : null;
+      return { xField: x.name, yField: y.name, colorField: series?.name ?? null };
+    }
     default:
       return null;
   }
@@ -1105,6 +1190,46 @@ export function buildOddChartRec(
       title: yField ? `${yField} bookshelf by ${xField}` : `Bookshelf of ${xField}`,
       subtitle: "taller spines mean more",
     },
+    gooClusters: {
+      title: yField ? `${yField} goo by ${xField}` : `Goo clusters of ${xField}`,
+      subtitle: colorField ? `blobs of the same ${colorField} melt together — bigger blobs hold more` : "bigger blobs hold more",
+    },
+    voronoiTreemap: {
+      title: yField ? `${yField} as living cells` : `Voronoi treemap of ${xField}`,
+      subtitle: colorField ? `grouped by ${colorField} — each cell's area is its share` : "each cell's area is its share of the whole",
+    },
+    cellCulture: {
+      title: yField ? `${yField} in a petri dish` : `Petri dish of ${xField}`,
+      subtitle: colorField ? `colonies of ${colorField} — bigger cells hold more` : "bigger cells hold more",
+    },
+    inkBlot: {
+      title: yField ? `What do you see in ${yField}?` : `Ink blot of ${xField}`,
+      subtitle: "each lobe's area is its share — mirrored like a Rorschach card",
+    },
+    slimeMold: {
+      title: colorField ? `${xField} ↔ ${colorField} slime network` : `Slime mold of ${xField}`,
+      subtitle: "thicker veins carry more — bigger nodes gather more",
+    },
+    densityJelly: {
+      title: yField ? `${xField} × ${yField} density jelly` : `Density jelly`,
+      subtitle: "stacked layers hold the densest 25%, 50% and 75% of points",
+    },
+    soapFoam: {
+      title: yField ? `${yField} soap foam by ${xField}` : `Soap foam of ${xField}`,
+      subtitle: "bigger bubbles hold more",
+    },
+    amoeba: {
+      title: yField ? `${yField} amoeba by ${xField}` : `Amoeba of ${xField}`,
+      subtitle: colorField ? `one amoeba per ${colorField} — longer pseudopods mean more` : "longer pseudopods mean more",
+    },
+    pebbleCairn: {
+      title: yField ? `${yField} pebble cairn` : `Pebble cairn of ${xField}`,
+      subtitle: "bigger stones hold more — the heaviest sits at the bottom",
+    },
+    lavaLamp: {
+      title: yField ? `${yField} lava lamp over ${xField}` : `Lava lamp of ${xField}`,
+      subtitle: "wax rises through time — bigger blobs were bigger periods",
+    },
   };
 
   const meta = titles[kind];
@@ -1121,7 +1246,7 @@ export function buildOddChartRec(
   if ((kind === "chord" || kind === "mosaic" || kind === "alluvial") && (!colorField || !nom.some((c) => c.name === colorField))) {
     return null;
   }
-  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars" || kind === "gantt" || kind === "candlestick" || kind === "fan" || kind === "combo" || kind === "constellation" || kind === "treeRings" || kind === "inkWash") && !yField) return null;
+  if ((kind === "voronoi" || kind === "isoScatter" || kind === "contour" || kind === "sparkGrid" || kind === "connectedScatter" || kind === "stripes" || kind === "errorBars" || kind === "gantt" || kind === "candlestick" || kind === "fan" || kind === "combo" || kind === "constellation" || kind === "treeRings" || kind === "inkWash" || kind === "densityJelly" || kind === "lavaLamp") && !yField) return null;
 
   // Gantt size is an end timestamp — never invent a measure (longitude etc.) as a span.
   const sizeKinds = new Set<OddChartKind>(["pyramid", "slope", "rangeBar", "bullet", "divergingBar", "combo", "candlestick", "fan"]);
@@ -1171,9 +1296,10 @@ export function buildOddChartRec(
     colorField,
     sizeField: autoSize,
     yAggregate: ["waffle", "isotype", "radialBar", "isoBars", "chord", "mosaic", "pyramid", "calendar", "rose", "wordCloud", "alluvial", "bullet", "icicle", "divergingBar", "windRose",
-      "meadow", "bakedPie", "stainedGlass", "crossStitch", "skyline", "solarSystem", "bookshelf"].includes(kind)
+      "meadow", "bakedPie", "stainedGlass", "crossStitch", "skyline", "solarSystem", "bookshelf",
+      "gooClusters", "voronoiTreemap", "cellCulture", "inkBlot", "slimeMold", "soapFoam", "amoeba", "pebbleCairn"].includes(kind)
       ? (!yField ? "count" : (yAggregate ?? "sum"))
-      : kind === "sparkGrid" || kind === "stripes" || kind === "treeRings" || kind === "inkWash"
+      : kind === "sparkGrid" || kind === "stripes" || kind === "treeRings" || kind === "inkWash" || kind === "lavaLamp"
         ? (yAggregate ?? "mean")
         : undefined,
   };
@@ -1232,6 +1358,16 @@ export function oddRecommendationReason(kind: OddChartKind): string {
     skyline: "Bars as a city skyline at dusk — taller towers mean more",
     solarSystem: "Categories as planets — size tracks value, orbit order tracks rank",
     bookshelf: "Bars as books on a shelf — taller spines mean more",
+    gooClusters: "Gooey metaballs — blob area tracks value, groups melt together",
+    voronoiTreemap: "A treemap of organic cells — each cell's area is its share",
+    cellCulture: "Cells in a petri dish — cell area tracks value, colonies cluster by group",
+    inkBlot: "A mirrored Rorschach blot — each lobe's area is its share",
+    slimeMold: "A slime-mold network — veins thicken where two categories co-occur",
+    densityJelly: "2-D density as stacked jelly layers — where the points crowd",
+    soapFoam: "Soap bubbles packed into foam — bubble area tracks value",
+    amoeba: "A radar chart grown into an amoeba — pseudopods reach toward big values",
+    pebbleCairn: "River pebbles stacked into a cairn — stone area tracks value",
+    lavaLamp: "A time series as rising lava-lamp wax — blob area tracks each period",
   };
   return map[kind] ?? "An unconventional view that fits your columns";
 }

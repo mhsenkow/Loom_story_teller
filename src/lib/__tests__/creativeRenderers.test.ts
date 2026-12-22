@@ -113,6 +113,16 @@ describe("odd chart renderers", () => {
     skyline: [0, 2, -1, 3],
     solarSystem: [0, 2, -1, -1],
     bookshelf: [0, 2, -1, 3],
+    gooClusters: [0, 2, 1, -1],
+    voronoiTreemap: [0, 2, 1, -1],
+    cellCulture: [0, 2, 1, 4],
+    inkBlot: [0, 2, -1, -1],
+    slimeMold: [0, 2, 1, -1],
+    densityJelly: [2, 3, 1, -1],
+    soapFoam: [0, 2, -1, -1],
+    amoeba: [0, 2, 1, -1],
+    pebbleCairn: [0, 2, -1, -1],
+    lavaLamp: [7, 2, 1, -1],
   };
   for (const kind of ODD_CHART_KINDS) {
     it(`${kind} paints marks + legible text`, () => {

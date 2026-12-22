@@ -469,6 +469,16 @@ export function galleryKindFit(
       case "skyline":
       case "solarSystem":
       case "bookshelf":
+      case "gooClusters":
+      case "voronoiTreemap":
+      case "cellCulture":
+      case "inkBlot":
+      case "slimeMold":
+      case "densityJelly":
+      case "soapFoam":
+      case "amoeba":
+      case "pebbleCairn":
+      case "lavaLamp":
         return galleryFitNewKinds(chart, {
           distinct,
           avgLabelLen,

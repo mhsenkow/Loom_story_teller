@@ -14,6 +14,8 @@ import type { ChartRecommendation, YAggregateOption } from "./recs/types";
 import type { ColumnInfo } from "./queryTypes";
 import { ART_CHART_KINDS, isArtChartKind } from "./artChartKinds";
 import { encodingHintsForArtKinds, galleryFitArtKinds } from "./discoverArtKindFit";
+import { BLOB_CHART_KINDS, isBlobChartKind } from "./blobChartKinds";
+import { encodingHintsForBlobKinds, galleryFitBlobKinds } from "./discoverBlobKindFit";
 
 /** Gallery kinds whose encoding and fit gates live here (includes vectorMap). */
 export const NEW_DISCOVER_GALLERY_KINDS = [
@@ -31,6 +33,8 @@ export const NEW_DISCOVER_GALLERY_KINDS = [
   "vectorMap",
   // Art kinds: picks + gates in discoverArtKindFit.ts (one candidate each).
   ...ART_CHART_KINDS,
+  // Blob kinds: picks + gates in discoverBlobKindFit.ts (one candidate each).
+  ...BLOB_CHART_KINDS,
 ] as const;
 
 export type NewDiscoverGalleryKind = (typeof NEW_DISCOVER_GALLERY_KINDS)[number];
@@ -142,6 +146,7 @@ export function encodingHintsForNewKinds(
 ): DiscoverNewKindEncodingHint | null {
   if (!isNewDiscoverGalleryKind(kind)) return null;
   if (isArtChartKind(kind)) return encodingHintsForArtKinds(kind, columns, context);
+  if (isBlobChartKind(kind)) return encodingHintsForBlobKinds(kind, columns, context);
 
   const { turn, measures, categories, smallCategories, time, lon, lat } = context;
   const nomSmall = nomInRange(smallCategories.length ? smallCategories : categories, 2, 40);
@@ -348,6 +353,7 @@ export function galleryFitNewKinds(
 ): boolean {
   if (!isNewDiscoverGalleryKind(chart.kind)) return true;
   if (isArtChartKind(chart.kind)) return galleryFitArtKinds(chart, h);
+  if (isBlobChartKind(chart.kind)) return galleryFitBlobKinds(chart, h);
 
   const dX = h.distinct(chart.xField);
   const perGroup = h.n / Math.max(1, dX);

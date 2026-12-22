@@ -115,6 +115,17 @@ export const DISCOVER_CHART_FAMILY: Record<ChartKind, DiscoverFamily> = {
   skyline: "comparison",
   solarSystem: "composition",
   bookshelf: "comparison",
+  // Blob (organic) kinds share the analytic family of the chart they reshape.
+  gooClusters: "composition",
+  voronoiTreemap: "composition",
+  cellCulture: "composition",
+  inkBlot: "composition",
+  slimeMold: "connections",
+  densityJelly: "relationship",
+  soapFoam: "composition",
+  amoeba: "comparison",
+  pebbleCairn: "comparison",
+  lavaLamp: "trend",
 };
 
 export function discoverFamily(kind: string): DiscoverFamily {

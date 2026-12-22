@@ -25,6 +25,54 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-12-21-blob",
+    date: "2026-12-21",
+    title: "Blob charts",
+    summary: "Ten soft, squishy chart types under Creative. They look organic, but every blob's size still comes from your numbers, and each one says in a note what it left out.",
+    items: [
+      {
+        title: "Goo clusters",
+        detail: "Each category is a glossy jelly blob sized by its value. Blobs in the same group melt together into one mass.",
+      },
+      {
+        title: "Voronoi treemap",
+        detail: "A treemap made of curvy cells inside a living membrane. Each cell's area is its share, and groups sit together.",
+      },
+      {
+        title: "Petri dish",
+        detail: "Categories grow as cells in a dish. Cell size is one number, nucleus size can show a second, and colonies cluster by group.",
+      },
+      {
+        title: "Ink blot",
+        detail: "A mirrored Rorschach blot where each pair of lobes is a category, with ink area matching its value.",
+      },
+      {
+        title: "Slime mold network",
+        detail: "Two kinds of things joined by veins, like a slime mold finding food. Thicker veins mean stronger links.",
+      },
+      {
+        title: "Density jelly",
+        detail: "A scatter plot turned into stacked jelly layers that hold the densest 75%, 50% and 25% of the points.",
+      },
+      {
+        title: "Soap foam",
+        detail: "Categories as packed soap bubbles with shimmering film. Each bubble's area matches its value.",
+      },
+      {
+        title: "Amoeba",
+        detail: "A radar chart grown as an amoeba. Each pseudopod reaches out to its value, and series overlap as see-through amoebas.",
+      },
+      {
+        title: "Pebble cairn",
+        detail: "Categories as river stones stacked into cairns on a beach. Bigger values make bigger stones, and names are carved in.",
+      },
+      {
+        title: "Lava lamp",
+        detail: "A time series as wax rising in a lava lamp, with one blob per period. Neighbouring high values melt together.",
+      },
+    ],
+  },
+  {
     id: "2026-12-21-art",
     date: "2026-12-21",
     title: "Charts that look like things",
