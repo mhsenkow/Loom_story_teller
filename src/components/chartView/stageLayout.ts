@@ -5,10 +5,16 @@
 import { ARRANGE_PLOT_KINDS, arrangementPlot, titleArrangementRect } from "@/lib/canvasArrangement";
 import { DEFAULT_PAD } from "@/lib/canvasCharts/shared";
 import type { ChartChromeLayout } from "@/lib/chartChromeLink";
-import { FOOTNOTE_BAND_PX, resolveChartPad } from "@/lib/chartLayout";
+import {
+  FOOTNOTE_BAND_COMPACT_PX,
+  FOOTNOTE_BAND_PX,
+  getCaptureFrameHint,
+  isCompactCaptureChrome,
+  resolveChartPad,
+} from "@/lib/chartLayout";
 import { MIN_WRAPPED_TITLE_HEIGHT } from "@/lib/chartLooks";
 import type { ChartRenderOpts } from "@/lib/chartRenderTypes";
-import { automaticPlotBounds } from "@/lib/chartSpace";
+import { automaticPlotBounds, pictureKindPlotBounds } from "@/lib/chartSpace";
 import type { ChartVisualOverrides } from "@/lib/chartVisualTypes";
 import type { ChartKind } from "@/lib/recommendations";
 
@@ -27,6 +33,11 @@ export interface StageLayoutInput {
   isCompact: boolean;
   /** Optional canvas-backed title wrap measurement. Returns extra vertical pixels needed. */
   measureTitleWrapPx?: (basePadPx: number) => number;
+  /**
+   * Output preset height (device px) while a platform capture is framed.
+   * Defaults to the capture frame hint noted by capturePlatformPng; null = live stage.
+   */
+  exportPresetHeight?: number | null;
 }
 
 export interface StageLayout {
@@ -56,6 +67,23 @@ export interface StageLayout {
   pad: number;
   plotBounds: { left: number; top: number; right: number; bottom: number } | undefined;
   lineEndLabels: boolean | undefined;
+  /**
+   * Short capture presets (link cards, X) trim secondary chrome so marks keep
+   * their room: no subtitle, no categorical axis field title, one-line footnote.
+   */
+  compactChrome: boolean;
+  /** Draw the subtitle line under the title. */
+  showSubtitle: boolean;
+  /** Draw the axis field title on the categorical (band) axis. */
+  showCategoryAxisTitle: boolean;
+  /** Max footnote lines (source + time range collapse to one line when compact). */
+  footnoteMaxLines: number;
+}
+
+/** Compact chrome applies to capture presets shorter than 700 device px. */
+export function stageCompactChrome(exportPresetHeight?: number | null): boolean {
+  if (exportPresetHeight === undefined) return isCompactCaptureChrome(getCaptureFrameHint());
+  return exportPresetHeight != null && isCompactCaptureChrome({ presetWidth: 0, presetHeight: exportPresetHeight });
 }
 
 /** Compute canvas padding, footnote band carve-out, and arranged plot bounds for one chart frame. */
@@ -71,11 +99,14 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
     visualOverrides,
     isCompact,
     measureTitleWrapPx,
+    exportPresetHeight,
   } = input;
 
+  const compactChrome = stageCompactChrome(exportPresetHeight);
   const infoBandOn = hasInfoBand;
   const chromeBand = chromeInfoBand ?? "footer";
-  const footBand = infoBandOn && chromeBand === "footer" ? FOOTNOTE_BAND_PX : 0;
+  const footBand =
+    infoBandOn && chromeBand === "footer" ? (compactChrome ? FOOTNOTE_BAND_COMPACT_PX : FOOTNOTE_BAND_PX) : 0;
   const height = Math.max(0, heightFull - footBand);
 
   const padArgs = {
@@ -94,8 +125,9 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
   };
 
   const basePadPx = resolveChartPad(padArgs);
+  // Compact chrome has no subtitle, so the title never needs the wrap lift.
   const titleWrapPx =
-    height < MIN_WRAPPED_TITLE_HEIGHT || !measureTitleWrapPx ? 0 : measureTitleWrapPx(basePadPx);
+    compactChrome || height < MIN_WRAPPED_TITLE_HEIGHT || !measureTitleWrapPx ? 0 : measureTitleWrapPx(basePadPx);
   const pad = titleWrapPx ? resolveChartPad({ ...padArgs, titleWrapPx }) : basePadPx;
 
   let plotBounds: StageLayout["plotBounds"];
@@ -104,6 +136,10 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
     const arranged = arrangementPlot(width, height, visualOverrides);
     plotBounds = arranged ?? automaticPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse);
     lineEndLabels = !arranged;
+  } else {
+    // Picture kinds: title band on top, footnote band below, small side gutters.
+    const arranged = arrangementPlot(width, height, visualOverrides);
+    plotBounds = arranged ?? pictureKindPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse);
   }
 
   return {
@@ -119,6 +155,10 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
     pad,
     plotBounds,
     lineEndLabels,
+    compactChrome,
+    showSubtitle: !compactChrome,
+    showCategoryAxisTitle: !compactChrome,
+    footnoteMaxLines: compactChrome ? 1 : 3,
   };
 }
 

@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildChartSharePageHtml,
   buildDashboardMicrositeHtml,
   buildMicrositeSlotsForDashboard,
+  buildDashboardPublishPayload,
+  dashboardAltText,
+  dashboardCaption,
   formatMicrositeTimestamp,
   hasPublishableOgImage,
   LOOM_OG_IMG_TOKEN,
@@ -145,5 +148,83 @@ describe("dashboardMicrosite HTML escaping", () => {
     expect(slots[0]?.colSpan).toBe(2);
     expect(slots[2]?.tableHtml).toContain("<td>NYC</td><td>42</td>");
     expect(slots[3]?.noteBody).toBe("Count: 99");
+  });
+});
+
+vi.mock("../linkCard", () => ({
+  renderDashboardCard: vi.fn(async (input: { tiles: unknown[] }) => ({
+    dataUrl: `data:image/jpeg;base64,card${input.tiles.length}`,
+    width: 1200,
+    height: 627,
+  })),
+}));
+
+describe("dashboard publish", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const state = {
+    chartViews: [
+      ...["Crimes by type", "Arrests by month", "Beats map"].map((name, i) => ({
+        id: `c${i + 1}`,
+        name,
+        filePath: "stream://chicago_crime",
+        fileName: "chicago.csv",
+        chart: { id: `k${i}`, kind: "bar", title: name, subtitle: "", score: 1, spec: {}, xField: "primary_type", yField: null, colorField: null },
+        visualOverrides: {},
+        snapshotImageDataUrl: png,
+      })),
+    ],
+    tableViews: [],
+    queryViews: [],
+    querySnapshots: [],
+  } as never;
+  const dashboard = {
+    name: "Chicago crime story",
+    lastRefreshedAt: Date.UTC(2026, 11, 1),
+    slots: [
+      { viewType: "chart", viewId: "c1", takeaway: "Theft leads every year" },
+      { viewType: "chart", viewId: "c2" },
+      { viewType: "note", viewId: "n1", noteBody: "Arrests trail reports." },
+      { viewType: "chart", viewId: "c3" },
+    ],
+  } as never;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("captions from the dashboard's own words and lists its views in the alt", () => {
+    const slots = buildMicrositeSlotsForDashboard(state, dashboard);
+    expect(dashboardCaption("Chicago crime story", slots)).toBe("Arrests trail reports. Theft leads every year.");
+    const alt = dashboardAltText("Chicago crime story", slots);
+    expect(alt).toContain("3 views");
+    expect(alt).toContain("Crimes by type");
+  });
+
+  it("omits og:image size meta unless the real size is known", () => {
+    const base = { dashboardName: "D", lastUpdatedMs: null, ogImageDataUrl: png, slots: [{ label: "A", viewType: "chart", snapshotDataUrl: null }] };
+    expect(buildDashboardMicrositeHtml(base)).not.toContain("og:image:width");
+    const sized = buildDashboardMicrositeHtml({ ...base, ogImageSize: { width: 1200, height: 627 } });
+    expect(sized).toContain(`og:image:width" content="1200"`);
+    expect(sized).toContain("og:image:alt");
+  });
+
+  it("sends a structured story, a dashboard card, the first chart as figure and the rest as slides", async () => {
+    class FakeImage {
+      src = "";
+      naturalWidth = 800;
+      naturalHeight = 500;
+      decode() {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    const payload = await buildDashboardPublishPayload({ state, dashboard, caption: "  My caption " });
+    expect(payload).not.toBeNull();
+    expect(payload!.story.title).toBe("Chicago crime story");
+    expect(payload!.story.description).toBe("My caption");
+    expect(payload!.story.openUrl).toContain("#chart=");
+    expect(payload!.story.alt).toContain("dashboard of");
+    expect(payload!.ogImageDataUrl).toBe("data:image/jpeg;base64,card3");
+    expect(payload!.figImageDataUrl).toBe(png);
+    expect(payload!.images.map((i) => i.alt)).toEqual(["Arrests by month", "Beats map"]);
+    expect(payload!.images.every((i) => i.openUrl?.includes("#chart="))).toBe(true);
   });
 });

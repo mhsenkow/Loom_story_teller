@@ -111,7 +111,7 @@ describe("shareLineage", () => {
     };
     const off = shareIncludeDataDetail({ ...base, includeData: false });
     const on = shareIncludeDataDetail({ ...base, includeData: true });
-    expect(off).toMatch(/image-only/i);
+    expect(off).toMatch(/view-only/i);
     expect(on).toMatch(/reopen the chart/i);
     expect(off).not.toBe(on);
   });

@@ -72,7 +72,7 @@ export const UA =
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, X-Loom-Delete-Token",
 };
 
 export const STORY_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
@@ -259,31 +259,64 @@ export interface StoryMetadata {
   contentType?: string;
   title?: string;
   hasData?: string;
+  /** Pixel size of this object (images) — sniffed from the bytes, never assumed. */
   width?: number;
   height?: number;
+  /** HTML only: link-card (og) image size + type, so oEmbed never reads image bytes. */
+  ogWidth?: number;
+  ogHeight?: number;
+  ogType?: string;
+  /** HTML only: full figure size + type (absent → the og image is the figure). */
+  figWidth?: number;
+  figHeight?: number;
+  figType?: string;
+  /** HTML only: number of extra slide figures (`s:<id>:img1…N`). */
+  slides?: number;
+  /** HTML only: data source label (oEmbed author_name). */
+  sourceLabel?: string;
+  /** HTML only: SHA-256 hex of the per-story delete token. */
+  deleteTokenHash?: string;
+  /** Epoch ms after which the story is treated as expired (R2 has no TTL of its own). */
+  expiresAt?: number;
+  /** Epoch ms of publish. */
+  publishedAt?: number;
 }
+
+const NUMERIC_META_KEYS = new Set<keyof StoryMetadata>([
+  "width",
+  "height",
+  "ogWidth",
+  "ogHeight",
+  "figWidth",
+  "figHeight",
+  "slides",
+  "expiresAt",
+  "publishedAt",
+]);
 
 function toR2CustomMetadata(meta?: StoryMetadata): Record<string, string> | undefined {
   if (!meta) return undefined;
   const out: Record<string, string> = {};
-  if (meta.contentType != null) out.contentType = meta.contentType;
-  if (meta.title != null) out.title = meta.title;
-  if (meta.hasData != null) out.hasData = meta.hasData;
-  if (meta.width != null) out.width = String(meta.width);
-  if (meta.height != null) out.height = String(meta.height);
+  for (const [k, v] of Object.entries(meta)) {
+    if (v != null) out[k] = String(v);
+  }
   return out;
 }
 
 function fromR2Metadata(obj: R2Object): StoryMetadata {
   const custom = obj.customMetadata ?? {};
-  const meta: StoryMetadata = {};
+  const meta: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(custom)) {
+    if (NUMERIC_META_KEYS.has(k as keyof StoryMetadata)) {
+      const n = Number(v);
+      if (Number.isFinite(n)) meta[k] = n;
+    } else if (v) {
+      meta[k] = v;
+    }
+  }
   const ct = custom.contentType ?? obj.httpMetadata?.contentType;
   if (ct) meta.contentType = ct;
-  if (custom.title) meta.title = custom.title;
-  if (custom.hasData) meta.hasData = custom.hasData;
-  if (custom.width && Number.isFinite(Number(custom.width))) meta.width = Number(custom.width);
-  if (custom.height && Number.isFinite(Number(custom.height))) meta.height = Number(custom.height);
-  return meta;
+  return meta as StoryMetadata;
 }
 
 export function hasStoryStorage(env: Env): boolean {

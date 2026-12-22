@@ -22,7 +22,7 @@
 import { dodgeLabels, inkOn, inkShadow, mixColor, relativeLuminance, withAlpha } from "../../chartInk";
 import { fitTextEllipsis } from "../../chartLayout";
 import { groupSum } from "../../oddChartsRec";
-import { basePlot, fieldName, hitCircle, layoutFooter, oddFont, plotAboveFooter, type OddEnv } from "../oddShared";
+import { basePlot, cardLabelBudget, cardLabelPx, fieldName, hitCircle, layoutFooter, oddFont, plotAboveFooter, type OddEnv } from "../oddShared";
 import {
   artAggregate,
   artCap,
@@ -451,7 +451,9 @@ export function drawGooClusters(
   if (hidden > 0) notes.push(`${hidden} more not shown (Top ${cap})`);
   if (nonPositive > 0) notes.push(`${nonPositive} zero/negative left out`);
   const base = basePlot(env);
-  const legendOn = !mini && gi >= 0 && env.opts.legendPosition !== "none";
+  // Link cards tag each mass with its group instead of a corner legend (no overlap with tags).
+  const cardMode = !!env.card?.cardMode;
+  const legendOn = !mini && gi >= 0 && env.opts.legendPosition !== "none" && !cardMode;
   let legendW = 0;
   const lp = env.opts.legendPosition;
   const legendLeft = lp === "top-left" || lp === "bottom-left";
@@ -501,6 +503,8 @@ export function drawGooClusters(
   const spacing = mini ? 3 : 5;
   const shadowInk = inkShadow(ink);
 
+  /** Card mode: group tags already painted, so outside name tags can steer clear. */
+  const groupTagBoxes: { x: number; y: number; w: number; h: number }[] = [];
   for (const mass of layout.masses) {
     const loops = mass.contours.filter((c) => c.points.length >= 3);
     if (!loops.length) continue;
@@ -697,11 +701,17 @@ export function drawGooClusters(
 
     // i) Group tag under the mass when the legend is off (marks stay identifiable).
     if (!mini && gi >= 0 && !legendOn && first.group != null) {
-      ctx.font = oddFont(env, 10, 600);
+      ctx.font = oddFont(env, cardMode ? cardLabelPx(env, 10) * 0.86 : 10, 600);
       ctx.fillStyle = ink.muted;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillText(fitTextEllipsis(ctx, first.group, Math.max(60, (rect.right - rect.left) / Math.max(1, layout.masses.length))), mass.cx, Math.min(plot.bottom - 12, mass.bottom + 5));
+      const tag = fitTextEllipsis(ctx, first.group, Math.max(60, (rect.right - rect.left) / Math.max(1, layout.masses.length)));
+      const tagY = Math.min(plot.bottom - 12, mass.bottom + 5);
+      ctx.fillText(tag, mass.cx, tagY);
+      if (cardMode) {
+        const tw = ctx.measureText(tag).width;
+        groupTagBoxes.push({ x: mass.cx - tw / 2, y: tagY, w: tw, h: fontPx(ctx.font) + 2 });
+      }
     }
   }
 
@@ -719,14 +729,26 @@ export function drawGooClusters(
 
   // ---- Labels: inside big blobs, leader lines for small ones -----------------
   if (!mini) {
-    const nameFont = oddFont(env, 11, 650);
-    const valFont = oddFont(env, 10);
+    const nameFont = oddFont(env, cardLabelPx(env, 11), 650);
+    const valFont = oddFont(env, cardLabelPx(env, 10) * (env.card?.labelFontPx ? 0.86 : 1));
     const nameH = fontPx(nameFont);
+    // Card mode: only the largest blobs carry tags (label budget).
+    const budget = cardLabelBudget(env);
+    const labelled = new Set(
+      Number.isFinite(budget)
+        ? layout.balls
+            .map((b) => b.index)
+            .sort((i, j) => items[j]!.value - items[i]!.value || i - j)
+            .slice(0, budget)
+        : layout.balls.map((b) => b.index),
+    );
     const valH = fontPx(valFont);
     type Out = { b: (typeof layout.balls)[number]; text: string; side: 1 | -1; ax: number; ay: number; ex: number; ey: number; y: number };
     const outs: Out[] = [];
+    const insideBoxes: { x: number; y: number; w: number; h: number }[] = [...groupTagBoxes];
     const center = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
     for (const b of layout.balls) {
+      if (!labelled.has(b.index)) continue;
       const d = items[b.index]!;
       const color = ballColor.get(layout.balls.indexOf(b)) ?? env.single;
       let lpnt = LABEL_POINTS.get(b);
@@ -753,6 +775,8 @@ export function drawGooClusters(
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         const ny = lpnt.y - (showValues ? valH / 2 + 1 : 0);
+        const insideW = ctx.measureText(txt).width;
+        insideBoxes.push({ x: lpnt.x - insideW / 2, y: ny - nameH / 2, w: insideW, h: (showValues ? nameH + valH + 2 : nameH) });
         ctx.lineJoin = "round";
         ctx.lineWidth = 3;
         ctx.strokeStyle = halo;
@@ -803,6 +827,25 @@ export function drawGooClusters(
       const maxW = o.side > 0 ? env.w - tx - 4 : tx - 4;
       const txt = fitTextEllipsis(ctx, o.text, Math.max(30, maxW));
       const tw = ctx.measureText(txt).width;
+      if (cardMode) {
+        // Cards nudge an outside tag clear of tags inside blobs (and of each other);
+        // if no nearby slot is free the tag is dropped rather than overprinted.
+        const bx0 = o.side > 0 ? tx - 3 : tx - tw - 3;
+        const over = (a: { x: number; y: number; w: number; h: number }, q: { x: number; y: number; w: number; h: number }) =>
+          a.x < q.x + q.w && q.x < a.x + a.w && a.y < q.y + q.h && q.y < a.y + a.h;
+        const blobs = layout.balls.filter((q) => q !== o.b).map((q) => ({ x: q.x - q.trueR, y: q.y - q.trueR, w: q.trueR * 2, h: q.trueR * 2 }));
+        const hits = (y: number, avoidBlobs: boolean) => {
+          const box = { x: bx0, y: y - nameH / 2 - 2, w: tw + 6, h: nameH + 4 };
+          return box.y < plot.top || box.y + box.h > plot.bottom ||
+            insideBoxes.some((q) => over(box, q)) || (avoidBlobs && blobs.some((q) => over(box, q)));
+        };
+        const step = nameH + 6;
+        const ys = [0, -1, 1, -2, 2, -3, 3, -4, 4].map((k) => o.y + k * step);
+        const slot = ys.find((y) => !hits(y, true)) ?? ys.find((y) => !hits(y, false));
+        if (slot == null) continue;
+        o.y = slot;
+        insideBoxes.push({ x: bx0, y: o.y - nameH / 2 - 2, w: tw + 6, h: nameH + 4 });
+      }
       ctx.strokeStyle = withAlpha(ink.text, 0.45);
       ctx.lineWidth = 0.9;
       ctx.beginPath();
@@ -824,7 +867,7 @@ export function drawGooClusters(
     }
   }
 
-  drawArtLegend(ctx, env, rows, gi, legendLeft ? "top-left" : "top-right");
+  if (!cardMode) drawArtLegend(ctx, env, rows, gi, legendLeft ? "top-left" : "top-right");
   if (!mini) {
     const footer = layoutFooter(ctx, env, { caption: captionFor(layout.maxError) });
     footer.draw(env.h - 6 - footer.height);

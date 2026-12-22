@@ -9,6 +9,7 @@ import {
   buildSocialCaption,
   getSocialPreset,
   slugifyFilename,
+  STORY_SAFE,
   type SocialPresetId,
 } from "./socialExport";
 import { getRecommendationReason } from "./recommendations";
@@ -32,12 +33,18 @@ function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: n
   return lines;
 }
 
+/** Half a KPI value line, so value + label sit centred as a pair. */
+function valSizeOffset(width: number, height: number): number {
+  return Math.round(Math.min(width, height) * 0.03);
+}
+
 /** Render a KPI or Note dashboard slot as a styled Canvas 2D PNG slide. */
 async function renderTextSlotSlidePng(
   slot: DashboardSlot,
   width: number,
   height: number,
   theme: string,
+  safe: { top: number; bottom: number } = { top: 0, bottom: 0 },
 ): Promise<Blob | null> {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
@@ -52,9 +59,13 @@ async function renderTextSlotSlidePng(
 
   const pad = Math.round(Math.min(width, height) * 0.1);
   const innerW = width - pad * 2;
+  // Stories keep text out of the platform UI bands (top / bottom safe zones).
+  const top = Math.max(pad, safe.top + pad * 0.5);
+  const bottom = height - Math.max(pad, safe.bottom + pad * 0.5);
+  const midY = (top + bottom) / 2;
   ctx.strokeStyle = ui.border;
   ctx.lineWidth = Math.max(2, Math.round(width / 400));
-  ctx.strokeRect(pad * 0.5, pad * 0.5, width - pad, height - pad);
+  ctx.strokeRect(pad * 0.5, top - pad * 0.5, width - pad, bottom - top + pad);
 
   ctx.textBaseline = "middle";
   if (slot.viewType === "kpi") {
@@ -62,20 +73,20 @@ async function renderTextSlotSlidePng(
     ctx.fillStyle = ui.text;
     const valSize = Math.round(Math.min(width, height) * 0.16);
     ctx.font = `700 ${valSize}px "Inter", system-ui, sans-serif`;
-    ctx.fillText(slot.kpiValue || "—", width / 2, height * 0.45, innerW);
+    ctx.fillText(slot.kpiValue || "—", width / 2, midY - valSizeOffset(width, height), innerW);
 
     if (slot.kpiLabel) {
       ctx.fillStyle = ui.muted;
       const lblSize = Math.round(Math.min(width, height) * 0.045);
       ctx.font = `500 ${lblSize}px "Inter", system-ui, sans-serif`;
-      ctx.fillText(slot.kpiLabel, width / 2, height * 0.6, innerW);
+      ctx.fillText(slot.kpiLabel, width / 2, midY + Math.round(Math.min(width, height) * 0.09), innerW);
     }
   } else {
     ctx.textAlign = "left";
     ctx.fillStyle = ui.muted;
     const tagSize = Math.round(Math.min(width, height) * 0.032);
     ctx.font = `600 ${tagSize}px "Inter", system-ui, sans-serif`;
-    ctx.fillText("NOTE", pad, pad + tagSize);
+    ctx.fillText("NOTE", pad, top + tagSize);
 
     ctx.fillStyle = ui.text;
     const bodySize = Math.round(Math.min(width, height) * 0.048);
@@ -84,9 +95,9 @@ async function renderTextSlotSlidePng(
       .split("\n")
       .flatMap((p) => wrapCanvasText(ctx, p, innerW));
     const lineH = Math.round(bodySize * 1.45);
-    const maxLines = Math.max(1, Math.floor((height - pad * 3) / lineH));
+    const maxLines = Math.max(1, Math.floor((bottom - top - pad * 2) / lineH));
     bodyLines.slice(0, maxLines).forEach((line, idx) => {
-      ctx.fillText(line, pad, pad * 1.8 + idx * lineH, innerW);
+      ctx.fillText(line, pad, top + pad * 0.8 + idx * lineH, innerW);
     });
   }
 
@@ -95,7 +106,7 @@ async function renderTextSlotSlidePng(
     ctx.fillStyle = ui.muted;
     const capSize = Math.round(Math.min(width, height) * 0.03);
     ctx.font = `400 ${capSize}px "Inter", system-ui, sans-serif`;
-    ctx.fillText(slot.takeaway.trim(), width / 2, height - pad * 0.9, innerW);
+    ctx.fillText(slot.takeaway.trim(), width / 2, bottom - pad * 0.4, innerW);
   }
 
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
@@ -145,7 +156,9 @@ export async function exportStoryCarouselZip(
           total: exportableSlots.length,
           label: `Slide ${i + 1}/${exportableSlots.length}: ${name}`,
         });
-        const cardBlob = await renderTextSlotSlidePng(slot, slideW, slideH, theme);
+        const k = slideH / 1920;
+        const safe = presetId === "stories" ? { top: STORY_SAFE.top * k, bottom: STORY_SAFE.bottom * k } : undefined;
+        const cardBlob = await renderTextSlotSlidePng(slot, slideW, slideH, theme, safe);
         if (!cardBlob) {
           skipped.push(name);
           continue;

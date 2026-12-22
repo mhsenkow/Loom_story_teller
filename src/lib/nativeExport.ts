@@ -9,7 +9,12 @@
 
 import { isMobileOs, isTauri } from "./tauri";
 
-export type NativeExportOutcome = "saved" | "shared" | "downloaded" | "cancelled" | "unsupported";
+/**
+ * "blocked": the browser refused share() because the tap that started it
+ * expired (iOS drops transient activation after slow work) — ask for a
+ * fresh tap and retry with the same payload.
+ */
+export type NativeExportOutcome = "saved" | "shared" | "downloaded" | "cancelled" | "unsupported" | "blocked";
 
 /** Trigger a one-shot browser download (desktop web / fallback). */
 export function downloadBlob(blob: Blob, filename: string): NativeExportOutcome {
@@ -36,8 +41,11 @@ export function shareCaptionWithLink(caption: string, url?: string | null): stri
 }
 
 /**
- * Ordered Web Share payloads: file+url first (best for Photos/Messages), then
- * URL-only (LinkedIn link card with og:image), then file-only fallback.
+ * Ordered Web Share payloads: file + caption + link first (Photos, Messages,
+ * WhatsApp, LinkedIn's app all keep the image and the text), then link-only
+ * (targets that refuse files still get the og:image card), then file-only.
+ * The link rides in `text` as well as `url` because Android drops `url`
+ * whenever files are attached.
  */
 export function buildImageShareAttempts(input: {
   file: File;
@@ -52,13 +60,22 @@ export function buildImageShareAttempts(input: {
   if (url) {
     attempts.push({ files: [input.file], title, text, url });
     attempts.push({ files: [input.file], title, text });
-    attempts.push({ title, text, url });
+    // Link-only: the url field carries the card; keep the caption without a second copy of the link.
+    attempts.push({ title, text: input.caption.trim() || title, url });
   }
   attempts.push({ files: [input.file], title, text: input.caption.trim() || title });
   return attempts;
 }
 
-/** Try share payloads until one is accepted (or user cancels). */
+function errorName(e: unknown): string {
+  return e && typeof e === "object" && "name" in e ? String((e as { name: unknown }).name) : "";
+}
+
+/**
+ * Try share payloads until one is accepted (or the person cancels). A
+ * NotAllowedError means the gesture expired — every later payload would
+ * fail the same way, so stop and report "blocked" for a retry tap.
+ */
 export async function shareWithFallback(attempts: ShareData[]): Promise<NativeExportOutcome> {
   const nav = typeof navigator !== "undefined" ? navigator : undefined;
   if (!nav?.share || attempts.length === 0) return "unsupported";
@@ -68,8 +85,10 @@ export async function shareWithFallback(attempts: ShareData[]): Promise<NativeEx
       await nav.share(data);
       return "shared";
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
-      /* try next payload shape */
+      const name = errorName(e);
+      if (name === "AbortError") return "cancelled";
+      if (name === "NotAllowedError") return "blocked";
+      /* TypeError / DataError: try the next payload shape */
     }
   }
   return "unsupported";

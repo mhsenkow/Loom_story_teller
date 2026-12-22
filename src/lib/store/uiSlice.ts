@@ -4,8 +4,9 @@ import { assetForFile, emptyDataLibrary } from "../dataLibrary";
 // =================================================================
 
 import { resolveThemePairing } from "../themePairing";
-import type { ExportBurnInOptions, SocialExportTarget, SocialPresetId } from "../socialExport";
-import { DEFAULT_BURN_IN } from "../socialExport";
+import type { SocialExportTarget, SocialPresetId } from "../socialExport";
+import type { ExportBurnInOptions } from "../burnInDefaults";
+import { DEFAULT_BURN_IN } from "../burnInDefaults";
 import type { VizPreferenceModel } from "../vizPreferences";
 import { emptyVizPreferenceModel, setCachedVizPreferences } from "../vizPreferences";
 import {

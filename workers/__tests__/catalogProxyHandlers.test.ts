@@ -481,14 +481,25 @@ describe("stories", () => {
     expect(body.height).toBe(627);
   });
 
-  it("GET validates ids, returns styled 410 HTML for expired misses with no-store, serves html with sandbox CSP", async () => {
-    expect((await call("/s/bad!id", {}, env)).status).toBe(400);
-    expect((await call("/s/short", {}, env)).status).toBe(400);
+  it("GET: styled 404 for bad/unknown ids, 410 only once a story existed, html with sandbox CSP", async () => {
+    for (const bad of ["/s/bad!id", "/s/short", "/plot/foo", "/p/"]) {
+      const res = await call(bad, { headers: { Accept: "text/html" } }, env);
+      expect(res.status, bad).toBe(404);
+      expect(res.headers.get("Content-Type")).toContain("text/html");
+      expect(await res.text()).toContain("couldn&#39;t find this chart");
+    }
+    expect((await call("/s/short.data", {}, env)).status).toBe(400);
 
     const miss = await call(`/s/${"a".repeat(32)}`, {}, env);
-    expect(miss.status).toBe(410);
+    expect(miss.status).toBe(404);
     expect(miss.headers.get("Cache-Control")).toBe("no-store");
-    expect(await miss.text()).toContain("Open Loom");
+    kv.data.set(`s:${"a".repeat(32)}:ttl`, { value: JSON.stringify({ expiresAt: 1 }) });
+    const gone = await call(`/s/${"a".repeat(32)}`, {}, env);
+    expect(gone.status).toBe(410);
+    expect(gone.headers.get("Cache-Control")).toBe("no-store");
+    const goneHtml = await gone.text();
+    expect(goneHtml).toContain("Open Loom");
+    expect(goneHtml).toContain(`og:image" content="${ORIGIN}/og.png"`);
 
     const nativeAuth = await call(
       "/api/stories",
@@ -544,7 +555,11 @@ describe("stories", () => {
     expect(kv.data.size).toBe(3);
 
     expect((await del(`/api/stories/${id}`, "admin-secret")).status).toBe(200);
-    expect(kv.data.size).toBe(0);
+    // Only the tombstone remains, so the link answers 410 "taken down".
+    expect([...kv.data.keys()]).toEqual([`s:${id}:ttl`]);
+    const gone = await call(`/s/${id}`, {}, env);
+    expect(gone.status).toBe(410);
+    expect(await gone.text()).toContain("taken down");
   });
 });
 

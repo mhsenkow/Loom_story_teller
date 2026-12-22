@@ -24,7 +24,7 @@ import { categoryIndex, inkHighlight, inkShadow, inkTint, mixColor, withAlpha } 
 import { fitTextEllipsis } from "../../chartLayout";
 import { groupSum, toNum } from "../../oddChartsRec";
 import type { YAggregateOption } from "../../recs/types";
-import { basePlot, fieldName, hitCircle, oddFont, type OddEnv } from "../oddShared";
+import { basePlot, cardLabelBudget, cardLabelPx, fieldName, hitCircle, notesSuppressed, oddFont, type OddEnv } from "../oddShared";
 import {
   areaRadiusScale,
   artAggregate,
@@ -209,7 +209,7 @@ type Placed = { x: number; y: number; r: number };
 type Layout = { pos: Placed[]; veinMax: number };
 const layoutMemo = new Map<string, Layout>();
 
-function layoutNetwork(net: SlimeNetwork, area: Rect, mini: boolean, seed: string): Layout {
+function layoutNetwork(net: SlimeNetwork, area: Rect, mini: boolean, seed: string, spread = false): Layout {
   const aw = Math.max(1, area.right - area.left);
   const ah = Math.max(1, area.bottom - area.top);
   const key = [
@@ -219,6 +219,7 @@ function layoutNetwork(net: SlimeNetwork, area: Rect, mini: boolean, seed: strin
     Math.round(aw),
     Math.round(ah),
     mini ? 1 : 0,
+    spread ? 1 : 0,
     net.nodes.map((n) => `${n.side}:${n.key}:${n.value}`).join("|"),
     net.edges.map((e) => `${e.s}-${e.t}:${e.value}`).join("|"),
   ].join("#");
@@ -261,12 +262,28 @@ function layoutNetwork(net: SlimeNetwork, area: Rect, mini: boolean, seed: strin
   let placed: Placed[] = fnodes.map((f, i) => ({ x: pos[i]!.x, y: pos[i]!.y, r: f.r }));
   const fit = fitCirclesInto(placed, area, 0, 1.5);
   placed = placed.map((c) => fit.apply(c));
+  // Link cards are wide and short: spread node positions horizontally to use the
+  // width. Radii (the data) are unchanged; only where nodes sit moves.
+  if (spread) placed = spreadX(placed, area);
   const minR = placed.reduce((m, p, i) => (net.nodes[i]!.side === "hub" ? m : Math.max(m, p.r)), 0);
   const veinMax = Math.max(mini ? 1.2 : 2, Math.min(short * (mini ? 0.04 : 0.034), minR * 0.9, mini ? 6 : 20));
   const out = { pos: placed, veinMax };
   if (layoutMemo.size > 16) layoutMemo.delete(layoutMemo.keys().next().value!);
   layoutMemo.set(key, out);
   return out;
+}
+
+/** Stretch circle centres horizontally about the area centre until one touches a side (≤ 1.8×). */
+function spreadX(placed: Placed[], area: Rect): Placed[] {
+  const tx = (area.left + area.right) / 2;
+  const half = (area.right - area.left) / 2;
+  let k = 1.8;
+  for (const c of placed) {
+    const d = Math.abs(c.x - tx);
+    if (d > 1e-6) k = Math.min(k, (half - c.r) / d);
+  }
+  if (!(k > 1.02)) return placed;
+  return placed.map((c) => ({ ...c, x: tx + (c.x - tx) * k }));
 }
 
 // ---- Vein geometry ---------------------------------------------------------------
@@ -416,7 +433,7 @@ export function drawSlimeMold(
     ? `Blob area ∝ ${measure} · vein width ∝ ${measure} per ${xName} × ${cName} pair · amber = ${xName}, tinted cores = ${cName}`
     : `Blob area ∝ ${measure} per ${xName} · vein width ∝ the same · the oat flake is a shared food source, not data`;
   let footLines: string[] = [];
-  if (!mini) {
+  if (!mini && !notesSuppressed(env)) {
     ctx.save();
     ctx.font = footFont;
     const maxW = Math.max(20, base.right - base.left);
@@ -431,7 +448,7 @@ export function drawSlimeMold(
   const labelPad = mini ? 3 : Math.min(30, Math.max(12, Math.min(sw, sh) * 0.07));
   const area: Rect = { left: slab.left + labelPad, top: slab.top + labelPad * 0.8, right: slab.right - labelPad, bottom: slab.bottom - labelPad };
   const seed = `slime:${net.nodes.map((n) => n.key).join(",")}`;
-  const { pos, veinMax } = layoutNetwork(net, area, mini, seed);
+  const { pos, veinMax } = layoutNetwork(net, area, mini, seed, !!env.card?.cardMode);
   const emax = net.edges.reduce((m, e) => Math.max(m, e.value), 0) || 1;
   const veinHW = (v: number) => Math.max(mini ? 0.35 : 0.45, ((v / emax) * veinMax) / 2);
 
@@ -871,17 +888,20 @@ function drawLabels(
   pal: (i: number) => string,
 ): void {
   const { ink } = env;
-  const nameFont = oddFont(env, 11, 600);
-  const valFont = oddFont(env, 10);
+  const nameFont = oddFont(env, cardLabelPx(env, 11), 600);
+  const valFont = oddFont(env, cardLabelPx(env, 10) * (env.card?.labelFontPx ? 0.86 : 1));
   const namePx = fontPx(nameFont);
   const valPx = fontPx(valFont);
   const placed: Box[] = [];
+  // Card mode keeps only the largest nodes' tags (label budget), largest first.
   const order = net.nodes
     .map((n, i) => i)
     .filter((i) => net.nodes[i]!.side !== "hub" && pos[i]!.r > 0)
-    .sort((i, j) => net.nodes[j]!.value - net.nodes[i]!.value || i - j);
+    .sort((i, j) => net.nodes[j]!.value - net.nodes[i]!.value || i - j)
+    .slice(0, cardLabelBudget(env));
   const circles = net.nodes.map((_, i) => pos[i]!).filter((q) => q.r > 0);
-  const maxW = Math.min(150, Math.max(40, (slab.right - slab.left) * 0.28));
+  const fontGrow = namePx / 11;
+  const maxW = Math.min(150 * fontGrow, Math.max(40, (slab.right - slab.left) * 0.28));
   ctx.save();
   for (const i of order) {
     const n = net.nodes[i]!;

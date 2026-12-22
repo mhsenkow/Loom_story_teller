@@ -1,6 +1,7 @@
 // Shared space policy: the host owns the frame, text owns its necessary gutters.
 import { resolveChartMargins } from "./chartLayout";
 import type { ChartVisualOverrides } from "./chartVisualTypes";
+import { ODD_NON_CARTESIAN } from "./oddChartsRec";
 
 export type ChartSpaceUse = NonNullable<ChartVisualOverrides["spaceUse"]>;
 
@@ -32,4 +33,31 @@ export function automaticPlotBounds(args: Parameters<typeof resolveChartMargins>
     top: m.top,
     bottom: args.height - m.bottom,
   };
+}
+
+/**
+ * Picture kinds (odd / art / blob renderers that paint their own frame) have no
+ * edge axes, so a uniform pad leaves a dead band under the picture that mirrors
+ * the title band. Give them asymmetric bounds instead: the top clears the title
+ * band, the bottom only clears the footnote (already carved off `height`), and
+ * the sides keep a small gutter.
+ */
+const PICTURE_KIND_EXCLUDE = new Set(["mosaic", "isoBars"]);
+
+export function isPictureKind(kind: string): boolean {
+  return ODD_NON_CARTESIAN.has(kind) && !PICTURE_KIND_EXCLUDE.has(kind);
+}
+
+export function pictureKindPlotBounds(
+  args: Parameters<typeof resolveChartMargins>[0],
+  space: ChartSpaceUse = "auto",
+): { left: number; top: number; right: number; bottom: number } | undefined {
+  if (!isPictureKind(args.kind)) return undefined;
+  const m = resolveChartMargins(args);
+  const gutterBase = space === "fill" ? 10 : space === "roomy" ? 28 : 16;
+  const side = Math.round(Math.max(gutterBase, Math.min(gutterBase * 2, args.width * 0.025)));
+  const bottomGutter = space === "fill" ? 6 : space === "roomy" ? 20 : 12;
+  const top = m.top;
+  const bottom = Math.max(top + 40, args.height - bottomGutter);
+  return { left: side, top, right: Math.max(side + 40, args.width - side), bottom };
 }

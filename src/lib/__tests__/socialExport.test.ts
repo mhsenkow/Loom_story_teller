@@ -2,7 +2,7 @@
 // Social export unit tests
 // =================================================================
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   SOCIAL_PRESETS,
   getSocialPreset,
@@ -197,5 +197,127 @@ describe("link-card share targets", () => {
     expect(new URL(redditShareHref("Title", url)).searchParams.get("url")).toBe(url);
     expect(decodeURIComponent(whatsappShareHref("Hi", url))).toContain(`Hi\n\n${url}`);
     expect(new URL(telegramShareHref("Hi", url)).searchParams.get("url")).toBe(url);
+  });
+});
+
+describe("share-quality helpers (link card track)", () => {
+  it("publish payload sends structured story text and omits legacy html when a story is present", async () => {
+    const { buildPublishStoryBody } = await import("../storyPublish");
+    const body = buildPublishStoryBody({
+      story: { title: "Primary type ↔ arrest · Chicago Crime", description: "Narcotics ends in arrest most often", theme: "dark" },
+      html: "<html><title>legacy</title></html>",
+      ogImageDataUrl: "data:image/jpeg;base64,AAAA",
+      figImageDataUrl: "data:image/png;base64,BBBB",
+      images: [{ dataUrl: "data:image/png;base64,CCCC", alt: "Slide one", caption: "One" }, { dataUrl: "https://evil.example/x.png" }],
+      data: { rows: [[1]] },
+    });
+    expect(body.story?.title).toBe("Primary type ↔ arrest · Chicago Crime");
+    expect(body.story?.theme).toBe("dark");
+    expect(body).not.toHaveProperty("html");
+    expect(body.ogImage).toBe("data:image/jpeg;base64,AAAA");
+    expect(body.figImage).toBe("data:image/png;base64,BBBB");
+    expect(body.slides).toEqual([{ dataUrl: "data:image/png;base64,CCCC", alt: "Slide one", caption: "One" }]);
+    expect(body.title).toBe("Primary type ↔ arrest · Chicago Crime");
+    expect(body.data).toEqual({ rows: [[1]] });
+  });
+
+  it("legacy callers without a story still send html", async () => {
+    const { buildPublishStoryBody } = await import("../storyPublish");
+    const body = buildPublishStoryBody({ html: "<html></html>", title: "Old", ogImageDataUrl: "data:image/jpeg;base64,AA" });
+    expect(body.html).toBe("<html></html>");
+    expect(body.story).toBeUndefined();
+    expect(body.title).toBe("Old");
+  });
+
+  it("publishStoryToWorker posts the story shape and returns the delete token", async () => {
+    const { publishStoryToWorker } = await import("../storyPublish");
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body));
+      expect(sent.story.title).toBe("T");
+      expect(sent.html).toBeUndefined();
+      return new Response(JSON.stringify({ url: "https://loom.ibm.io/s/abcdef1234", id: "abcdef1234", deleteToken: "tok", hasData: false }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const out = await publishStoryToWorker({ story: { title: "T" }, html: "<html></html>", ogImageDataUrl: "data:image/jpeg;base64,AA" });
+      expect(out?.id).toBe("abcdef1234");
+      expect(out?.deleteToken).toBe("tok");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("deleteStoryFromWorker sends the token header and rejects bad ids", async () => {
+    const { deleteStoryFromWorker } = await import("../storyPublish");
+    expect((await deleteStoryFromWorker("../etc", "tok")).ok).toBe(false);
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.method).toBe("DELETE");
+      expect((init?.headers as Record<string, string>)["X-Loom-Delete-Token"]).toBe("tok");
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect((await deleteStoryFromWorker("abcdef1234", "tok")).ok).toBe(true);
+      expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\/api\/stories\/abcdef1234$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reels try MP4 (H.264) before WebM and name the file by the chosen format", async () => {
+    const { pickReelMime, reelExtension, REEL_MIME_CANDIDATES } = await import("../socialReel");
+    expect(REEL_MIME_CANDIDATES[0]).toBe("video/mp4;codecs=avc1.42E01E");
+    expect(REEL_MIME_CANDIDATES.indexOf("video/mp4")).toBeLessThan(REEL_MIME_CANDIDATES.indexOf("video/webm"));
+    const tried: string[] = [];
+    const both = (m: string) => {
+      tried.push(m);
+      return true;
+    };
+    expect(pickReelMime(both)).toBe("video/mp4;codecs=avc1.42E01E");
+    expect(tried).toEqual(["video/mp4;codecs=avc1.42E01E"]);
+    expect(pickReelMime((m) => m === "video/mp4")).toBe("video/mp4");
+    expect(pickReelMime((m) => m.startsWith("video/webm"))).toBe("video/webm;codecs=vp9");
+    expect(pickReelMime(() => false)).toBeNull();
+    expect(pickReelMime(both, "video/webm")).toBe("video/webm");
+    expect(reelExtension("video/mp4;codecs=avc1.42E01E")).toBe("mp4");
+    expect(reelExtension("video/webm;codecs=vp9")).toBe("webm");
+  });
+
+  it("burn-in text never drops below 20px on social presets and honours bottomInset", async () => {
+    const { burnInFontSize, drawExportBurnIn, DEFAULT_BURN_IN } = await import("../socialExport");
+    expect(burnInFontSize(1200, 627)).toBe(20);
+    expect(burnInFontSize(1080, 1080)).toBe(32);
+    expect(burnInFontSize(1080, 1920)).toBe(32);
+    expect(burnInFontSize(1920, 1080)).toBe(19);
+    const fonts: string[] = [];
+    const rects: number[][] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (t, k: string) =>
+        k === "measureText" ? (s: string) => ({ width: s.length * 8 })
+          : k === "fillRect" ? (...a: number[]) => rects.push(a)
+            : t[k] ?? (() => {}),
+      set: (t, k: string, v) => {
+        if (k === "font") fonts.push(String(v));
+        t[k] = v;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    drawExportBurnIn(ctx, 1080, 1920, { burnIn: DEFAULT_BURN_IN, sourceLabel: "Chicago Data Portal", bottomInset: 340 });
+    expect(fonts.some((f) => f.startsWith("32px"))).toBe(true);
+    const bar = rects[0]!;
+    expect(bar[1]! + bar[3]!).toBeLessThanOrEqual(1920 - 340 + 0.01);
+  });
+
+  it("link preview fallback cover-crops near-card images and never plates a captured stage", async () => {
+    const { linkPreviewFit } = await import("../socialExport");
+    expect(linkPreviewFit(1000, 522).mode).toBe("cover");
+    expect(linkPreviewFit(1080, 1350).mode).toBe("contain");
+    expect(linkPreviewFit(1080, 1350, { hasChrome: false, hasTitle: true }).mode).toBe("plate");
+    expect(linkPreviewFit(1080, 1350, { hasChrome: false, hasTitle: false }).mode).toBe("contain");
+    const c = linkPreviewFit(1600, 627);
+    expect(c.mode).toBe("cover");
+    expect(c.sx).toBeGreaterThan(0);
+    expect(c.sw / c.sh).toBeCloseTo(1200 / 627, 2);
   });
 });

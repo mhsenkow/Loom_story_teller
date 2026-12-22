@@ -108,18 +108,29 @@ type CacheEntry = {
   seq: number;
 };
 
-let entry: CacheEntry | null = null;
+/** Warm captures keyed by chart + preset; the Share sheet ("current"), Export preset and link card can all stay warm. */
+export const SHARE_PREVIEW_CACHE_MAX = 3;
+const entries = new Map<string, CacheEntry>();
+let seqCounter = 0;
+
+function touch(entry: CacheEntry): void {
+  entries.delete(entry.key);
+  entries.set(entry.key, entry);
+  while (entries.size > SHARE_PREVIEW_CACHE_MAX) {
+    const oldest = entries.keys().next().value as string | undefined;
+    if (oldest == null) break;
+    entries.delete(oldest);
+  }
+}
 
 /** Instant hit when a warm capture already finished for this key. */
 export function peekSharePreview(key: string): Blob | null {
-  if (!entry || entry.key !== key) return null;
-  return entry.blob;
+  return entries.get(key)?.blob ?? null;
 }
 
 /** In-flight warm capture for this key, if any. */
 export function sharePreviewInFlight(key: string): Promise<Blob | null> | null {
-  if (!entry || entry.key !== key) return null;
-  return entry.promise;
+  return entries.get(key)?.promise ?? null;
 }
 
 /**
@@ -132,35 +143,39 @@ export function warmSharePreview(presetId?: SocialPresetId): Promise<Blob | null
   const key = sharePreviewKeyFromStore(id);
   if (!key) return Promise.resolve(null);
 
-  if (entry?.key === key && entry.blob) return Promise.resolve(entry.blob);
-  if (entry?.key === key && entry.promise) return entry.promise;
+  const hit = entries.get(key);
+  if (hit?.blob) {
+    touch(hit);
+    return Promise.resolve(hit.blob);
+  }
+  if (hit?.promise) return hit.promise;
 
-  const seq = (entry?.seq ?? 0) + 1;
+  const seq = ++seqCounter;
   const supersample = useLoomStore.getState().exportSupersample === 2 ? 2 : 1;
+  const live = () => entries.get(key)?.seq === seq;
   const promise = (async () => {
     const { capturePlatformPng } = await import("./capturePlatformPng");
-    const out = await capturePlatformPng(id, {
-      supersample,
-      shouldRun: () => entry?.seq === seq && entry.key === key,
-    });
-    if (entry?.seq === seq && entry.key === key) {
-      entry.blob = out;
-      entry.promise = null;
+    const out = await capturePlatformPng(id, { supersample, shouldRun: live });
+    const e = entries.get(key);
+    if (e && e.seq === seq) {
+      e.blob = out;
+      e.promise = null;
+      // A failed capture should not stick — the next warm retries.
+      if (!out) entries.delete(key);
     }
     return out;
   })();
 
-  entry = { key, blob: null, promise, seq };
+  touch({ key, blob: null, promise, seq });
   return promise;
 }
 
 /** Drop cache (chart change / tests). */
 export function invalidateSharePreview(): void {
-  if (entry) entry.seq += 1;
-  entry = null;
+  entries.clear();
 }
 
 /** Test helper — seed a finished blob. */
 export function seedSharePreview(key: string, blob: Blob): void {
-  entry = { key, blob, promise: null, seq: (entry?.seq ?? 0) + 1 };
+  touch({ key, blob, promise: null, seq: ++seqCounter });
 }

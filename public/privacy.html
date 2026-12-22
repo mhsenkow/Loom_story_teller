@@ -14,20 +14,21 @@
     padding: 0 1.25rem 3rem;
     color: #111;
   }
-  @media (prefers-color-scheme: dark) {
-    body { color: #eee; background: #0a0a0c; }
-    a { color: #8ab4ff; }
-  }
   h1 { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.02em; }
   h2 { font-size: 1.05rem; font-weight: 600; margin-top: 1.75rem; }
   p, li { color: inherit; opacity: 0.92; }
   a { color: #1a5cff; }
   code { font-size: 0.92em; }
+  /* After the base rules so the lighter link color wins on dark backgrounds. */
+  @media (prefers-color-scheme: dark) {
+    body { color: #eee; background: #0a0a0c; }
+    a { color: #8ab4ff; }
+  }
 </style>
 </head>
 <body>
 <h1>Privacy Policy — Loom Storyteller</h1>
-<p><strong>Last updated:</strong> October 9, 2026</p>
+<p><strong>Last updated:</strong> December 21, 2026</p>
 <p>
   This policy covers the Loom Storyteller apps on iPhone and iPad, the web app at
   <a href="https://loom.ibm.io/">loom.ibm.io</a>, and related open-data catalog proxies.
@@ -39,7 +40,7 @@
   Loom is local-first. We do <strong>not</strong> require an account, and we do
   <strong>not</strong> run analytics, advertising, or user tracking SDKs in the App Store build.
   Data you load stays on your device unless you choose a live/open-data feed that fetches
-  over the network.
+  over the network, or you publish a shared link (see <a href="#shared-links">Shared links</a>).
 </p>
 
 <h2>Data we do not collect</h2>
@@ -47,7 +48,7 @@
   <li>No account, email, or profile signup</li>
   <li>No advertising identifiers or cross-app tracking</li>
   <li>No crash/analytics SDKs that upload usage histories to us</li>
-  <li>Local CSV / Files you open stay on the device</li>
+  <li>Local CSV / Files you open stay on the device unless you publish a shared link with <em>Include data</em> on (see <a href="#shared-links">Shared links</a>)</li>
 </ul>
 
 <h2>Network activity you may choose</h2>
@@ -62,9 +63,37 @@
   and operations. We do not intentionally log chart data or uploaded file contents in those logs.
   MCP demo chat should not put your dataset in URL query parameters (see product privacy review LOOM-506).
 </p>
+<h2 id="shared-links">Shared links</h2>
 <p>
-  Shared chart links (when you use share-to-link) store the chart configuration needed to reopen
-  the view. Do not put secrets in shared titles or fields.
+  Nothing is uploaded until you tap <strong>Get link</strong> (or a share target that needs one) in the
+  share sheet. When you do, our Cloudflare Worker stores, on Cloudflare R2 / KV:
+</p>
+<ul>
+  <li><strong>The chart picture</strong> — a link-preview card (about 1200&times;627) that LinkedIn, Slack,
+    iMessage, X and similar apps show when the link is pasted, plus the full-size chart image on the share page.</li>
+  <li><strong>The page itself</strong> — the title, caption, alt text and source credit you see in the sheet.</li>
+  <li><strong>An optional data snapshot</strong> — when <em>Include data</em> is on, up to 2,500 rows (capped at
+    about 900&nbsp;KB) of the columns the chart uses, so a recipient can reopen the chart with the same numbers.
+    It is on by default only for data a recipient couldn’t fetch themselves (a file you opened or pasted); live
+    feeds and public catalog datasets are re-fetched instead. Turn it off and the link is view-only — the
+    rows stay on your device.</li>
+</ul>
+<p>
+  <strong>These links are public.</strong> Anyone who has the URL can view the page, the images and (if included)
+  the data snapshot, and link-preview services fetch and may cache the card image. Links are unlisted —
+  Loom doesn’t list or index them — but treat a link like a public post: don’t share data you wouldn’t publish,
+  and don’t put secrets in titles or fields.
+</p>
+<p>
+  <strong>Retention:</strong> shared pages, images and snapshots expire automatically after <strong>90 days</strong>.
+  <strong>Removing a share sooner:</strong> open the share sheet on the same device you published from and tap
+  <strong>Delete link</strong>. The page, images and snapshot are removed from our storage and edge cache right away;
+  copies that other apps already cached in their own link previews are outside our control.
+</p>
+<p>
+  Plain reopen links (<code>#chart=</code>) don’t upload anything: the chart settings (title, notes and any
+  pinned readouts) travel inside the URL itself, and the recipient’s device fetches the data. Links to a live feed record when you shared them so the
+  recipient sees that their view uses newer data.
 </p>
 
 <h2>Third-party content</h2>

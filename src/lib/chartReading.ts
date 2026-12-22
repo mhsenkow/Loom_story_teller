@@ -238,3 +238,22 @@ export function buildChartReading(chart: ChartRecommendation | null, targets: Hi
     facts: [fact(tied > 1 ? "Joint highest" : chart.kind === "histogram" ? "Busiest range" : "Highest", high), ...(low !== high ? [fact("Lowest", low)] : []), ...extraFacts],
   };
 }
+
+// ---- Last painted marks (for share captions / alt text) -----------------
+// The share sheet lives outside the chart stage, so the paint pass notes its
+// hit targets here; buildChartReading can then describe the exact marks drawn.
+let lastPainted: { chart: ChartRecommendation; targets: HitTarget[] } | null = null;
+
+/** Called by the paint pass after hit targets are registered. */
+export function noteReadingTargets(chart: ChartRecommendation | null | undefined, targets: HitTarget[] | undefined): void {
+  lastPainted = chart && targets ? { chart, targets } : null;
+}
+
+/** Hit targets from the most recent paint of this chart (same object or same id + encoding), else null. */
+export function readingTargetsFor(chart: ChartRecommendation | null | undefined): HitTarget[] | null {
+  if (!chart || !lastPainted) return null;
+  const p = lastPainted.chart;
+  if (p === chart) return lastPainted.targets;
+  const same = p.id === chart.id && p.kind === chart.kind && p.xField === chart.xField && p.yField === chart.yField && p.colorField === chart.colorField && p.yAggregate === chart.yAggregate;
+  return same ? lastPainted.targets : null;
+}

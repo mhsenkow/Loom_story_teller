@@ -25,6 +25,46 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: "2026-12-22-sharing",
+    date: "2026-12-22",
+    title: "Better sharing",
+    summary: "Links you share now look good wherever they land — LinkedIn, X, Slack, iMessage, WhatsApp, Discord — and the people who tap them land on the right chart.",
+    items: [
+      {
+        title: "Link previews made for feeds",
+        detail: "Every shared link gets its own preview card: the chart drawn large, a big headline, one line on what it shows, the source and the date. It stays readable at the small size feeds show it, and picture charts fill the card edge to edge.",
+      },
+      {
+        title: "See the preview before you post",
+        detail: "The Share sheet shows exactly how your link will unfurl, and the image each place will get. It writes a caption and an image description for you, both editable, with a character count for X, Bluesky and Mastodon.",
+      },
+      {
+        title: "One tap on phones",
+        detail: "On a phone, Share… sends the image, caption and link together. Copy image, LinkedIn, X and WhatsApp sit right under it; the rest are under More places.",
+      },
+      {
+        title: "Your links, your call",
+        detail: "Reopening the Share sheet reuses the link you already made. Delete link takes it down. Shared pages show the caption, the image description, where the data came from and when.",
+      },
+      {
+        title: "Exports that fit every size",
+        detail: "Wide images (LinkedIn, X, YouTube, slides) no longer squash the chart, bars keep their labels, Stories keep text out of the areas apps cover, and the color key names each color. Reels record as MP4 where your browser can, and each size has a Download button.",
+      },
+      {
+        title: "Dashboards share as a page",
+        detail: "Publishing a dashboard makes one page with every chart on it and a preview card that shows several of them.",
+      },
+      {
+        title: "Landing on a shared chart",
+        detail: "Opening someone's link goes straight to their chart — no What's new popup in the way. Live-feed charts say when the sender saw them, and a link whose data has expired opens the live version instead of a dead end.",
+      },
+      {
+        title: "Picture charts use the whole stage",
+        detail: "Picture and blob charts now spread into the space under the title instead of leaving an empty band at the bottom.",
+      },
+    ],
+  },
+  {
     id: "2026-12-21-blob",
     date: "2026-12-21",
     title: "Blob charts",

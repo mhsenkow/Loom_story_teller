@@ -10,6 +10,11 @@ import type { ChartAspectId } from "./chartViewport";
 import { downloadBlob } from "./download";
 import { buildZip } from "./zipStore";
 import { truncateTextToWidth } from "./captureHelpers";
+import type { StoryPayload as WorkerStoryPayload } from "./workerCatalogPolicy";
+import type { ExportBurnInOptions } from "./burnInDefaults";
+
+/** Text fields of a published story (the Worker renders and escapes them). */
+export type StoryPayload = WorkerStoryPayload;
 
 export type SocialPresetId =
   | "current"
@@ -123,26 +128,8 @@ export interface SocialExportTarget {
   presetId: SocialPresetId;
 }
 
-export interface ExportBurnInOptions {
-  /** Title is already drawn on-canvas; keep for caption / footer parity */
-  includeTitle: boolean;
-  includeSubtitle: boolean;
-  includeSource: boolean;
-  includeTimestamp: boolean;
-  includeHandle: boolean;
-  handleText: string;
-  includeLoomMark: boolean;
-}
-
-export const DEFAULT_BURN_IN: ExportBurnInOptions = {
-  includeTitle: true,
-  includeSubtitle: true,
-  includeSource: true,
-  includeTimestamp: false,
-  includeHandle: false,
-  handleText: "",
-  includeLoomMark: true,
-};
+export type { ExportBurnInOptions } from "./burnInDefaults";
+export { DEFAULT_BURN_IN } from "./burnInDefaults";
 
 export interface CaptionInput {
   title: string;
@@ -373,6 +360,8 @@ export function drawExportBurnIn(
     themeText?: string;
     themeMuted?: string;
     themeBg?: string;
+    /** Keep the bar this far above the bottom edge (Stories reply-bar safe zone). */
+    bottomInset?: number;
   },
 ): void {
   const { burnIn } = opts;
@@ -397,9 +386,10 @@ export function drawExportBurnIn(
   if (parts.length === 0) return;
 
   const pad = Math.max(12, Math.round(Math.min(w, h) * 0.02));
-  const fontSize = Math.max(11, Math.round(Math.min(w, h) * 0.018));
+  const fontSize = burnInFontSize(w, h);
   const line = parts.join("  ·  ");
   const barH = fontSize + pad;
+  const inset = Math.max(0, Math.min(h * 0.5, opts.bottomInset ?? 0));
 
   ctx.save();
   const bg = opts.themeBg ?? "#0a0a0c";
@@ -411,14 +401,24 @@ export function drawExportBurnIn(
     const b = parseInt(bg.slice(5, 7), 16);
     ctx.fillStyle = `rgba(${r},${g},${b},0.82)`;
   }
-  ctx.fillRect(0, h - barH - pad * 0.5, w, barH + pad * 0.5);
+  ctx.fillRect(0, h - inset - barH - pad * 0.5, w, barH + pad * 0.5);
   ctx.fillStyle = opts.themeMuted ?? "#6b6b78";
   ctx.font = `${fontSize}px Inter, system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const fitted = truncateTextToWidth(ctx, line, w - pad * 2);
-  ctx.fillText(fitted, w / 2, h - (barH + pad * 0.5) / 2);
+  ctx.fillText(fitted, w / 2, h - inset - (barH + pad * 0.5) / 2);
   ctx.restore();
+}
+
+/**
+ * Burn-in type size. Social presets (≤ 1200 px wide) are viewed shrunk on a
+ * phone, so they never go below 20 px; larger figures keep the quieter ramp.
+ */
+export function burnInFontSize(w: number, h: number): number {
+  const short = Math.min(w, h);
+  if (w <= 1200) return Math.max(20, Math.round(short * 0.03));
+  return Math.max(11, Math.round(short * 0.018));
 }
 
 /** Safe-zone insets for 9:16 Stories UI chrome (fractions of height). */
@@ -463,61 +463,7 @@ export async function shareOrDownloadFile(
   return saved === "shared" ? "shared" : "downloaded";
 }
 
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      /* fall through to execCommand */
-    }
-  }
-  return copyTextWithExecCommand(text);
-}
-
-/**
- * Start a clipboard write inside a user gesture with a deferred text promise
- * (iOS Safari drops activation after awaited network work — LOOM-413).
- */
-export function copyTextPromiseToClipboard(textPromise: Promise<string>): Promise<boolean> {
-  if (typeof navigator === "undefined" || typeof ClipboardItem === "undefined") {
-    return textPromise.then((t) => copyTextToClipboard(t)).catch(() => false);
-  }
-  const write = navigator.clipboard?.write;
-  if (!write) {
-    return textPromise.then((t) => copyTextToClipboard(t)).catch(() => false);
-  }
-  try {
-    const blobPromise = textPromise.then((t) => new Blob([t], { type: "text/plain" }));
-    void Promise.resolve(write.call(navigator.clipboard, [new ClipboardItem({ "text/plain": blobPromise })])).catch(
-      () => undefined,
-    );
-    return blobPromise.then(() => true).catch(() =>
-      textPromise.then((t) => copyTextToClipboard(t)).catch(() => false),
-    );
-  } catch {
-    return textPromise.then((t) => copyTextToClipboard(t)).catch(() => false);
-  }
-}
-
-function copyTextWithExecCommand(text: string): boolean {
-  if (typeof document === "undefined") return false;
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  document.body.removeChild(ta);
-  return ok;
-}
+export { copyTextPromiseToClipboard, copyTextToClipboard } from "./clipboardText";
 
 export function slugifyFilename(name: string): string {
   const trimmed = name.trim();
@@ -551,179 +497,64 @@ export async function buildCarouselZip(
   return new Blob([ab], { type: "application/zip" });
 }
 
-/**
- * Record a short vertical (or preset-sized) clip from a canvas stream.
- * Caller must keep painting frames while recording.
- */
-export async function recordCanvasVideo(
-  canvas: HTMLCanvasElement,
-  opts: {
-    durationMs?: number;
-    fps?: number;
-    mimeType?: string;
-  } = {},
-): Promise<Blob | null> {
-  const durationMs = opts.durationMs ?? 6000;
-  const fps = opts.fps ?? 30;
-  const mimeCandidates = [
-    opts.mimeType,
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-    "video/mp4",
-  ].filter(Boolean) as string[];
-
-  let mimeType = "";
-  for (const m of mimeCandidates) {
-    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) {
-      mimeType = m;
-      break;
-    }
-  }
-  if (!mimeType || typeof canvas.captureStream !== "function") return null;
-
-  const stream = canvas.captureStream(fps);
-  const chunks: BlobPart[] = [];
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
-
-  return new Promise((resolve) => {
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
-    };
-    recorder.onerror = () => resolve(null);
-    recorder.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      if (chunks.length === 0) {
-        resolve(null);
-        return;
-      }
-      resolve(new Blob(chunks, { type: mimeType }));
-    };
-    recorder.start(200);
-    setTimeout(() => {
-      if (recorder.state !== "inactive") recorder.stop();
-    }, durationMs);
-  });
-}
-
-/**
- * Composite multiple stage layers (WebGPU, Canvas 2D, axes overlay) onto an
- * offscreen canvas and record a short animated reel with an ease-out reveal.
- */
-export async function recordCompositeReel(
-  canvases: HTMLCanvasElement[],
-  opts: {
-    durationMs?: number;
-    fps?: number;
-    bgColor?: string;
-    animateReveal?: boolean;
-    mimeType?: string;
-  } = {},
-): Promise<Blob | null> {
-  if (typeof document === "undefined" || typeof MediaRecorder === "undefined") return null;
-  const layers = canvases.filter((c) => c && c.width > 0 && c.height > 0);
-  if (!layers.length) return null;
-
-  const width = layers[0]!.width;
-  const height = layers[0]!.height;
-  const off = document.createElement("canvas");
-  off.width = width;
-  off.height = height;
-  const ctx = off.getContext("2d");
-  if (!ctx || typeof off.captureStream !== "function") return null;
-
-  const durationMs = opts.durationMs ?? 6000;
-  const fps = opts.fps ?? 30;
-  const animateReveal = opts.animateReveal !== false;
-  const mimeCandidates = [
-    opts.mimeType,
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-    "video/mp4",
-  ].filter(Boolean) as string[];
-  let mimeType = "";
-  for (const m of mimeCandidates) {
-    if (MediaRecorder.isTypeSupported(m)) {
-      mimeType = m;
-      break;
-    }
-  }
-  if (!mimeType) return null;
-
-  const stream = off.captureStream(fps);
-  const chunks: BlobPart[] = [];
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
-  const revealMs = Math.min(1500, durationMs * 0.3);
-  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
-  let rafId = 0;
-
-  const paint = (now: number) => {
-    const elapsed = Math.max(0, now - t0);
-    ctx.clearRect(0, 0, width, height);
-    if (opts.bgColor) {
-      ctx.fillStyle = opts.bgColor;
-      ctx.fillRect(0, 0, width, height);
-    }
-    const progress = animateReveal ? Math.min(1, elapsed / Math.max(1, revealMs)) : 1;
-    const ease = 1 - Math.pow(1 - progress, 3);
-    ctx.save();
-    if (ease < 1) {
-      ctx.beginPath();
-      ctx.rect(0, 0, width * ease, height);
-      ctx.clip();
-    }
-    for (const layer of layers) {
-      ctx.drawImage(layer, 0, 0, width, height);
-    }
-    ctx.restore();
-    if (elapsed < durationMs && recorder.state !== "inactive") {
-      rafId = requestAnimationFrame(paint);
-    }
-  };
-
-  return new Promise((resolve) => {
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
-    };
-    recorder.onerror = () => {
-      cancelAnimationFrame(rafId);
-      resolve(null);
-    };
-    recorder.onstop = () => {
-      cancelAnimationFrame(rafId);
-      stream.getTracks().forEach((t) => t.stop());
-      if (chunks.length === 0) {
-        resolve(null);
-        return;
-      }
-      resolve(new Blob(chunks, { type: mimeType }));
-    };
-    paint(t0);
-    recorder.start(200);
-    setTimeout(() => {
-      if (recorder.state !== "inactive") recorder.stop();
-    }, durationMs);
-  });
-}
-
 /** Open Graph / link-preview canvas size (≈1.91:1). */
 export const LINK_PREVIEW_SIZE = { width: 1200, height: 627 } as const;
 
+/** Link-card type ramp (px on the 1200×627 card). */
+export const LINK_CARD_TYPE = { title: 48, titleMin: 44, source: 20, brand: 18 } as const;
+
+export type LinkPreviewImage = { dataUrl: string; width: number; height: number; type: string };
+
+/** Card ink: dark ink on light mattes, light ink on dark ones. */
+const CARD_INK_DARK = "#16161a";
+const CARD_INK_LIGHT = "#f5f5f7";
+const CARD_FALLBACK_MATTE = "#0a0a0c";
+
 /**
- * Place the real chart on a 1200×627 JPEG for link unfurls.
- * Landscape charts fill the card. A square or tall chart keeps its pixels
- * and gains a title band so the wide card does not look empty.
+ * How a w×h image should land on the W×H card. Images near the card aspect
+ * (or carrying their own title / footer chrome) are cover-cropped around the
+ * centre; only bare, far-off-aspect images get the title plate.
  */
-export async function toLinkPreviewJpeg(
+export function linkPreviewFit(
+  w: number,
+  h: number,
+  opts: { hasChrome?: boolean; hasTitle?: boolean; W?: number; H?: number } = {},
+): { mode: "cover" | "contain" | "plate"; sx: number; sy: number; sw: number; sh: number } {
+  const W = opts.W ?? LINK_PREVIEW_SIZE.width;
+  const H = opts.H ?? LINK_PREVIEW_SIZE.height;
+  const card = W / H;
+  const img = w / h;
+  // Crop rect of the source that fills the card.
+  let sw = w;
+  let sh = h;
+  if (img > card) sw = h * card;
+  else sh = w / card;
+  const sx = (w - sw) / 2;
+  const sy = (h - sh) / 2;
+  const kept = (sw * sh) / Math.max(1, w * h);
+  const hasChrome = opts.hasChrome !== false;
+  if (kept >= 0.82) return { mode: "cover", sx, sy, sw, sh };
+  if (hasChrome) {
+    // A stage capture already has its title and footer drawn — never plate it twice.
+    return kept >= 0.62 ? { mode: "cover", sx, sy, sw, sh } : { mode: "contain", sx: 0, sy: 0, sw: w, sh: h };
+  }
+  return opts.hasTitle ? { mode: "plate", sx: 0, sy: 0, sw: w, sh: h } : { mode: "contain", sx: 0, sy: 0, sw: w, sh: h };
+}
+
+/**
+ * Last-resort link card from an arbitrary image (the purpose-built card is
+ * linkCard.renderActiveLinkCard). Returns real dimensions and type, even on failure.
+ */
+export async function toLinkPreviewImage(
   blob: Blob,
-  opts?: { quality?: number; fill?: string; title?: string; source?: string },
-): Promise<string> {
+  opts?: { quality?: number; fill?: string; title?: string; source?: string; hasChrome?: boolean },
+): Promise<LinkPreviewImage> {
   const quality = opts?.quality ?? 0.86;
-  const fill = opts?.fill ?? "#0a0a0c";
+  const fill = opts?.fill ?? CARD_FALLBACK_MATTE;
   const { width: W, height: H } = LINK_PREVIEW_SIZE;
+  let bmp: ImageBitmap | null = null;
   try {
-    const bmp = await createImageBitmap(blob);
+    bmp = await createImageBitmap(blob);
     const c = document.createElement("canvas");
     c.width = W;
     c.height = H;
@@ -732,27 +563,46 @@ export async function toLinkPreviewJpeg(
     const matte = sampleEdgeColor(bmp) ?? fill;
     ctx.fillStyle = matte;
     ctx.fillRect(0, 0, W, H);
-    const contain = Math.min(W / bmp.width, H / bmp.height);
-    const dw0 = bmp.width * contain;
-    const dh0 = bmp.height * contain;
-    const coverage = (dw0 * dh0) / (W * H);
     const title = (opts?.title || "").trim();
     const source = (opts?.source || "").trim();
+    const fit = linkPreviewFit(bmp.width, bmp.height, { hasChrome: opts?.hasChrome, hasTitle: !!(title || source) });
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    if (coverage < 0.78 && (title || source)) {
+    if (fit.mode === "cover") {
+      ctx.drawImage(bmp, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, W, H);
+    } else if (fit.mode === "plate") {
       paintLinkPlate(ctx, bmp, W, H, matte, title, source);
     } else {
-      ctx.drawImage(bmp, (W - dw0) / 2, (H - dh0) / 2, dw0, dh0);
+      const s = Math.min(W / bmp.width, H / bmp.height);
+      const dw = bmp.width * s;
+      const dh = bmp.height * s;
+      ctx.drawImage(bmp, (W - dw) / 2, (H - dh) / 2, dw, dh);
     }
     bmp.close();
-    return c.toDataURL("image/jpeg", quality);
+    return { dataUrl: c.toDataURL("image/jpeg", quality), width: W, height: H, type: "image/jpeg" };
   } catch {
-    return blobToDataUrl(blob);
+    // Hand back the original bytes with their true size and type, not a guess.
+    const width = bmp?.width ?? 0;
+    const height = bmp?.height ?? 0;
+    bmp?.close?.();
+    const dataUrl = await blobToDataUrl(blob).catch(() => "");
+    return { dataUrl, width, height, type: blob.type || "application/octet-stream" };
   }
 }
 
-function sampleEdgeColor(bmp: ImageBitmap): string | null {
+/**
+ * Place the real chart on a 1200×627 JPEG for link unfurls (data URL).
+ * Kept for callers that only need the URL; see toLinkPreviewImage.
+ */
+export async function toLinkPreviewJpeg(
+  blob: Blob,
+  opts?: { quality?: number; fill?: string; title?: string; source?: string; hasChrome?: boolean },
+): Promise<string> {
+  return (await toLinkPreviewImage(blob, opts)).dataUrl;
+}
+
+/** Average colour of an image's four corners (the card matte), or null. */
+export function sampleEdgeColor(bmp: CanvasImageSource & { width: number; height: number }, inset = 0): string | null {
   try {
     const n = 4;
     const c = document.createElement("canvas");
@@ -764,17 +614,20 @@ function sampleEdgeColor(bmp: ImageBitmap): string | null {
     let g = 0;
     let b = 0;
     let count = 0;
+    const ix = Math.max(0, Math.min(bmp.width / 2 - n, inset));
+    const iy = Math.max(0, Math.min(bmp.height / 2 - n, inset));
     const corners: Array<[number, number]> = [
-      [0, 0],
-      [Math.max(0, bmp.width - n), 0],
-      [0, Math.max(0, bmp.height - n)],
-      [Math.max(0, bmp.width - n), Math.max(0, bmp.height - n)],
+      [ix, iy],
+      [Math.max(0, bmp.width - n - ix), iy],
+      [ix, Math.max(0, bmp.height - n - iy)],
+      [Math.max(0, bmp.width - n - ix), Math.max(0, bmp.height - n - iy)],
     ];
     for (const [sx, sy] of corners) {
       ctx.clearRect(0, 0, n, n);
       ctx.drawImage(bmp, sx, sy, n, n, 0, 0, n, n);
       const data = ctx.getImageData(0, 0, n, n).data;
       for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! < 8) continue;
         r += data[i]!;
         g += data[i + 1]!;
         b += data[i + 2]!;
@@ -788,15 +641,21 @@ function sampleEdgeColor(bmp: ImageBitmap): string | null {
   }
 }
 
-function parseRgb(input: string): [number, number, number] | null {
+export function parseRgb(input: string): [number, number, number] | null {
   const hex = input.trim().match(/^#([0-9a-f]{6})$/i);
   if (hex) {
     const n = Number.parseInt(hex[1]!, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
-  const rgb = input.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  const rgb = input.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
   if (!rgb) return null;
   return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+}
+
+/** True when `color` is light enough to need dark ink. */
+export function isLightColor(color: string): boolean {
+  const rgb = parseRgb(color) ?? [10, 10, 12];
+  return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 > 0.62;
 }
 
 function paintLinkPlate(
@@ -808,14 +667,12 @@ function paintLinkPlate(
   title: string,
   source: string,
 ): void {
-  const rgb = parseRgb(matte) ?? [10, 10, 12];
-  const luma = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-  const ink = luma > 0.62 ? "#16161a" : "#f5f5f7";
-  const quiet = luma > 0.62 ? "rgba(22, 22, 26, 0.55)" : "rgba(245, 245, 247, 0.62)";
-  const hair = luma > 0.62 ? "rgba(22, 22, 26, 0.12)" : "rgba(245, 245, 247, 0.16)";
-  const side = 32;
-  const header = title ? 72 : 20;
-  const footer = source ? 40 : 20;
+  const light = isLightColor(matte);
+  const ink = light ? CARD_INK_DARK : CARD_INK_LIGHT;
+  const quiet = light ? "rgba(22, 22, 26, 0.62)" : "rgba(245, 245, 247, 0.7)";
+  const side = 40;
+  const header = title ? 96 : 24;
+  const footer = source ? 52 : 24;
   const availW = W - side * 2;
   const availH = H - header - footer;
   const scale = Math.min(availW / bmp.width, availH / bmp.height);
@@ -824,73 +681,30 @@ function paintLinkPlate(
   const x = (W - dw) / 2;
   const y = header + (availH - dh) / 2;
   ctx.drawImage(bmp, x, y, dw, dh);
-  ctx.strokeStyle = hair;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, dw - 1), Math.max(0, dh - 1));
 
   ctx.textBaseline = "middle";
-  ctx.font = "600 13px ui-sans-serif, system-ui, sans-serif";
-  const mark = "LOOM";
+  ctx.font = `700 ${LINK_CARD_TYPE.brand + 4}px ui-sans-serif, system-ui, sans-serif`;
+  const mark = "Loom";
   const markW = ctx.measureText(mark).width;
   if (title) {
     ctx.fillStyle = ink;
-    ctx.font = "600 30px ui-sans-serif, system-ui, sans-serif";
-    const label = truncateTextToWidth(ctx, title, availW - markW - 24);
-    ctx.fillText(label, side, 38);
-    ctx.fillStyle = quiet;
-    ctx.font = "600 13px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText(mark, W - side - markW, 38);
+    let size: number = LINK_CARD_TYPE.title;
+    ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
+    if (ctx.measureText(title).width > availW - markW - 32) {
+      size = LINK_CARD_TYPE.titleMin;
+      ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
+    }
+    ctx.fillText(truncateTextToWidth(ctx, title, availW - markW - 32), side, 24 + size / 2 + 4);
   }
+  ctx.fillStyle = quiet;
+  ctx.font = `700 ${LINK_CARD_TYPE.brand + 4}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillText(mark, W - side - markW, 24 + LINK_CARD_TYPE.title / 2 + 4);
   if (source) {
     ctx.fillStyle = quiet;
-    ctx.font = "500 15px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText(truncateTextToWidth(ctx, source, availW), side, H - 22);
-  }
-}
-
-export type PublishStoryResult = {
-  url: string;
-  id: string;
-  hasData?: boolean;
-  error?: string;
-};
-
-/** Publish HTML story to Loom Worker; returns public URL or an error message. */
-export async function publishStoryToWorker(input: {
-  html: string;
-  title: string;
-  ogImageDataUrl?: string | null;
-  /** Optional data lineage companion (capped JSON) stored at `/s/{id}.data`. */
-  data?: unknown;
-}): Promise<PublishStoryResult | null> {
-  try {
-    const { apiUrl } = await import("./openDataCatalog");
-    const res = await fetch(apiUrl("/api/stories"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        html: input.html,
-        title: input.title,
-        ogImage: input.ogImageDataUrl ?? undefined,
-        data: input.data ?? undefined,
-      }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      url?: string;
-      id?: string;
-      hasData?: boolean;
-      error?: string;
-    };
-    if (!res.ok) {
-      return { url: "", id: "", error: data.error || "Couldn’t make a share link — try again, or use Save image instead." };
-    }
-    if (!data.url || !data.id) {
-      return { url: "", id: "", error: data.error || "Couldn’t make a share link — try again, or use Save image instead." };
-    }
-    const { toPublicLoomUrl } = await import("./publicOrigin");
-    // Never hand recipients a workers.dev / localhost URL (Cap API host).
-    return { url: toPublicLoomUrl(data.url), id: data.id, hasData: !!data.hasData };
-  } catch {
-    return { url: "", id: "", error: "Couldn’t reach the publish service" };
+    ctx.font = `500 ${LINK_CARD_TYPE.source}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = "right";
+    // Bottom-right: X overlays its domain chip on the bottom-left corner.
+    ctx.fillText(truncateTextToWidth(ctx, source, availW - 320), W - side, H - 26);
+    ctx.textAlign = "left";
   }
 }

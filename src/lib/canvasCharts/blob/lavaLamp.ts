@@ -21,7 +21,7 @@ import { categoryIndex, inkHighlight, inkShadow, mixColor, withAlpha } from "../
 import { fitTextEllipsis } from "../../chartLayout";
 import type { YAggregateOption } from "../../recs/types";
 import { toNum } from "../../oddChartsRec";
-import { fieldName, firstRowIndex, hitCircle, layoutFooter, oddFont, orderedKeys, plotAboveFooter, type OddEnv } from "../oddShared";
+import { fieldName, firstRowIndex, hitCircle, layoutFooter, notesSuppressed, oddFont, orderedKeys, plotAboveFooter, type OddEnv } from "../oddShared";
 import {
   artRandom,
   artValueLabel,
@@ -265,7 +265,7 @@ export function drawLavaLamp(
 
   // ---- geometry budget (needed to decide folding) ----
   const legendShown = !mini && ci >= 0 && env.opts.legendPosition !== "none";
-  const footerProbe = { h: mini ? 0 : 34 };
+  const footerProbe = { h: mini || notesSuppressed(env) ? 0 : 34 };
   const { plot: plot0 } = plotAboveFooter(env, footerProbe.h);
   const nameH = mini || ci < 0 ? 0 : 20;
   const lampH = Math.max(30, plot0.bottom - plot0.top - nameH);

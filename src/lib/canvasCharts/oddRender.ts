@@ -8,7 +8,7 @@ import { chartTypeRamp } from "../chartType";
 import { markSymbols } from "../markSymbols";
 import type { OddChartKind, OddRenderOpts } from "../oddChartsRec";
 import { ODD_NON_CARTESIAN } from "../oddChartsRec";
-import { type OddEnv } from "./oddShared";
+import { type OddCardOpts, type OddEnv } from "./oddShared";
 import { drawWordCloud } from "./oddWordCloud";
 import {
   drawEcdf, drawSparkGrid, drawDensity, drawQq, drawConnectedScatter, drawStripes, drawErrorBars,
@@ -130,11 +130,11 @@ export function renderOddChart(
   w: number,
   h: number,
   pad: number,
-  opts: OddRenderOpts,
+  opts: OddRenderOpts & OddCardOpts,
   mini = false,
-): void {
+): string | undefined {
   const fn = RENDERERS[kind];
-  if (!fn) return;
+  if (!fn) return undefined;
   const ink = resolveChartInk(opts);
   const font = opts.fontFamily ?? "Inter";
   const colors = opts.colors?.length ? opts.colors : VIZ_CATEGORICAL;
@@ -152,6 +152,9 @@ export function renderOddChart(
     opts,
     symbols: markSymbols(opts, columns, rows),
     hitStart: opts.hits?.length ?? 0,
+    card: opts.cardMode || opts.suppressNotes || opts.labelBudget != null || opts.labelFontPx != null
+      ? { cardMode: opts.cardMode, suppressNotes: opts.suppressNotes, labelBudget: opts.labelBudget, labelFontPx: opts.labelFontPx }
+      : undefined,
     look: {
       fontFamily: font,
       axisLabelColor: ink.muted,
@@ -172,6 +175,9 @@ export function renderOddChart(
   if (!mini && (!ODD_NON_CARTESIAN.has(kind) || kind === "mosaic" || kind === "isoBars")) {
     const labelRoom = chartTypeRamp(opts.axisFontSize).tick * 4 + 24;
     env.look.plotBounds = { left: Math.min(w * 0.3, Math.max(pad, labelRoom)), top: pad, right: w - pad, bottom: h - pad };
+  } else if (!mini && opts.plotBounds) {
+    // Picture kinds: the stage hands asymmetric bounds (title band on top, thin footer gap).
+    env.look.plotBounds = { ...opts.plotBounds };
   }
   ctx.save();
   let message: string | void;
@@ -180,5 +186,8 @@ export function renderOddChart(
   } finally {
     ctx.restore();
   }
-  if (message) drawEmptyMessage(ctx, w, h, message, ink, font, mini, opts.axisFontSize);
+  // Card mode reports the empty state to the caller (a text-only card) instead of
+  // painting the placeholder sentence into the share image.
+  if (message && !opts.cardMode) drawEmptyMessage(ctx, w, h, message, ink, font, mini, opts.axisFontSize);
+  return message || undefined;
 }

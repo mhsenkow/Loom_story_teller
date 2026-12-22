@@ -32,6 +32,8 @@ export interface MicrositeInput {
   layoutTemplate?: string;
   /** Open Graph / link-preview image (data URL). */
   ogImageDataUrl?: string | null;
+  /** Real pixel size of the og image; width/height meta are omitted when unknown. */
+  ogImageSize?: { width: number; height: number } | null;
   /** Optional caption / description for meta tags. */
   caption?: string | null;
   /** When true (local HTML download), omit server-only OG placeholder tokens. */
@@ -215,6 +217,7 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
     ogImageDataUrl,
     caption,
     offline = false,
+    ogImageSize,
   } = input;
   const title = escapeHtml(dashboardName);
   const desc = escapeHtml(
@@ -224,18 +227,25 @@ export function buildDashboardMicrositeHtml(input: MicrositeInput): string {
   const useOg = Boolean(ogImageDataUrl && !offline);
   const ogImage =
     ogImageDataUrl?.startsWith("data:") ? LOOM_OG_IMG_TOKEN : escapeHtml(ogImageDataUrl ?? "");
+  const ogSizeMeta =
+    ogImageSize && ogImageSize.width > 0 && ogImageSize.height > 0
+      ? `
+  <meta property="og:image:width" content="${Math.round(ogImageSize.width)}" />
+  <meta property="og:image:height" content="${Math.round(ogImageSize.height)}" />`
+      : "";
+  const ogAlt = escapeHtml(dashboardAltText(dashboardName, slots).slice(0, 420));
   const ogMeta = useOg
     ? `
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${desc}" />
-  <meta property="og:image" content="${ogImage}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="627" />
+  <meta property="og:image" content="${ogImage}" />${ogSizeMeta}
+  <meta property="og:image:alt" content="${ogAlt}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${title}" />
   <meta name="twitter:description" content="${desc}" />
   <meta name="twitter:image" content="${ogImage}" />
+  <meta name="twitter:image:alt" content="${ogAlt}" />
   <meta name="description" content="${desc}" />`
     : `
   <meta property="og:type" content="website" />
@@ -659,4 +669,189 @@ export function buildChartSharePageHtml(input: ChartSharePageInput): string {
   </main>
 </body>
 </html>`;
+}
+
+// =================================================================
+// Dashboard publish — structured story, multi-slide page, real card
+// =================================================================
+
+/** Plain-text alt for a dashboard card / page: name + the views it holds. */
+export function dashboardAltText(name: string, slots: Pick<MicrositeSlotInfo, "label" | "viewType">[]): string {
+  const views = slots.filter((s) => s.viewType !== "note").map((s) => s.label.trim()).filter(Boolean);
+  if (!views.length) return `${name} — data story made with Loom`;
+  const list = views.slice(0, 6).join("; ");
+  const more = views.length > 6 ? `; and ${views.length - 6} more` : "";
+  return `${name}: dashboard of ${views.length} view${views.length === 1 ? "" : "s"} — ${list}${more}`;
+}
+
+/**
+ * Caption for a dashboard share: its own words (first note, then slot
+ * takeaways), never the active chart's caption.
+ */
+export function dashboardCaption(name: string, slots: MicrositeSlotInfo[]): string {
+  const note = slots.find((s) => s.viewType === "note" && s.noteBody?.trim())?.noteBody?.trim();
+  const takeaways = slots.map((s) => s.takeaway?.trim()).filter((t): t is string => !!t);
+  const parts: string[] = [];
+  if (note) parts.push(note);
+  for (const t of takeaways) {
+    if (parts.join(" ").length > 220) break;
+    parts.push(t.endsWith(".") ? t : `${t}.`);
+  }
+  if (parts.length) return parts.join(" ").replace(/\s+/g, " ").slice(0, 280);
+  const charts = slots.filter((s) => s.viewType === "chart").map((s) => s.label);
+  const sources = [...new Set(slots.map((s) => s.sourceLabel).filter((v): v is string => !!v))];
+  const lead = charts.length
+    ? `${charts.length} chart${charts.length === 1 ? "" : "s"}: ${charts.slice(0, 3).join(", ")}${charts.length > 3 ? "…" : ""}`
+    : `${slots.length} views`;
+  return `${name} — ${lead}${sources.length ? ` · from ${sources.slice(0, 2).join(", ")}` : ""}`.slice(0, 280);
+}
+
+function decodedDataUrlBytes(dataUrl: string): number {
+  const b64 = dataUrl.split(",")[1] ?? "";
+  return Math.floor((b64.length * 3) / 4);
+}
+
+async function loadDataUrlImage(dataUrl: string): Promise<HTMLImageElement | null> {
+  if (typeof Image === "undefined") return null;
+  const img = new Image();
+  img.src = dataUrl;
+  try {
+    await img.decode();
+    return img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalise a saved snapshot for upload: keep a small PNG/JPEG as is, otherwise
+ * re-encode as JPEG (long edge ≤ 1600 px) until it fits `maxBytes`.
+ */
+export async function normalizeSlideDataUrl(
+  dataUrl: string,
+  opts: { maxBytes?: number; maxLongEdge?: number; bg?: string } = {},
+): Promise<string | null> {
+  if (!dataUrl.startsWith("data:image/")) return null;
+  const maxBytes = opts.maxBytes ?? 1_500_000;
+  const maxLong = opts.maxLongEdge ?? 1600;
+  const img = await loadDataUrlImage(dataUrl);
+  if (!img) return null;
+  const long = Math.max(img.naturalWidth, img.naturalHeight);
+  if (/^data:image\/(png|jpeg)/.test(dataUrl) && decodedDataUrlBytes(dataUrl) <= maxBytes && long <= maxLong * 1.5) {
+    return dataUrl;
+  }
+  const scale = Math.min(1, maxLong / long);
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = opts.bg ?? snapshotThemeTokens().bg;
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  for (const q of [0.9, 0.82, 0.74, 0.64, 0.54]) {
+    const out = c.toDataURL("image/jpeg", q);
+    if (decodedDataUrlBytes(out) <= maxBytes) return out;
+  }
+  return null;
+}
+
+/** Card colors from the live theme tokens (the og card is an image, so resolved values are fine). */
+function dashboardCardTheme(): { bg: string; text: string; label: string; border: string } {
+  const T = snapshotThemeTokens();
+  return { bg: T.bg, text: T.text, label: T.muted, border: T.border };
+}
+
+export type DashboardPublishInput = {
+  state: DashboardMicrositeState;
+  dashboard: Pick<DashboardItem, "name" | "slots" | "lastRefreshedAt">;
+  /** Caption typed by the person (defaults to the dashboard's own caption). */
+  caption?: string | null;
+};
+
+export type DashboardPublishPayload = {
+  story: import("./workerCatalogPolicy").StoryPayload;
+  ogImageDataUrl: string;
+  figImageDataUrl: string | null;
+  images: { dataUrl: string; alt?: string; caption?: string; openUrl?: string }[];
+};
+
+/** Max slides sent with a dashboard (the Worker caps a story at 6 extra figures). */
+export const DASHBOARD_MAX_SLIDES = 6;
+
+/**
+ * Build the publish payload for a dashboard: structured story text, a real
+ * 1200×627 card from 2–4 tiles, the first chart as the page figure and the
+ * rest as slides, each with its own `#chart=` link.
+ */
+export async function buildDashboardPublishPayload(input: DashboardPublishInput): Promise<DashboardPublishPayload | null> {
+  const { dashboard } = input;
+  const slots = buildMicrositeSlotsForDashboard(input.state, dashboard);
+  const charts = slots.filter((s) => s.snapshotDataUrl?.startsWith("data:image/"));
+  if (!charts.length) return null;
+  const caption = (input.caption ?? "").trim() || dashboardCaption(dashboard.name, slots);
+  const sources = [...new Set(slots.map((s) => s.sourceLabel).filter((v): v is string => !!v))];
+  let og: string | null = null;
+  try {
+    const { renderDashboardCard } = await import("./linkCard");
+    const card = await renderDashboardCard({
+      name: dashboard.name,
+      tiles: charts.slice(0, 4).map((s) => s.snapshotDataUrl!),
+      date: new Date(dashboard.lastRefreshedAt ?? Date.now()),
+      source: sources.length ? sources.slice(0, 2).join(", ") : null,
+      theme: dashboardCardTheme(),
+    });
+    og = card.dataUrl;
+  } catch {
+    og = null;
+  }
+  if (!og) return null;
+  const normalized = await Promise.all(
+    charts.slice(0, DASHBOARD_MAX_SLIDES + 1).map((s, i) =>
+      normalizeSlideDataUrl(s.snapshotDataUrl!, { maxBytes: i === 0 ? 1_500_000 : 400_000 }),
+    ),
+  );
+  const figs = charts
+    .slice(0, DASHBOARD_MAX_SLIDES + 1)
+    .map((s, i) => ({ slot: s, dataUrl: normalized[i] }))
+    .filter((f): f is { slot: MicrositeSlotInfo; dataUrl: string } => !!f.dataUrl);
+  const [first, ...rest] = figs;
+  const story: DashboardPublishPayload["story"] = {
+    title: dashboard.name.slice(0, 140) || "Loom dashboard",
+    description: caption,
+    alt: dashboardAltText(dashboard.name, slots).slice(0, 420),
+    ...(first?.slot.chartOpenUrl ? { openUrl: first.slot.chartOpenUrl } : {}),
+    ...(sources.length ? { sourceLabel: sources.slice(0, 3).join(", ") } : {}),
+    ...(dashboard.lastRefreshedAt ? { capturedAt: new Date(dashboard.lastRefreshedAt).toISOString() } : {}),
+  };
+  return {
+    story,
+    ogImageDataUrl: og,
+    figImageDataUrl: first?.dataUrl ?? null,
+    images: rest.map(({ slot, dataUrl }) => ({
+      dataUrl,
+      alt: slot.label,
+      ...(slot.takeaway ? { caption: slot.takeaway } : {}),
+      ...(slot.chartOpenUrl ? { openUrl: slot.chartOpenUrl } : {}),
+    })),
+  };
+}
+
+/** Publish a dashboard as a multi-slide story page. Start any clipboard write before awaiting this. */
+export async function publishDashboardStory(
+  input: DashboardPublishInput,
+): Promise<{ url: string; id: string; error?: string } | null> {
+  const payload = await buildDashboardPublishPayload(input);
+  if (!payload) {
+    return { url: "", id: "", error: "Add a chart snapshot to the dashboard before publishing — the link preview needs an image." };
+  }
+  const { publishStoryToWorker } = await import("./storyPublish");
+  return publishStoryToWorker({
+    story: payload.story,
+    title: payload.story.title,
+    ogImageDataUrl: payload.ogImageDataUrl,
+    figImageDataUrl: payload.figImageDataUrl,
+    images: payload.images,
+  });
 }

@@ -33,6 +33,84 @@ export function utf8ByteLength(s: string): number {
   return new TextEncoder().encode(s).byteLength;
 }
 
+// ---- Share story contract (client ⇄ Worker /api/stories) ----------------
+// One shape for ShareSheet, ExportTab, dashboards and native shells. The
+// Worker renders the page from these fields — it never stores client HTML.
+
+/** Text fields of a published story. Everything is plain text (the Worker escapes it). */
+export interface StoryPayload {
+  /** Chart title — og:title, <h1>, the readable URL slug. */
+  title: string;
+  /** Short deck line under the title. */
+  subtitle?: string;
+  /** Caption — og:description / twitter:description and the paragraph under the figure. */
+  description?: string;
+  /** Alt text for the figure and og:image:alt / twitter:image:alt (≤ 420 chars). */
+  alt?: string;
+  /** Small print under the figure (method notes, filters). */
+  footnote?: string;
+  /** Loom deep link that reopens this exact chart (`#chart=` …). */
+  openUrl?: string;
+  /** Loom link that opens the same chart against the live feed. */
+  liveUrl?: string;
+  /** Human name of the data source ("Chicago Data Portal"). Also oEmbed author_name. */
+  sourceLabel?: string;
+  /** Public page for the data source (http/https only). */
+  sourceUrl?: string;
+  /** ISO time the rows were captured. */
+  capturedAt?: string;
+  /** Palette of the captured figure; the page matches it. Absent → follow the viewer's OS. */
+  theme?: "dark" | "light";
+}
+
+/** One figure of a multi-image (carousel) story. */
+export interface StorySlide {
+  /** `data:image/(png|jpeg|webp);base64,…` */
+  dataUrl: string;
+  alt?: string;
+  caption?: string;
+  /** Deep link for this slide's CTA; falls back to story.openUrl. */
+  openUrl?: string;
+}
+
+/** POST /api/stories body. `html` is the legacy shape (title + open link are lifted from it). */
+export interface PublishStoryRequest {
+  story?: StoryPayload;
+  /** @deprecated old clients only — the Worker re-renders its own template. */
+  html?: string;
+  /** @deprecated use story.title */
+  title?: string;
+  /** Link-card image (1200×627 recommended), `data:image/(png|jpeg);base64,…` ≤ MAX_OG_IMAGE_BYTES. */
+  ogImage: string;
+  /** Full-resolution figure shown on the page, ≤ MAX_FIG_IMAGE_BYTES. */
+  figImage?: string;
+  /** Extra figures (≤ MAX_STORY_SLIDES); each ≤ MAX_FIG_IMAGE_BYTES. */
+  slides?: StorySlide[];
+  /** Rows the chart was built from (JSON); ≤ MAX_STORY_DATA_BYTES UTF-8 or the publish is refused (413). */
+  data?: unknown;
+}
+
+/** POST /api/stories 200 response. Keep `deleteToken` on the device that published. */
+export interface PublishStoryResponse {
+  id: string;
+  url: string;
+  /** Send as `X-Loom-Delete-Token` on DELETE /api/stories/<id>. Only its SHA-256 is stored. */
+  deleteToken: string;
+  hasData: boolean;
+}
+
+/** Header carrying the per-story delete token. */
+export const STORY_DELETE_TOKEN_HEADER = "X-Loom-Delete-Token";
+/** Data lineage cap, UTF-8 bytes of the JSON. */
+export const MAX_STORY_DATA_BYTES = 900_000;
+/** Decoded og:image cap — LinkedIn / X refuse larger cards. */
+export const MAX_OG_IMAGE_BYTES = 1_000_000;
+/** Decoded cap for the page figure and each slide. */
+export const MAX_FIG_IMAGE_BYTES = 1_500_000;
+export const MAX_STORY_SLIDES = 6;
+/** og:image:alt / twitter:image:alt cap (X allows 420). */
+export const MAX_STORY_ALT_CHARS = 420;
+
 export function validateOgImageBytes(contentType: "image/png" | "image/jpeg", bytes: Uint8Array): boolean {
   if (bytes.length < 4) return false;
   if (contentType === "image/png") {

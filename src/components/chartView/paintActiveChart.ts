@@ -28,6 +28,8 @@ import { analysisScope, analysisUnavailable } from "@/lib/timeSeriesAnalysis";
 import { smartOverlayPalette } from "@/lib/chartSmartOverlayStyle";
 import { chartEntranceReveal, easeOutCubic, traceEntranceClip } from "@/lib/motion";
 import { getThemeUiColors } from "@/lib/chartPalettes";
+import { buildCategoricalLegendEntries } from "@/lib/chartLegend";
+import { noteReadingTargets } from "@/lib/chartReading";
 import { monitorRefLines } from "@/lib/monitoring/chartBridge";
 import { drawReferenceLines } from "@/lib/canvasCharts/axisHelpers";
 import { drawSmartOverlays } from "@/lib/canvasCharts/primitives";
@@ -49,6 +51,7 @@ import { extractGpuScenePoints, isGpuSceneKind, isWebGpuDrawableScene, renderGpu
 import { isGeoMapKind, isWebGpuGlobeKind, renderGeoMapCanvas } from "@/lib/geoMaps";
 import type { DataCube } from "@/lib/dataCube";
 import { isOddChartKind, renderOddChart } from "@/lib/oddCharts";
+import type { OddCardOpts } from "@/lib/canvasCharts/oddShared";
 import { buildBarFacetGrid, type Canvas2DHitContext, type HitTarget } from "@/lib/chartTooltip";
 import type { ChartRecommendation } from "@/lib/recommendations";
 import { useLoomStore, type SmartResults } from "@/lib/store";
@@ -134,6 +137,25 @@ export type ChartPaintParams = {
   setCubeAnim: Dispatch<SetStateAction<number>>;
 };
 
+/** Inputs of the most recent live-stage paint, for offscreen re-renders (link cards). */
+export type StagePaintSnapshot = {
+  chart: ChartRecommendation;
+  rows: unknown[][];
+  cols: string[];
+  opts: ChartRenderOpts;
+  themeUi: ReturnType<typeof getThemeUiColors>;
+  sceneOrbit: { yaw: number; pitch: number; zoom: number };
+  geoAtlasBundle: AtlasBundle | null;
+  footnote: string | null;
+};
+
+let lastStagePaint: StagePaintSnapshot | null = null;
+
+/** Last painted stage inputs, or null before the first paint. */
+export function lastStagePaintInputs(): StagePaintSnapshot | null {
+  return lastStagePaint;
+}
+
 export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined {
   const {
     refs: {
@@ -188,6 +210,19 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
       : () => undefined;
 
   if (!canvasSized || !activeChart || !sampleRows) return;
+  // Offscreen link cards repaint from these exact inputs (no stage mutation).
+  if (chartSampleRows?.rows && chartSampleRows.columns) {
+    lastStagePaint = {
+      chart: activeChart,
+      rows: chartSampleRows.rows as unknown[][],
+      cols: chartSampleRows.columns,
+      opts: chartRenderOpts,
+      themeUi,
+      sceneOrbit,
+      geoAtlasBundle,
+      footnote: chartFootnoteText,
+    };
+  }
   if (!usesScatterNavigation(activeChart)) scatterDataRef.current = null;
   if (activeChart.kind !== "dataCube") cubeFrameRef.current = null;
 
@@ -413,13 +448,15 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         const lolliHoriz = kind === "lollipop" && lolliLayout.horizontal;
         const xTitle = disp(activeChart.xField)!;
         if (barHorizontal || lolliHoriz) {
-          drawAxisFieldLabels(ctx, w, h, pad, measure, xTitle, opts);
+          // Compact capture chrome hides the category axis title (the bars name themselves).
+          drawAxisFieldLabels(ctx, w, h, pad, measure, xTitle, { ...opts, categoryAxis: "y" });
         } else if (kind === "ridgeline") {
           drawAxisFieldLabels(ctx, w, h, pad, xTitle, disp(activeChart.yField), opts);
         } else if (kind === "dumbbell") {
           drawAxisFieldLabels(ctx, w, h, pad, `${disp(activeChart.yField) ?? "start"} → ${disp(activeChart.sizeField) ?? "end"}`, xTitle, opts);
         } else {
-          drawAxisFieldLabels(ctx, w, h, pad, xTitle, yTitle, opts);
+          const categoryAxis = kind === "bar" || kind === "lollipop" ? ("x" as const) : null;
+          drawAxisFieldLabels(ctx, w, h, pad, xTitle, yTitle, categoryAxis ? { ...opts, categoryAxis } : opts);
         }
       }
   
@@ -579,7 +616,236 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
         paintedFacetCells = facetCells;
       }
   
-      if (!useFacets) switch (activeChart.kind) {
+      if (!useFacets) {
+        dispatchChartBody({
+          ctx, activeChart, rows, cols, xIdx, yIdx, cIdx, sizeIdx, glowIdx, outlineIdx, opacityIdx, y2Idx,
+          w, h, pad, opts, ropts, hits, grouped, displayNames, sceneOrbit, geoAtlasBundle,
+          barColorIdx, barFacetPayload, barHorizontal, barModel, barReverse, flowWeightIdx, flowTargetIdx,
+          scatterViewBounds, rowToCluster: smartResults?.clusters?.rowToCluster ?? undefined,
+          sourceIndices: sub.sourceIndices,
+        });
+      }
+      if (paintsOwnBackground) drawTitle();
+      if (!useFacets && !hits.length && !paintsOwnBackground && !isOddChartKind(kind)) {
+        const message = kind === "corrMatrix"
+          ? "Choose at least two numeric columns with varying values"
+          : ["pie", "treemap", "sunburst", "forceBubble", "funnel", "pareto"].includes(kind)
+            ? "No positive totals to plot. Try Count or another measure."
+            : "No valid values to plot. Check the fields and filters.";
+        drawEmptyMessage(ctx, w, h, message, resolveChartInk(opts), fontFamily, false, opts.axisFontSize);
+      }
+  
+      const baseHit: Canvas2DHitContext = {
+        readingChart: activeChart,
+        kind: activeChart.kind,
+        frameH: hFull,
+        rows: rows as (string | number | boolean | null)[][],
+        columns: cols,
+        rowSourceIndices: sub.sourceIndices,
+        pad,
+        w,
+        h,
+        xIdx,
+        yIdx,
+        cIdx: cIdx >= 0 ? cIdx : -1,
+        sizeIdx: sizeIdx >= 0 ? sizeIdx : -1,
+        yAggregate: opts.yAggregate ?? undefined,
+        ...(activeChart.kind === "bar" && barFacetPayload ? { barFacet: barFacetPayload } : {}),
+        ...(activeChart.kind === "bar" && barModel?.entries.length ? { barEntries: barModel.entries, barHorizontal } : {}),
+        ...(hits.length ? { targets: hits } : {}),
+      };
+  
+      const legendRect = resolveAndDrawLegend({
+        ctx,
+        activeChart,
+        opts,
+        ropts,
+        rows: rows as (string | number | boolean | null)[][],
+        cols,
+        cIdx,
+        groupedShapeField: grouped.shapeField,
+        paintsOwnBackground,
+        useFacets,
+        w,
+        h,
+        pad,
+        fontFamily,
+        visualOverrides: chartVisualOverrides,
+      });
+      const chromeLayout = buildStageChromeLayout({
+        width: w,
+        height: h,
+        pad,
+        plotBounds: opts.plotBounds,
+        scaleRect: ropts.scales?.rect ?? null,
+        useFacets,
+        visualOverrides: chartVisualOverrides,
+        legendRect,
+      });
+      noteReadingTargets(activeChart, hits);
+      canvas2DHitRef.current = {
+        ...baseHit,
+        chromeLayout,
+        ...(paintedFacetCells?.length ? { facetCells: paintedFacetCells } : {}),
+      };
+      if (cartesianPlotRef) {
+        const m = ropts.lastPlotMetrics;
+        if (m && ropts.scales?.rect) {
+          cartesianPlotRef.current = {
+            pad,
+            w,
+            h,
+            plot: ropts.scales.rect,
+            yMin: m.yMin,
+            yMax: m.yMax,
+            yScale: m.yScale as import("@/lib/dsTransforms").YScaleKind | undefined,
+            xKind: m.xKind,
+            xDomain: m.xDomain,
+          };
+        } else {
+          cartesianPlotRef.current = null;
+        }
+      }
+      reportArrangementLayout(chromeLayout);
+      setHitsVersion((v) => v + 1);
+      // Custom reference lines ("+ Add reference line") on the renderer's own value scale
+      // …plus limits from monitors watching this feed's plotted column ("🔔 ▲ name").
+      if (!useFacets && refLines.length && ropts.scales) {
+        drawReferenceLines(ctx, refLines, ropts.scales, opts);
+      }
+      drawGhostWatermark(ctx, opts, sub.total, w, h, pad, fontFamily, themeUi.text);
+      if (chartAnomalies?.overlay === "marks" && chartAnomalies.flagged.length) {
+        const flagged = new Set(chartAnomalies.rowIndices.map(i => chartSampleRows?.rowSourceIndices?.[i] ?? i));
+        const seriesKeys = chartDefinition(activeChart.kind).analysis.basis === "series" ? new Set(chartAnomalies.flagged.flatMap(p => {
+          if (!p.markKey) return [];
+          const key = JSON.parse(p.markKey); key[1] = "*";
+          return [p.markKey, JSON.stringify(key)];
+        })) : undefined;
+        drawChartAnomalies(ctx, hits, rows, flagged, sub.sourceIndices, colors[2] ?? themeUi.text, themeUi.bg, usesScatterNavigation(activeChart), seriesKeys);
+      }
+      if (!useFacets && smartResults) {
+        drawSmartOverlays(
+          ctx,
+          w,
+          h,
+          pad,
+          rows,
+          cols,
+          xIdx,
+          yIdx,
+          activeChart,
+          smartResults,
+          ropts,
+          smartOverlayPalette(themeUi, colorblindCharts),
+        );
+      }
+  
+      if (infoBandOn) {
+        drawChartSourceFootnote(ctx, w, hFull, pad, chartFootnoteText ?? "", {
+          ...footnoteOpts(opts.themeMuted, opts.themeBorder),
+          fontFamily,
+          // Only drawn inside a platform capture: names each category color in the shared image.
+          colorLegend: ropts.legend ?? buildCategoricalLegendEntries(rows, cIdx, colors),
+        });
+      }
+  
+      if (clipProgress < 1) ctx.restore();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } catch (err) {
+      console.warn("Chart draw error:", err);
+      setChartDrawError(err instanceof Error ? err.message : "Chart could not be drawn.");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+  };
+  
+  setChartDrawError(null);
+  const animateEntrance =
+    !reducedMotion &&
+    (chartVisualOverrides.animateEntrance ?? false) &&
+    shouldPlayChartEntrance(
+      chartEntranceKey(activeChart?.id, activeChart?.kind),
+      chartVisualOverrides.animateEntrance ?? false,
+    );
+  if (animateEntrance) {
+    let cancelled = false;
+    const start = performance.now();
+    const DURATION_MS = 600;
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const t = Math.min(1, (now - start) / DURATION_MS);
+      drawOneFrame(easeOutCubic(t));
+      if (t < 1) requestAnimationFrame(tick);
+      else {
+        drawOneFrame(1);
+        markChartEntrancePlayed(chartEntranceKey(activeChart?.id, activeChart?.kind));
+      }
+    };
+    requestAnimationFrame(tick);
+    return () => { cancelled = true; };
+  }
+  
+  drawOneFrame(1);
+  if (chartVisualOverrides.animateEntrance && !reducedMotion) {
+    markChartEntrancePlayed(chartEntranceKey(activeChart?.id, activeChart?.kind));
+  }
+  notifyChartPainted();
+}
+
+/** Everything the per-kind body dispatch reads; shared by the live stage and offscreen cards. */
+export type ChartBodyDispatchArgs = {
+  ctx: CanvasRenderingContext2D;
+  activeChart: ChartRecommendation;
+  rows: unknown[][];
+  cols: string[];
+  xIdx: number;
+  yIdx: number;
+  cIdx: number;
+  sizeIdx: number;
+  glowIdx: number;
+  outlineIdx: number;
+  opacityIdx: number;
+  y2Idx: number;
+  w: number;
+  h: number;
+  pad: number;
+  opts: ChartRenderOpts;
+  ropts: ChartRenderOpts;
+  hits: HitTarget[];
+  grouped: { colorField: string | null; shapeField: string | null };
+  displayNames: string[];
+  sceneOrbit: { yaw: number; pitch: number; zoom: number };
+  geoAtlasBundle: AtlasBundle | null;
+  barColorIdx: number;
+  barFacetPayload: ReturnType<typeof buildBarFacetGrid> | undefined;
+  barHorizontal: boolean;
+  barModel: BarModel | undefined;
+  barReverse: boolean;
+  flowWeightIdx: number;
+  flowTargetIdx: number;
+  scatterViewBounds: { xMin: number; xMax: number; yMin: number; yMax: number } | undefined;
+  rowToCluster: Record<number, number> | undefined;
+  sourceIndices: number[] | undefined;
+  /** Extra odd/art/blob options (link cards: cardMode, suppressNotes, label budget). */
+  oddExtra?: OddCardOpts;
+};
+
+/**
+ * Paint one chart kind's marks into (0,0,w,h) on an already-transformed context.
+ * Returns the odd renderer's empty-state message when it reported one.
+ */
+export function dispatchChartBody(a: ChartBodyDispatchArgs): string | undefined {
+  const {
+    ctx, activeChart, xIdx, yIdx, cIdx, sizeIdx, glowIdx, outlineIdx, opacityIdx, y2Idx,
+    w, h, pad, opts, ropts, hits, grouped, displayNames, sceneOrbit, geoAtlasBundle,
+    barColorIdx, barFacetPayload, barHorizontal, barModel, barReverse, flowWeightIdx, flowTargetIdx,
+    scatterViewBounds, oddExtra,
+  } = a;
+  const rows = a.rows as (string | number | boolean | null)[][];
+  const cols = a.cols;
+  const smartResults = a.rowToCluster ? { clusters: { rowToCluster: a.rowToCluster } } : null;
+  const sub = { sourceIndices: a.sourceIndices };
+  let oddMessage: string | undefined = undefined;
+  switch (activeChart.kind) {
         case "scatter":
           renderFullScatter(ctx, rows, xIdx, yIdx, cIdx, sizeIdx, w, h, pad, ropts, {
             glowIdx,
@@ -751,7 +1017,7 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
               });
             }
           } else if (isOddChartKind(activeChart.kind)) {
-            renderOddChart(
+            oddMessage = renderOddChart(
               activeChart.kind,
               ctx,
               rows,
@@ -807,7 +1073,9 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
                 deltaDisplay: opts.deltaDisplay ?? activeChart.deltaDisplay ?? undefined,
                 layoutDirection: activeChart.layoutDirection,
                 fieldDisplayNames: displayNames,
+                plotBounds: opts.plotBounds,
                 hits,
+                ...(oddExtra ?? {}),
               },
               false,
             );
@@ -816,165 +1084,5 @@ export function paintActiveChart(p: ChartPaintParams): (() => void) | undefined 
           }
           break;
       }
-      if (paintsOwnBackground) drawTitle();
-      if (!useFacets && !hits.length && !paintsOwnBackground && !isOddChartKind(kind)) {
-        const message = kind === "corrMatrix"
-          ? "Choose at least two numeric columns with varying values"
-          : ["pie", "treemap", "sunburst", "forceBubble", "funnel", "pareto"].includes(kind)
-            ? "No positive totals to plot. Try Count or another measure."
-            : "No valid values to plot. Check the fields and filters.";
-        drawEmptyMessage(ctx, w, h, message, resolveChartInk(opts), fontFamily, false, opts.axisFontSize);
-      }
-  
-      const baseHit: Canvas2DHitContext = {
-        readingChart: activeChart,
-        kind: activeChart.kind,
-        frameH: hFull,
-        rows: rows as (string | number | boolean | null)[][],
-        columns: cols,
-        rowSourceIndices: sub.sourceIndices,
-        pad,
-        w,
-        h,
-        xIdx,
-        yIdx,
-        cIdx: cIdx >= 0 ? cIdx : -1,
-        sizeIdx: sizeIdx >= 0 ? sizeIdx : -1,
-        yAggregate: opts.yAggregate ?? undefined,
-        ...(activeChart.kind === "bar" && barFacetPayload ? { barFacet: barFacetPayload } : {}),
-        ...(activeChart.kind === "bar" && barModel?.entries.length ? { barEntries: barModel.entries, barHorizontal } : {}),
-        ...(hits.length ? { targets: hits } : {}),
-      };
-  
-      const legendRect = resolveAndDrawLegend({
-        ctx,
-        activeChart,
-        opts,
-        ropts,
-        rows: rows as (string | number | boolean | null)[][],
-        cols,
-        cIdx,
-        groupedShapeField: grouped.shapeField,
-        paintsOwnBackground,
-        useFacets,
-        w,
-        h,
-        pad,
-        fontFamily,
-        visualOverrides: chartVisualOverrides,
-      });
-      const chromeLayout = buildStageChromeLayout({
-        width: w,
-        height: h,
-        pad,
-        plotBounds: opts.plotBounds,
-        scaleRect: ropts.scales?.rect ?? null,
-        useFacets,
-        visualOverrides: chartVisualOverrides,
-        legendRect,
-      });
-      canvas2DHitRef.current = {
-        ...baseHit,
-        chromeLayout,
-        ...(paintedFacetCells?.length ? { facetCells: paintedFacetCells } : {}),
-      };
-      if (cartesianPlotRef) {
-        const m = ropts.lastPlotMetrics;
-        if (m && ropts.scales?.rect) {
-          cartesianPlotRef.current = {
-            pad,
-            w,
-            h,
-            plot: ropts.scales.rect,
-            yMin: m.yMin,
-            yMax: m.yMax,
-            yScale: m.yScale as import("@/lib/dsTransforms").YScaleKind | undefined,
-            xKind: m.xKind,
-            xDomain: m.xDomain,
-          };
-        } else {
-          cartesianPlotRef.current = null;
-        }
-      }
-      reportArrangementLayout(chromeLayout);
-      setHitsVersion((v) => v + 1);
-      // Custom reference lines ("+ Add reference line") on the renderer's own value scale
-      // …plus limits from monitors watching this feed's plotted column ("🔔 ▲ name").
-      if (!useFacets && refLines.length && ropts.scales) {
-        drawReferenceLines(ctx, refLines, ropts.scales, opts);
-      }
-      drawGhostWatermark(ctx, opts, sub.total, w, h, pad, fontFamily, themeUi.text);
-      if (chartAnomalies?.overlay === "marks" && chartAnomalies.flagged.length) {
-        const flagged = new Set(chartAnomalies.rowIndices.map(i => chartSampleRows?.rowSourceIndices?.[i] ?? i));
-        const seriesKeys = chartDefinition(activeChart.kind).analysis.basis === "series" ? new Set(chartAnomalies.flagged.flatMap(p => {
-          if (!p.markKey) return [];
-          const key = JSON.parse(p.markKey); key[1] = "*";
-          return [p.markKey, JSON.stringify(key)];
-        })) : undefined;
-        drawChartAnomalies(ctx, hits, rows, flagged, sub.sourceIndices, colors[2] ?? themeUi.text, themeUi.bg, usesScatterNavigation(activeChart), seriesKeys);
-      }
-      if (!useFacets && smartResults) {
-        drawSmartOverlays(
-          ctx,
-          w,
-          h,
-          pad,
-          rows,
-          cols,
-          xIdx,
-          yIdx,
-          activeChart,
-          smartResults,
-          ropts,
-          smartOverlayPalette(themeUi, colorblindCharts),
-        );
-      }
-  
-      if (infoBandOn) {
-        drawChartSourceFootnote(ctx, w, hFull, pad, chartFootnoteText ?? "", {
-          ...footnoteOpts(opts.themeMuted, opts.themeBorder),
-          fontFamily,
-        });
-      }
-  
-      if (clipProgress < 1) ctx.restore();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    } catch (err) {
-      console.warn("Chart draw error:", err);
-      setChartDrawError(err instanceof Error ? err.message : "Chart could not be drawn.");
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
-  };
-  
-  setChartDrawError(null);
-  const animateEntrance =
-    !reducedMotion &&
-    (chartVisualOverrides.animateEntrance ?? false) &&
-    shouldPlayChartEntrance(
-      chartEntranceKey(activeChart?.id, activeChart?.kind),
-      chartVisualOverrides.animateEntrance ?? false,
-    );
-  if (animateEntrance) {
-    let cancelled = false;
-    const start = performance.now();
-    const DURATION_MS = 600;
-    const tick = (now: number) => {
-      if (cancelled) return;
-      const t = Math.min(1, (now - start) / DURATION_MS);
-      drawOneFrame(easeOutCubic(t));
-      if (t < 1) requestAnimationFrame(tick);
-      else {
-        drawOneFrame(1);
-        markChartEntrancePlayed(chartEntranceKey(activeChart?.id, activeChart?.kind));
-      }
-    };
-    requestAnimationFrame(tick);
-    return () => { cancelled = true; };
-  }
-  
-  drawOneFrame(1);
-  if (chartVisualOverrides.animateEntrance && !reducedMotion) {
-    markChartEntrancePlayed(chartEntranceKey(activeChart?.id, activeChart?.kind));
-  }
-  notifyChartPainted();
+  return oddMessage || undefined;
 }

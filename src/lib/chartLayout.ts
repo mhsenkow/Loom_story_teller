@@ -53,6 +53,44 @@ export function isCartesianKind(kind: ChartKind): boolean {
 /** Bottom band reserved for the source / time footnote (axis titles sit above it). */
 export const FOOTNOTE_BAND_PX = 44;
 
+/** One-line footnote band used by compact capture chrome (wide link cards). */
+export const FOOTNOTE_BAND_COMPACT_PX = 32;
+
+// ---- Capture frame hint --------------------------------------------------
+// Platform captures (capturePlatformPng / Share-ready preview) note the output
+// preset here so stage layout and chart chrome can adapt while the frame is
+// applied. Null outside a capture. Kept in this pure module so stage layout
+// stays unit-testable without the store.
+
+/** Preset heights (device px) below this get compact chrome: no subtitle, one-line footnote. */
+export const COMPACT_CHROME_MAX_PRESET_H = 700;
+
+export type CaptureFrameHint = {
+  /** Output preset size in device pixels. */
+  presetWidth: number;
+  presetHeight: number;
+};
+
+let captureFrameHint: CaptureFrameHint | null = null;
+
+export function setCaptureFrameHint(hint: CaptureFrameHint | null): void {
+  captureFrameHint = hint;
+}
+
+export function getCaptureFrameHint(): CaptureFrameHint | null {
+  return captureFrameHint;
+}
+
+/** True while a capture renders a short (link-card / X) preset — trims secondary chrome. */
+export function isCompactCaptureChrome(hint: CaptureFrameHint | null = captureFrameHint): boolean {
+  return !!hint && hint.presetHeight > 0 && hint.presetHeight < COMPACT_CHROME_MAX_PRESET_H;
+}
+
+/** True while any platform capture frame is applied. */
+export function isCaptureFrameActive(): boolean {
+  return captureFrameHint != null;
+}
+
 export type ChartMargins = { top: number; right: number; bottom: number; left: number };
 
 /**
@@ -106,7 +144,9 @@ export function resolveChartMargins(args: {
   const fieldBand = fs + 4;
   const rotExtra = rot > 0 ? Math.sin((rot * Math.PI) / 180) * fs * 4.5 + 10 : 0;
 
-  let top = Math.max(base, titleBandBottom(titleLayout) + 4 + (args.titleWrapPx ?? 0));
+  // Compact capture chrome drops the subtitle, so the title band only needs one line.
+  const titleBand = isCompactCaptureChrome() ? Math.min(titleBandBottom(titleLayout), 44) : titleBandBottom(titleLayout);
+  let top = Math.max(isCompactCaptureChrome() ? Math.min(base, 48) : base, titleBand + 4 + (args.titleWrapPx ?? 0));
   let bottom = cartesian
     ? Math.max(base * 0.85, 14 + tickBand + fieldBand + rotExtra)
     : Math.max(base * 0.55, 20);
@@ -117,7 +157,7 @@ export function resolveChartMargins(args: {
 
   // Credit + optional time / color lines — footer under the plot, or header under the title
   if (sourceFootnote) {
-    const footnoteBand = FOOTNOTE_BAND_PX + Math.max(0, fs - 12) * 2;
+    const footnoteBand = (isCompactCaptureChrome() ? FOOTNOTE_BAND_COMPACT_PX : FOOTNOTE_BAND_PX) + Math.max(0, fs - 12) * 2;
     if (chromeInfoBand === "header") top += footnoteBand;
     else bottom += footnoteBand;
   }
@@ -313,6 +353,10 @@ export function subsampleRowsForDensity<T>(
 /** Title baseline Y positions that stay inside the top pad band. */
 export function titlePositions(pad: number, layout?: string): { titleY: number; subtitleY: number; ticketH: number } {
   const band = Math.min(pad - 8, titleBandBottom(layout));
+  // Compact capture chrome: a single title line centred in its (shorter) band.
+  if (isCompactCaptureChrome() && layout !== "ticket") {
+    return { titleY: Math.max(22, Math.min(30, band * 0.68)), subtitleY: 0, ticketH: 0 };
+  }
   // Sit titles in the upper third of the band with even subtitle spacing
   switch (layout) {
     case "slab":

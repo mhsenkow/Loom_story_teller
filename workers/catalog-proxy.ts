@@ -24,6 +24,7 @@ import {
   handleOEmbed,
   handlePublishStory,
   storyFileFromPath,
+  storyGoneResponse,
 } from "./storyRoutes";
 import { handleFeedback } from "./feedbackRoutes";
 import { handleAiStylize, type AiStylizeEnv } from "./aiStylize";
@@ -2147,10 +2148,12 @@ const catalogProxyWorker = {
           return await handleDeleteStory(del[1]!, request, env);
         }
       }
-      const storyFile = storyFileFromPath(url.pathname);
-      if (storyFile) return await handleGetStory(storyFile, env);
-      if (/^\/(?:plot|s|p)\//.test(url.pathname)) {
-        return json({ error: "Invalid story id" }, 400);
+      if (/^\/(?:plot|s|p)(?:\/|$)/.test(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
+        const storyFile = storyFileFromPath(url.pathname);
+        if (storyFile) return await handleGetStory(storyFile, env, request.method);
+        // Bad / truncated share links: JSON only for data companions; people get a page.
+        if (/\.data$/i.test(url.pathname)) return json({ error: "Invalid story id" }, 400);
+        return storyGoneResponse("missing", env, request.method);
       }
     } catch (err) {
       console.error(

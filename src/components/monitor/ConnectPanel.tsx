@@ -10,7 +10,7 @@ import qrcode from "qrcode-generator";
 import { useLoomStore } from "@/lib/store";
 import { isNativeShell } from "@/lib/tauri";
 import { publicLoomWebOrigin } from "@/lib/publicOrigin";
-import { copyTextToClipboard } from "@/lib/socialExport";
+import { copyTextToClipboard } from "@/lib/clipboardText";
 import { notificationPermission, playChime, requestNotificationPermission, type NotifyPermission } from "@/lib/monitoring/notify";
 import {
   CLOUD_MAX_MONITORS,

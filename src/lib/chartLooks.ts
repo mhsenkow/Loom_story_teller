@@ -8,7 +8,10 @@
 
 import {
   FOOTNOTE_BAND_PX,
+  FOOTNOTE_BAND_COMPACT_PX,
   blendToward,
+  isCaptureFrameActive,
+  isCompactCaptureChrome,
   fitTextEllipsis,
   isLightHex,
   titlePositions,
@@ -71,6 +74,11 @@ export interface ChartLookOpts {
     y?: (v: number) => number;
     valueAxis?: "x" | "y";
   } | null;
+  /**
+   * Which axis carries categories (band labels). Compact capture chrome drops
+   * that axis field title — the labels already name the categories.
+   */
+  categoryAxis?: "x" | "y" | null;
 }
 
 /** Plot area in canvas px. Pass instead of a uniform `pad` when a renderer shifts its plot (e.g. a category-label gutter). */
@@ -789,11 +797,14 @@ export function drawAxisFieldLabels(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   // Sit just above the canvas floor (or the footnote band), clear of tick labels
-  const footBand = opts?.sourceFootnote ? FOOTNOTE_BAND_PX : 0;
+  const compact = isCompactCaptureChrome();
+  const footBand = opts?.sourceFootnote ? (compact ? FOOTNOTE_BAND_COMPACT_PX : FOOTNOTE_BAND_PX) : 0;
   const xY = opts?.plotBounds ? Math.min(h - footBand - 12, rect.bottom + 40) : h - footBand - Math.max(10, Math.min(18, pad * 0.22));
-  ctx.fillText(fitTextEllipsis(ctx, xLabel, maxX), (rect.left + rect.right) / 2, xY);
+  const hideX = compact && opts?.categoryAxis === "x";
+  const hideY = compact && opts?.categoryAxis === "y";
+  if (!hideX) ctx.fillText(fitTextEllipsis(ctx, xLabel, maxX), (rect.left + rect.right) / 2, xY);
 
-  if (yLabel) {
+  if (yLabel && !hideY) {
     ctx.save();
     // Place Y-axis title clear of rendered Y-axis tick labels with proportional gutter fallback.
     const measuredY = (opts as { _maxYTickW?: number } | undefined)?._maxYTickW;
@@ -821,7 +832,7 @@ export function chartTitleWrapPx(
   opts: { titleLayout?: string; fontFamily?: string; titleFontWeight?: number; titleItalic?: boolean; axisFontSize?: number },
 ): number {
   const layout = opts.titleLayout ?? "pair";
-  if (!subtitle || layout === "ticket" || layout === "slab") return 0;
+  if (!subtitle || layout === "ticket" || layout === "slab" || isCompactCaptureChrome()) return 0;
   const ramp = chartTypeRamp(opts.axisFontSize);
   const size =
     layout === "stack" || layout === "spine" ? Math.max(12, ramp.title - 1)
@@ -874,6 +885,8 @@ export function drawChartTitleBlock(
     ctx.restore();
     return;
   }
+  // Short capture presets (link cards) keep one strong title line; the subtitle steals plot height.
+  if (isCompactCaptureChrome()) subtitle = undefined;
   const layout = opts.titleLayout ?? "pair";
   const pos = titlePositions(pad, layout);
   const fontFamily = opts.fontFamily ?? "Inter";
@@ -1032,23 +1045,106 @@ export function drawChartSourceFootnote(
     band?: "footer" | "header";
     /** When band is header, Y of the rule (CSS px from top). */
     headerTop?: number;
+    /**
+     * Category → color pairs. Inside a platform capture (≤ 8 shown, then "+k")
+     * they draw as chip + name rows instead of an unlabeled ramp, so a shared
+     * image still says which color is which.
+     */
+    colorLegend?: { label: string; color: string }[] | null;
+    /** Max text lines; compact capture chrome collapses source + time range onto one line. */
+    maxLines?: number;
   } = {},
 ): void {
-  const lines = text
+  const maxLines = Math.max(1, opts.maxLines ?? (isCompactCaptureChrome() ? 1 : 3));
+  let lines = text
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 3);
+  if (lines.length > maxLines) {
+    lines = [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join("  ·  ")];
+  }
   // Credits can use the full band on a phone; axis gutters only constrain marks.
   if (w < 480) pad = Math.min(pad, 16);
-  const ramp = lines.length && w - pad * 2 < 280 ? [] : opts.colorRamp?.filter((c) => typeof c === "string" && c.length > 0) ?? [];
-  if (!lines.length && !ramp.length) return;
-
   const align = opts.align ?? "left";
   const fontFamily = opts.fontFamily ?? "Inter";
   const type = chartTypeRamp(opts.axisFontSize);
   const muted = opts.themeMuted ?? CHART_LABEL_FALLBACK;
   const lineH = type.footnote + 3;
+
+  const legendEntries =
+    isCaptureFrameActive() && opts.band !== "header" && opts.colorRampContinuous === false
+      ? (opts.colorLegend ?? []).filter((e) => e && e.label && e.color)
+      : [];
+  if (legendEntries.length >= 2) {
+    const legendRows = isCompactCaptureChrome() ? 1 : 2;
+    ctx.save();
+    // The credit line keeps its natural width (up to 55% of the row); the legend takes the rest.
+    ctx.font = chartFont(type.footnote, fontFamily, 500);
+    const textNeed = lines.length ? Math.max(...lines.map((l) => ctx.measureText(l).width)) : 0;
+    const minTextW = lines.length ? Math.min(textNeed, Math.max(120, (w - pad * 2) * 0.55)) : 0;
+    const legendMaxW = Math.max(120, w - pad * 2 - minTextW - (lines.length ? 20 : 0));
+    ctx.font = chartFont(type.footnoteMeta, fontFamily, 500);
+    const legend = layoutFootnoteLegend(
+      (t) => ctx.measureText(t).width,
+      legendEntries,
+      legendMaxW,
+      legendRows,
+      opts.colorRampLabel,
+      type.footnoteMeta,
+    );
+    ctx.restore();
+    if (legend.rows.length) {
+      const textLines = Math.max(lines.length, legend.rows.length);
+      const baseY = h - Math.max(6, pad * 0.22);
+      const topLineY = baseY - (textLines - 1) * lineH;
+      ctx.save();
+      ctx.strokeStyle = opts.themeBorder ?? muted;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad, topLineY - 13);
+      ctx.lineTo(w - pad, topLineY - 13);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      const textMaxW = Math.max(48, w - pad * 2 - legend.width - 16);
+      if (lines.length) {
+        ctx.font = chartFont(type.footnote, fontFamily, 500);
+        ctx.fillStyle = muted;
+        ctx.textBaseline = "bottom";
+        ctx.textAlign = "left";
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(fitTextEllipsis(ctx, lines[i]!, textMaxW), pad, baseY - (lines.length - 1 - i) * lineH);
+        }
+      }
+      ctx.font = chartFont(type.footnoteMeta, fontFamily, 500);
+      ctx.textBaseline = "bottom";
+      ctx.textAlign = "left";
+      const chip = Math.max(7, Math.round(type.footnoteMeta * 0.7));
+      legend.rows.forEach((row, r) => {
+        const y = baseY - (legend.rows.length - 1 - r) * lineH;
+        let x = w - pad - row.width;
+        for (const item of row.items) {
+          if (item.color) {
+            ctx.fillStyle = item.color;
+            ctx.beginPath();
+            ctx.arc(x + chip / 2, y - type.footnoteMeta * 0.42, chip / 2, 0, Math.PI * 2);
+            ctx.fill();
+            x += chip + 4;
+          }
+          ctx.fillStyle = muted;
+          ctx.fillText(item.text, x, y);
+          x += item.textW + 10;
+        }
+      });
+      ctx.restore();
+      return;
+    }
+  }
+
+  const ramp = lines.length && w - pad * 2 < 280 ? [] : opts.colorRamp?.filter((c) => typeof c === "string" && c.length > 0) ?? [];
+  if (!lines.length && !ramp.length) return;
+
   const rampH = 8;
   const rampW = Math.min(132, Math.max(72, w * 0.22));
   const rampGap = ramp.length ? rampW + 10 : 0;
@@ -1132,6 +1228,72 @@ export function drawChartSourceFootnote(
     }
   }
   ctx.restore();
+}
+
+type FootnoteLegendItem = { text: string; textW: number; color: string | null };
+export type FootnoteLegendLayout = {
+  rows: { items: FootnoteLegendItem[]; width: number }[];
+  width: number;
+  /** Entries that did not fit (shown as "+k"). */
+  hidden: number;
+};
+
+/**
+ * Pack category chips (dot + name) into ≤ `maxRows` right-aligned rows of at
+ * most `maxW` px. The first row may lead with a field label ("product:").
+ * At most 8 names are shown; the rest collapse into a trailing "+k".
+ */
+export function layoutFootnoteLegend(
+  measure: (text: string) => number,
+  entries: { label: string; color: string }[],
+  maxW: number,
+  maxRows: number,
+  fieldLabel?: string | null,
+  fontSize = 11,
+): FootnoteLegendLayout {
+  const chip = Math.max(7, Math.round(fontSize * 0.7));
+  const gap = 10;
+  const cap = Math.min(8, entries.length);
+  const rows: { items: FootnoteLegendItem[]; width: number }[] = [];
+  let cur: { items: FootnoteLegendItem[]; width: number } = { items: [], width: 0 };
+  const label = fieldLabel?.split(":").pop()?.trim();
+  if (label) {
+    const text = `${label}:`;
+    const textW = measure(text);
+    if (textW < maxW * 0.4) cur = { items: [{ text, textW, color: null }], width: textW };
+  }
+  const itemW = (it: FootnoteLegendItem) => (it.color ? chip + 4 : 0) + it.textW;
+  const plusW = (k: number) => measure(`+${k}`);
+  let shown = 0;
+  for (let i = 0; i < cap; i++) {
+    const e = entries[i]!;
+    const name = e.label.length > 22 ? `${e.label.slice(0, 21)}…` : e.label;
+    const item: FootnoteLegendItem = { text: name, textW: measure(name), color: e.color };
+    const add = (cur.items.length ? gap : 0) + itemW(item);
+    const remainingAfter = entries.length - (i + 1);
+    const lastRow = rows.length === maxRows - 1;
+    const reserve = lastRow && remainingAfter > 0 ? gap + plusW(remainingAfter) : 0;
+    if (cur.width + add + reserve <= maxW) {
+      cur.items.push(item);
+      cur.width += add;
+      shown++;
+      continue;
+    }
+    if (lastRow || !cur.items.length) break;
+    rows.push(cur);
+    cur = { items: [], width: 0 };
+    i--;
+  }
+  const hidden = entries.length - shown;
+  if (hidden > 0 && shown > 0) {
+    const text = `+${hidden}`;
+    const textW = measure(text);
+    cur.items.push({ text, textW, color: null });
+    cur.width += (cur.items.length > 1 ? gap : 0) + textW;
+  }
+  if (cur.items.some((it) => it.color) || (hidden > 0 && shown > 0)) rows.push(cur);
+  if (!shown) return { rows: [], width: 0, hidden: entries.length };
+  return { rows, width: Math.max(0, ...rows.map((r) => r.width)), hidden };
 }
 
 /** Small top-right notice when log scale drops non-positive values. */

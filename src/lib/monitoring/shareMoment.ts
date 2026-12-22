@@ -3,8 +3,10 @@
 // =================================================================
 
 import { useLoomStore } from "../store";
-import { buildChartSharePageHtml } from "../dashboardMicrosite";
-import { publishStoryToWorker } from "../socialExport";
+import { blobToDataUrl } from "../socialExport";
+import { publishStoryToWorker } from "../storyPublish";
+import { clipWords, shareDescription, shareFootnote, SHARE_ALT_SHORT_MAX } from "../shareText";
+import type { StoryPayload } from "../workerCatalogPolicy";
 import { handOffToNeoSpace } from "../neospaceShare";
 import { downloadBlob } from "../download";
 import { MOMENT_DARK, momentSvg, momentText, type Moment } from "./moments";
@@ -27,13 +29,26 @@ export async function momentPng(mo: Moment): Promise<Blob> {
   }
 }
 
-async function blobToDataUrl(b: Blob): Promise<string> {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result));
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(b);
-  });
+/** Structured story for a moment: the Worker renders the page and og/twitter tags. */
+export function momentStory(mo: Moment, origin: string): StoryPayload {
+  // The private plan ("if this fires, I will…") stays private on published pages.
+  const caption = `${mo.reason}. ${mo.feedLabel}.`;
+  const capturedAt = new Date(mo.at).toISOString();
+  const alt = clipWords(
+    `Line chart of ${mo.monitorName} from ${mo.feedLabel}: the last ${mo.series.length} readings, ending when the alert fired. ${mo.reason}.`,
+    SHARE_ALT_SHORT_MAX,
+  );
+  return {
+    title: mo.monitorName,
+    subtitle: mo.reason,
+    description: shareDescription(caption),
+    alt,
+    footnote: shareFootnote(mo.feedLabel, capturedAt),
+    openUrl: mo.chartLink ? `${origin}/#${mo.chartLink}` : origin,
+    sourceLabel: mo.feedLabel,
+    capturedAt,
+    theme: "dark",
+  };
 }
 
 /** Publish a story page for the moment; remembers and returns its URL. */
@@ -41,18 +56,16 @@ export async function publishMoment(mo: Moment): Promise<{ url?: string; error?:
   if (mo.storyUrl) return { url: mo.storyUrl };
   const png = await momentPng(mo);
   const { publicLoomWebOrigin } = await import("../publicOrigin");
-  const origin = publicLoomWebOrigin();
-  // The private plan ("if this fires, I will…") stays private on published pages.
-  const caption = `${mo.reason}. ${mo.feedLabel}.`;
-  const html = buildChartSharePageHtml({
-    title: mo.monitorName,
-    caption,
-    imageDataUrl: await blobToDataUrl(png),
-    sourceLabel: mo.feedLabel,
-    appUrl: origin,
-    openUrl: mo.chartLink ? `${origin}/#${mo.chartLink}` : origin,
+  const story = momentStory(mo, publicLoomWebOrigin());
+  // The moment card is already 1200×627; toCardJpeg brings it under the unfurl byte budget.
+  const { toCardJpeg } = await import("../linkCard");
+  const og = await toCardJpeg(png).catch(() => null);
+  const res = await publishStoryToWorker({
+    story,
+    title: story.title,
+    ogImageDataUrl: og?.dataUrl ?? (await blobToDataUrl(png)),
+    figImageDataUrl: await blobToDataUrl(png),
   });
-  const res = await publishStoryToWorker({ html, title: mo.monitorName, ogImageDataUrl: await blobToDataUrl(png) });
   if (!res?.url) return { error: res?.error ?? "Couldn't publish the moment", png };
   useLoomStore.getState().updateMoment(mo.id, { storyUrl: res.url });
   return { url: res.url, png };

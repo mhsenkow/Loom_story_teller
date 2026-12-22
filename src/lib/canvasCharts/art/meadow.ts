@@ -18,7 +18,7 @@ import { categoryIndex, inkOn, inkShadow, mixColor, withAlpha } from "../../char
 import { fitTextEllipsis } from "../../chartLayout";
 import { chartTypeRamp } from "../../chartType";
 import { groupSum, toNum } from "../../oddChartsRec";
-import { basePlot, fieldName, firstRowIndex, hitCircle, oddFont, type OddEnv } from "../oddShared";
+import { basePlot, fieldName, firstRowIndex, hitCircle, notesSuppressed, oddFont, type OddEnv } from "../oddShared";
 import { artAggregate, artCap, artMeasureTitle, artRandom, artValueLabel, drawArtLegend, hashString } from "./artShared";
 
 // ---- Material tints (artistic base colors, always mixed with theme ink) ----
@@ -143,7 +143,9 @@ export function drawMeadow(
   const noteH = !mini && notes.length ? fontPx + 6 : 0;
   const tagH = mini ? 0 : fontPx + 10;
   const showValues = !mini && env.opts.showDataLabels !== false;
-  const captionH = mini ? 0 : fontPx + 8;
+  // Cards carry their own headline + insight, so the encoding caption is dropped there.
+  const showCaption = !mini && !notesSuppressed(env);
+  const captionH = showCaption ? fontPx + 8 : 0;
 
   // Ruler column (full size only).
   ctx.font = mini ? "10px sans-serif" : oddFont(env, 11);
@@ -155,7 +157,10 @@ export function drawMeadow(
   const fieldLeft = plot.left + rulerW + (mini ? 2 : 6);
   // Keep a sky column clear for the top-right color legend so blooms never hide under it.
   let legendW = 0;
-  if (!mini && ci >= 0 && (env.opts.legendPosition ?? "top-right") === "top-right") {
+  // drawPanelLegend falls back to top-right for any non-corner value ("auto", null).
+  const lp = env.opts.legendPosition;
+  const legendTopRight = lp !== "none" && !(lp === "top-left" || lp === "bottom-left" || lp === "bottom-right");
+  if (!mini && ci >= 0 && legendTopRight) {
     const labels = [...catIdx.keys()].slice(0, 12);
     ctx.font = oddFont(env, 10);
     const tw = Math.max(ctx.measureText(fieldName(env, ci)).width, ...labels.map((l) => ctx.measureText(l).width), 0);
@@ -275,7 +280,7 @@ export function drawMeadow(
   const bits = [`Stem height = ${measure}`];
   bits.push(si >= 0 && bloomScale ? `bloom = ${fieldName(env, si, "size")}` : `bloom grows with ${measure.toLowerCase()}`);
   const captionText = fitTextEllipsis(ctx, bits.join(" · "), pw * (ci >= 0 ? 0.62 : 0.92));
-  haloText(ctx, env, captionText, plot.left + 10, plot.top + 7, ink.text);
+  if (!notesSuppressed(env)) haloText(ctx, env, captionText, plot.left + 10, plot.top + 7, ink.text);
   if (notes.length) {
     ctx.font = oddFont(env, 10);
     ctx.textAlign = "right";

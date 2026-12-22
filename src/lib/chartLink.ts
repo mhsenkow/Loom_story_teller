@@ -124,6 +124,12 @@ export interface ChartLink {
   analysis?: Pick<TimeSeriesAnalysis, "forecast" | "anomaly" | "events"> & {
     chartAnomaly?: ChartAnomalyConfig;
   };
+  /**
+   * When the sender captured the view (epoch seconds, key `t`). Set on shared
+   * links for live sources so the recipient knows their redraw uses newer data.
+   * Optional and ignored by older builds — links without it decode unchanged.
+   */
+  capturedAt?: number;
 }
 
 export interface ChartLinkPin {
@@ -173,6 +179,54 @@ export function isPortableChartLink(link: Pick<ChartLink, "src" | "url">): boole
     link.src.startsWith("metric://") ||
     (link.src.startsWith("web://") && !!link.url)
   );
+}
+
+/** Live / polled sources redraw from whatever the feed says now, not the sender's rows. */
+export function isLiveChartLink(link: Pick<ChartLink, "src">): boolean {
+  return link.src.startsWith("stream://");
+}
+
+/** Earliest / latest plausible capture times (2020 … 2100), epoch seconds. */
+const MIN_CAPTURE_T = 1_577_836_800;
+const MAX_CAPTURE_T = 4_102_444_800;
+
+/** Parse a `t` value: whole epoch seconds in a sane range, else undefined. */
+export function parseChartLinkCaptureTime(v: unknown): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
+  const t = Math.floor(v);
+  return t >= MIN_CAPTURE_T && t <= MAX_CAPTURE_T ? t : undefined;
+}
+
+/**
+ * Stamp a link that is about to be shared. Only live sources get `t` —
+ * a static file or snapshot looks the same whenever it is opened.
+ */
+export function stampChartLinkCapture(link: ChartLink, now: Date = new Date()): ChartLink {
+  if (!isLiveChartLink(link)) return link;
+  const t = parseChartLinkCaptureTime(now.getTime() / 1000);
+  return t ? { ...link, capturedAt: t } : link;
+}
+
+/**
+ * Recipient banner for a live link that carries `t`: their redraw is today's
+ * feed, not the sender's picture. Null when the link isn't live or unstamped.
+ */
+export function chartLinkCaptureNote(
+  link: Pick<ChartLink, "src" | "capturedAt">,
+  now: Date = new Date(),
+  locale?: string,
+): string | null {
+  if (!isLiveChartLink(link) || !link.capturedAt) return null;
+  const when = new Date(link.capturedAt * 1000);
+  const sameYear = when.getFullYear() === now.getFullYear();
+  const date = when.toLocaleString(locale, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `Live data — the sender’s view was from ${date}. You’re seeing the feed as it is now.`;
 }
 
 /** Does the open file satisfy this link's dataset? */
@@ -459,6 +513,7 @@ const TOP_KEYS: [Exclude<keyof ChartLink, "chart">, string][] = [
   ["refLines", "rl"],
   ["annotations", "an"],
   ["analysis", "ax"],
+  ["capturedAt", "t"],
 ];
 
 function compact(entries: [string, unknown][]): Record<string, unknown> {
@@ -587,6 +642,8 @@ export function decodeChartLink(hash: string): ChartLink | null {
   if (obj.mg === true) link.showMarginals = true;
   if (typeof obj.ar === "string" && ASPECTS.has(obj.ar)) link.chartAspect = obj.ar as ChartAspectId;
   if (typeof obj.dv === "string" && DEVICES.has(obj.dv)) link.chartDevice = obj.dv as ChartDeviceId;
+  const capturedAt = parseChartLinkCaptureTime(obj.t);
+  if (capturedAt) link.capturedAt = capturedAt;
   const pins = parseLinkPins(obj.pn);
   if (pins) link.pins = pins;
   if (typeof obj.fs === "string" && obj.fs.trim()) link.focusedSeries = obj.fs.trim().slice(0, 80);

@@ -20,6 +20,7 @@ import {
   chartLinkMatchesFile,
   encodeChartLink,
   restoreChartRec,
+  stampChartLinkCapture,
 } from "@/lib/chartLink";
 import { sanitizeChartVisualOverrides } from "@/lib/chartVisualSanitize";
 import { analysisScope } from "@/lib/timeSeriesAnalysis";
@@ -38,7 +39,8 @@ export function currentChartShareUrl(): string | null {
   if (storyId) return `${origin}/#story=${storyId}`;
   const link = chartLinkFromState(useLoomStore.getState());
   if (!link) return null;
-  return `${origin}/#${encodeChartLink(link)}`;
+  // Live feeds carry the share time (`t`) so recipients see "the sender's view was from …".
+  return `${origin}/#${encodeChartLink(stampChartLinkCapture(link))}`;
 }
 
 function replaceHash(hash: string) {

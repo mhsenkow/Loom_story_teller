@@ -7,13 +7,17 @@
 // source + chart encodings) that the Worker stores beside the HTML.
 // =================================================================
 
-import type { ChartLink } from "./chartLink";
+import { chartLinkSrc, decodeChartLink, isPortableChartLink, type ChartLink } from "./chartLink";
 import type { ColumnInfo, FileEntry, QueryResult } from "./store";
+import { MAX_STORY_DATA_BYTES, utf8ByteLength } from "./workerCatalogPolicy";
+
+/** Worker cap for the `/s/{id}.data` companion, in UTF-8 bytes (shared with workers/storyRoutes.ts, which answers 413 above it). */
+export { MAX_STORY_DATA_BYTES };
 
 export const SHARE_DATA_VERSION = 1;
 
-/** Soft cap so Cache API + Worker body stay comfortable (~800KB JSON). */
-export const SHARE_DATA_MAX_BYTES = 800_000;
+/** Snapshot budget — the Worker's cap, measured the same way (UTF-8 bytes of the JSON). */
+export const SHARE_DATA_MAX_BYTES = MAX_STORY_DATA_BYTES;
 export const SHARE_DATA_MAX_ROWS = 2_500;
 
 export interface ShareDataSnapshot {
@@ -62,12 +66,45 @@ export function chartEncodedColumnNames(chart: ChartLink | null | undefined): st
   return [...new Set(names)];
 }
 
-/** Public links default to image-only; recipients opt in to attach a data snapshot. */
-export function defaultIncludeShareData(
-  _file: Pick<FileEntry, "path" | "sourceUrl"> | null | undefined,
-): boolean {
+type ShareFile = Pick<FileEntry, "path" | "sourceUrl"> & Partial<Pick<FileEntry, "name">>;
+
+/** Can a recipient reopen this file's data themselves (live feed, demo, catalog URL)? */
+export function isPortableShareSource(file: ShareFile | null | undefined): boolean {
+  if (!file?.path) return false;
+  const src = chartLinkSrc({ path: file.path, name: file.name ?? "" });
+  return isPortableChartLink({ src, url: file.sourceUrl });
+}
+
+/**
+ * Should "Include data" start on? Yes when the recipient could not otherwise
+ * redraw the chart (local upload, pasted table, re-shared snapshot) — without
+ * rows the link is just a picture. Portable sources (live feeds, demo data,
+ * catalog CSVs with a URL) refetch on their own, so they stay image-only.
+ * The sheet keeps an explicit opt-out toggle.
+ */
+export function defaultIncludeShareData(_file: ShareFile | null | undefined): boolean {
+  // Public links stay image-only until the sharer opts in: a local file's rows
+  // never leave the device without an explicit choice.
   return false;
 }
+
+/**
+ * A share the recipient can only look at: the data can't be refetched and no
+ * snapshot travels with the link. `hasData` is the Worker's answer after
+ * publish (false when the snapshot was dropped, e.g. over the byte cap).
+ */
+export function isViewOnlyShare(input: {
+  file: ShareFile | null | undefined;
+  includeData: boolean;
+  hasData?: boolean;
+}): boolean {
+  if (isPortableShareSource(input.file)) return false;
+  if (!input.includeData) return true;
+  return input.hasData === false;
+}
+
+/** Copy for the view-only note in the share sheet. */
+export const VIEW_ONLY_SHARE_NOTE = "View-only — data stayed on your device";
 
 export function shareIncludeDataDetail(input: {
   includeData: boolean;
@@ -92,9 +129,9 @@ export function shareIncludeDataDetail(input: {
       : "";
   const size = `${input.previewRows.toLocaleString()} rows · ${cols}${names}${rowCap}`;
   if (!input.includeData) {
-    return `${size}. Off — the link is image-only; your table stays on this device until you turn this on.`;
+    return `${size}. Off — the link is view-only; your table stays on this device.`;
   }
-  return `${size}. Anyone on loom.ibm.io can reopen the chart from this snapshot.`;
+  return `${size}. Anyone with the link can reopen the chart from this snapshot (kept 90 days).`;
 }
 
 export function buildShareDataSnapshot(input: {
@@ -159,12 +196,12 @@ export function buildShareDataSnapshot(input: {
   };
 
   // Shrink until under byte budget (drop rows from the end of the sampled set).
-  const json = JSON.stringify(base);
-  if (json.length <= SHARE_DATA_MAX_BYTES) return base;
+  const fits = (snap: ShareDataSnapshot) => utf8ByteLength(JSON.stringify(snap)) <= SHARE_DATA_MAX_BYTES;
+  if (fits(base)) return base;
 
   // Drop column stats first — they're nice-to-have for provenance, not for redraw.
   const withoutStats: ShareDataSnapshot = { ...base, stats: undefined };
-  if (JSON.stringify(withoutStats).length <= SHARE_DATA_MAX_BYTES) {
+  if (fits(withoutStats)) {
     return { ...withoutStats, truncated: true };
   }
 
@@ -178,8 +215,7 @@ export function buildShareDataSnapshot(input: {
       rows: withoutStats.rows.slice(0, mid),
       truncated: true,
     };
-    const size = JSON.stringify(candidate).length;
-    if (size <= SHARE_DATA_MAX_BYTES) {
+    if (fits(candidate)) {
       best = candidate;
       lo = mid + 1;
     } else {
@@ -297,4 +333,30 @@ export function storyIdFromSharedPath(path: string | null | undefined): string |
 export function storyIdFromHash(hash: string): string | null {
   const m = hash.match(new RegExp(`#story=(${STORY_ID_PATTERN})(?![a-z0-9])`, "i"));
   return m?.[1] ?? null;
+}
+
+/**
+ * Story metadata (or a `.data` 404 body) may name the live chart behind an
+ * image-only share: `liveUrl` (an absolute reopen URL with `#chart=…`) or
+ * `chart` (the bare `chart=…` hash). Returns just the decoded `#chart=` link
+ * — never a navigation target on some other host — or null. Links that point
+ * back at a shared snapshot are refused so a missing snapshot can't loop.
+ */
+export function liveChartLinkFromStoryMeta(raw: unknown): ChartLink | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const candidates: string[] = [];
+  if (typeof o.liveUrl === "string") {
+    try {
+      candidates.push(new URL(o.liveUrl).hash);
+    } catch {
+      /* not a URL */
+    }
+  }
+  if (typeof o.chart === "string") candidates.push(o.chart);
+  for (const hash of candidates) {
+    const link = decodeChartLink(hash);
+    if (link && !storyIdFromSharedPath(link.src)) return link;
+  }
+  return null;
 }

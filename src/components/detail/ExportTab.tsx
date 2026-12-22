@@ -8,17 +8,17 @@
 
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLoomStore } from "@/lib/store";
-import { getRecommendationReason } from "@/lib/recommendations";
 import { queryResultToCsv, downloadCsv, type CsvExportProfile } from "@/lib/csvExport";
 import { applyExplorerViewToRows } from "@/lib/explorerViewRows";
 import { applyChartTimeWindow, resolveEffectiveTimeRec } from "@/lib/chartTime";
 import {
   buildDashboardMicrositeHtml,
   buildMicrositeSlotsForDashboard,
-  hasPublishableOgImage,
+  dashboardCaption,
+  publishDashboardStory,
 } from "@/lib/dashboardMicrosite";
 import { isDesktop } from "@/lib/tauri";
 import { beginShareReadyAspect, endShareReadyAspect } from "@/lib/shareReadySession";
@@ -26,12 +26,9 @@ import { invalidateSharePreview, warmSharePreview } from "@/lib/sharePreviewCach
 import {
   SOCIAL_PRESETS,
   getSocialPreset,
-  buildSocialCaption,
   shareOrDownloadFile,
-  copyTextToClipboard,
+  copyTextPromiseToClipboard,
   slugifyFilename,
-  publishStoryToWorker,
-  recordCompositeReel,
 } from "@/lib/socialExport";
 import { buildZip, downloadBlob } from "@/lib/zipStore";
 import { resolveDataProvenance } from "@/lib/dataProvenance";
@@ -49,7 +46,6 @@ export default function ExportTab() {
     queryResult,
     chartVisualOverrides,
     chartTitleOverrides,
-    aiSuggestionReason,
     socialPresetId,
     setSocialPresetId,
     exportBurnIn,
@@ -75,7 +71,6 @@ export default function ExportTab() {
       queryResult: s.queryResult,
       chartVisualOverrides: s.chartVisualOverrides,
       chartTitleOverrides: s.chartTitleOverrides,
-      aiSuggestionReason: s.aiSuggestionReason,
       socialPresetId: s.socialPresetId,
       setSocialPresetId: s.setSocialPresetId,
       exportBurnIn: s.exportBurnIn,
@@ -105,17 +100,6 @@ export default function ExportTab() {
     ? (chartTitleOverrides[activeChart.id] ?? activeChart.title)
     : "";
 
-  const captionText = useMemo(() => {
-    if (!activeChart) return "";
-    return buildSocialCaption({
-      title: displayTitle,
-      subtitle: activeChart.subtitle,
-      reason: aiSuggestionReason ?? getRecommendationReason(activeChart),
-      source: selectedFile?.name,
-      handle: exportBurnIn.includeHandle ? exportBurnIn.handleText : null,
-    });
-  }, [activeChart, displayTitle, aiSuggestionReason, selectedFile, exportBurnIn]);
-
   const runPlatformPng = useCallback(async (): Promise<Blob | null> => {
     // Prefer the warm Share cache so Export clipboard matches the Share preview.
     const cached = await warmSharePreview(socialPresetId);
@@ -133,29 +117,88 @@ export default function ExportTab() {
       setToast("Open data before sharing a chart");
       return;
     }
-    void warmSharePreview(socialPresetId);
+    // The Share sheet previews the current frame — warm that (not the Export preset).
+    void warmSharePreview("current");
     useLoomStore.getState().setShareSheetOpen(true);
-  }, [activeChart, sampleRows, selectedFile, socialPresetId, setToast]);
+  }, [activeChart, sampleRows, selectedFile, setToast]);
 
-  const handleCopyPng = useCallback(async () => {
+  const capturePresetPng = useCallback(async (): Promise<Blob | null> => {
+    return (await runPlatformPng()) ?? (pngExportHandler ? await pngExportHandler() : null);
+  }, [runPlatformPng, pngExportHandler]);
+
+  const handleCopyPng = useCallback(() => {
     setCopyError(null);
     setBusy("png");
+    // Start the clipboard write inside the click: Safari drops the gesture after an await.
+    const pngPromise = capturePresetPng();
+    const blobPromise = pngPromise.then((b) => {
+      if (!b) throw new Error("capture failed");
+      return b.type === "image/png" ? b : new Blob([b], { type: "image/png" });
+    });
+    let write: Promise<void>;
     try {
-      const blob = (await runPlatformPng()) ?? (pngExportHandler ? await pngExportHandler() : null);
-      if (blob) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      write =
+        typeof ClipboardItem !== "undefined" && navigator.clipboard?.write
+          ? navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })])
+          : blobPromise.then(() => {
+              throw new Error("clipboard unavailable");
+            });
+    } catch (e) {
+      write = Promise.reject(e);
+    }
+    void (async () => {
+      try {
+        await write;
         setPngFeedback(true);
         setTimeout(() => setPngFeedback(false), 2000);
-      } else {
+      } catch (e) {
+        const captured = await pngPromise.catch(() => null);
+        console.warn("Copy PNG failed:", e);
+        setCopyError(
+          captured
+            ? "Your browser blocked copying. Allow clipboard access, or use Download instead."
+            : "Could not capture chart PNG.",
+        );
+      } finally {
+        setBusy(null);
+      }
+    })();
+  }, [capturePresetPng]);
+
+  const handleDownloadPng = useCallback(async () => {
+    setCopyError(null);
+    setBusy("png-download");
+    try {
+      const blob = await capturePresetPng();
+      if (!blob) {
         setCopyError("Could not capture chart PNG.");
+        return;
+      }
+      const presetTag = socialPresetId === "current" ? "" : `-${socialPresetId}`;
+      const name = `${slugifyFilename(displayTitle || "chart")}${presetTag}.png`;
+      if (isDesktop()) {
+        const { saveBinaryAndReveal } = await import("@/lib/tauri");
+        const path = await saveBinaryAndReveal(blob, name);
+        setToast(path ? "PNG saved" : "Save cancelled");
+        return;
+      }
+      const coarse =
+        typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+      if (coarse) {
+        const how = await shareOrDownloadFile(blob, name, displayTitle || "Loom chart");
+        setToast(how === "shared" ? "Image ready to share" : "PNG saved");
+      } else {
+        downloadBlob(blob, name);
+        setToast("PNG downloaded");
       }
     } catch (e) {
-      console.warn("Copy PNG failed:", e);
-      setCopyError("Your browser blocked copying. Allow clipboard access, or use Download instead.");
+      if (e instanceof Error && e.name === "AbortError") return;
+      console.warn("Download PNG failed:", e);
+      setCopyError("Couldn’t save the PNG on this device.");
     } finally {
       setBusy(null);
     }
-  }, [runPlatformPng, pngExportHandler]);
+  }, [capturePresetPng, socialPresetId, displayTitle, setToast]);
 
   const handleCopySvg = useCallback(async () => {
     if (!svgExportHandler) return;
@@ -219,13 +262,11 @@ export default function ExportTab() {
       setViewMode("chart");
       const nextPreset = getSocialPreset(socialPresetId);
       if (nextPreset.width && nextPreset.height) {
-        setSocialExportTarget({
-          width: nextPreset.width,
-          height: nextPreset.height,
-          pixelRatio: exportSupersample,
-          presetId: socialPresetId,
-        });
         beginShareReadyAspect(nextPreset.aspectId ?? undefined);
+        // Frame at the same CSS geometry the export uses, so the preview matches the PNG.
+        void import("@/lib/capturePlatformPng").then(({ frameShareReadyPreview }) =>
+          frameShareReadyPreview(socialPresetId, exportSupersample),
+        );
       }
       setToast("Share ready — Esc to exit (panel hides while framing)");
     } else {
@@ -288,18 +329,21 @@ export default function ExportTab() {
       if (!dash) return;
       const slots = buildMicrositeSlotsForDashboard(st, dash);
       const ogSlot = slots.find((s) => s.snapshotDataUrl);
+      // The dashboard's own words, not the active chart's caption.
+      const dashCaption = dashboardCaption(dash.name, slots);
       const html = buildDashboardMicrositeHtml({
         dashboardName: dash.name,
         slots,
         lastUpdatedMs: dash.lastRefreshedAt ?? null,
         layoutTemplate: dash.layoutTemplate ?? "auto",
         ogImageDataUrl: ogSlot?.snapshotDataUrl ?? null,
-        caption: captionText || undefined,
+        caption: dashCaption,
+        offline: true,
       });
       const enc = new TextEncoder();
       const entries: { name: string; data: Uint8Array }[] = [
         { name: "index.html", data: enc.encode(html) },
-        { name: "caption.txt", data: enc.encode(captionText || dash.name) },
+        { name: "caption.txt", data: enc.encode(dashCaption) },
       ];
       if (vegaSpec) {
         entries.push({
@@ -339,46 +383,39 @@ export default function ExportTab() {
     } finally {
       setBusy(null);
     }
-  }, [activeDashboardId, dashboards, captionText, vegaSpec, setToast]);
+  }, [activeDashboardId, dashboards, vegaSpec, setToast]);
 
-  const publishStoryNow = useCallback(async (dashId: string) => {
+  const publishStoryNow = useCallback((dashId: string, captionInput: string) => {
+    const st = useLoomStore.getState();
+    const dash = st.dashboards.find((d) => d.id === dashId);
+    if (!dash) return Promise.resolve();
     setBusy("publish");
-    try {
-      const st = useLoomStore.getState();
-      const dash = st.dashboards.find((d) => d.id === dashId);
-      if (!dash) return;
-      const slots = buildMicrositeSlotsForDashboard(st, dash);
-      const og = slots.find((s) => s.snapshotDataUrl)?.snapshotDataUrl ?? null;
-      if (!hasPublishableOgImage(og)) {
-        setCopyError("Add a chart snapshot to the dashboard before publishing — the link preview needs an image.");
-        return;
+    setCopyError(null);
+    const published = publishDashboardStory({ state: st, dashboard: dash, caption: captionInput });
+    // Start the clipboard write inside the confirm gesture (iOS drops it after network awaits).
+    const copied = copyTextPromiseToClipboard(
+      published.then((r) => {
+        if (!r?.url) throw new Error(r?.error || "publish failed");
+        return r.url;
+      }),
+    );
+    return (async () => {
+      try {
+        const r = await published;
+        if (r?.url) {
+          const ok = await copied;
+          setToast(ok ? "Dashboard story published — link copied" : `Dashboard story published: ${r.url}`);
+        } else {
+          setCopyError(r?.error || "Publish unavailable offline — download the story bundle instead.");
+        }
+      } catch (e) {
+        console.warn(e);
+        setCopyError("Publish failed.");
+      } finally {
+        setBusy(null);
       }
-      const html = buildDashboardMicrositeHtml({
-        dashboardName: dash.name,
-        slots,
-        lastUpdatedMs: dash.lastRefreshedAt ?? null,
-        layoutTemplate: dash.layoutTemplate ?? "auto",
-        ogImageDataUrl: og,
-        caption: captionText || undefined,
-      });
-      const published = await publishStoryToWorker({
-        html,
-        title: dash.name,
-        ogImageDataUrl: og,
-      });
-      if (published?.url) {
-        await copyTextToClipboard(published.url);
-        setToast("Dashboard story published — URL copied");
-      } else {
-        setCopyError(published?.error || "Publish unavailable offline — download the story bundle instead.");
-      }
-    } catch (e) {
-      console.warn(e);
-      setCopyError("Publish failed.");
-    } finally {
-      setBusy(null);
-    }
-  }, [captionText, setToast]);
+    })();
+  }, [setToast]);
 
   const handlePublishStory = useCallback(() => {
     const dashId = activeDashboardId ?? dashboards[0]?.id;
@@ -386,13 +423,22 @@ export default function ExportTab() {
       setCopyError("Create a story dashboard first.");
       return;
     }
-    useLoomStore.getState().setPromptDialog({
+    const st = useLoomStore.getState();
+    const dash = st.dashboards.find((d) => d.id === dashId);
+    if (!dash) return;
+    const slots = buildMicrositeSlotsForDashboard(st, dash);
+    if (!slots.some((s) => s.snapshotDataUrl?.startsWith("data:image/"))) {
+      setCopyError("Add a chart snapshot to the dashboard before publishing — the link preview needs an image.");
+      return;
+    }
+    st.setPromptDialog({
       title: "Publish a public dashboard story link?",
-      message: "Anyone with the URL can view it.",
+      message: "Anyone with the URL can view it. This caption shows under the link preview.",
+      defaultValue: dashboardCaption(dash.name, slots),
       confirmLabel: "Publish link",
-      onConfirm: async (val) => {
+      onConfirm: (val) => {
         if (val === null) return;
-        await publishStoryNow(dashId);
+        return publishStoryNow(dashId, val);
       },
     });
   }, [activeDashboardId, dashboards, publishStoryNow]);
@@ -401,46 +447,53 @@ export default function ExportTab() {
     setBusy("video");
     setCopyError(null);
     try {
-      setViewMode("chart");
-      const nextPreset = getSocialPreset(socialPresetId === "current" ? "stories" : socialPresetId);
-      if (nextPreset.width && nextPreset.height) {
-        setSocialExportTarget({
-          width: nextPreset.width,
-          height: nextPreset.height,
-          pixelRatio: 1,
-          presetId: nextPreset.id,
-        });
-        beginShareReadyAspect(nextPreset.aspectId ?? undefined);
-      }
-      await new Promise((r) => setTimeout(r, 600));
-      const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>("main canvas")).filter(
-        (c) => c.width > 0 && c.height > 0 && getComputedStyle(c).visibility !== "hidden",
-      );
-      if (!canvases.length) {
+      // Record the same framed composite the PNG export produces (burn-in band, safe zones,
+      // exact preset size) from a dedicated offscreen canvas — never the live stage layers.
+      const presetId = socialPresetId === "current" ? "stories" : socialPresetId;
+      const { capturePlatformPng } = await import("@/lib/capturePlatformPng");
+      const { blobToDrawable } = await import("@/lib/captureHelpers");
+      const frame = await capturePlatformPng(presetId, { supersample: 1 });
+      if (!frame) {
         setCopyError("Chart canvas not ready.");
-        setSocialExportTarget(null);
         return;
       }
-      const bgColor = getComputedStyle(document.body).backgroundColor || undefined;
-      const blob = await recordCompositeReel(canvases, { durationMs: 6000, fps: 30, bgColor, animateReveal: true });
-      setSocialExportTarget(null);
-      if (!blob) {
+      const img = await blobToDrawable(frame);
+      const off = document.createElement("canvas");
+      off.width = img.width;
+      off.height = img.height;
+      const octx = off.getContext("2d");
+      if (!octx || off.width === 0 || off.height === 0) {
+        if ("close" in img) img.close();
+        setCopyError("Chart canvas not ready.");
+        return;
+      }
+      octx.drawImage(img, 0, 0);
+      if ("close" in img) img.close();
+      // The recorder loads only when a reel is exported (keeps it out of first-load JS).
+      const { pickReelMime, recordCompositeReelDetailed, reelExtension } = await import("@/lib/socialReel");
+      const supported = (m: string) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m);
+      const mimeType = pickReelMime(supported) ?? undefined;
+      const { getThemeUiColors } = await import("@/lib/chartPalettes");
+      const { resolveRuntimeTheme } = await import("@/lib/resolveEffectiveTheme");
+      // Unrevealed frames show the chart background, not black.
+      const bgColor = getThemeUiColors(resolveRuntimeTheme(useLoomStore.getState().appSettings.theme)).bg;
+      const reel = await recordCompositeReelDetailed([off], { durationMs: 6000, fps: 30, animateReveal: true, mimeType, bgColor });
+      if (!reel) {
         setCopyError("Video export not supported in this browser.");
         return;
       }
-      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      const ext = reelExtension(reel.mimeType || reel.blob.type);
       const name = `${slugifyFilename(displayTitle || "chart")}-reel.${ext}`;
-      await shareOrDownloadFile(blob, name, displayTitle || "Loom reel");
-      setToast("Short video exported");
+      await shareOrDownloadFile(reel.blob, name, displayTitle || "Loom reel");
+      setToast(ext === "mp4" ? "Short video exported (MP4)" : "Short video exported (WebM — this browser can’t record MP4)");
     } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
       console.warn(e);
       setCopyError("Video export failed.");
-      setSocialExportTarget(null);
     } finally {
-      endShareReadyAspect();
       setBusy(null);
     }
-  }, [socialPresetId, setSocialExportTarget, setViewMode, displayTitle, setToast]);
+  }, [socialPresetId, displayTitle, setToast]);
 
   const hasChartExport = activeChart && (pngExportHandler || svgExportHandler);
   const hasTableData = sampleRows && sampleRows.rows.length > 0 && selectedFile;
@@ -616,7 +669,7 @@ export default function ExportTab() {
             {busy === "video" ? "Recording…" : "Export short video (Reel)"}
           </button>
           <p className="text-2xs text-loom-muted leading-snug">
-            Records the canvas for ~6s. Best on canvas-painted charts; WebGPU-only scenes may look empty.
+            ~6s reveal of the framed chart at the selected size (Stories when “Current frame”). MP4 where the browser can record it, WebM otherwise.
           </p>
         </div>
       </div>
@@ -641,9 +694,15 @@ export default function ExportTab() {
               >
                 {pngFeedback ? "Copied!" : busy === "png" ? "Capturing…" : `Copy ${preset.label} PNG`}
               </button>
-              <p className="text-2xs text-loom-muted leading-snug -mt-1">
-                Clipboard only — Share / Save image live in the Share sheet.
-              </p>
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                disabled={!pngExportHandler || !!busy}
+                aria-label={`Download ${preset.label} PNG${preset.width ? ` (${preset.width}×${preset.height})` : ""}`}
+                className="w-full px-3 py-2 text-xs font-medium text-loom-text bg-loom-elevated border border-loom-border rounded hover:border-loom-accent disabled:opacity-50"
+              >
+                {busy === "png-download" ? "Capturing…" : `Download ${preset.label} PNG`}
+              </button>
               <button
                 type="button"
                 onClick={handleCopySvg}

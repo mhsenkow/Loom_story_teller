@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { useLoomStore } from "@/lib/store";
 import { MAX_CUSTOM_CHART_LOOKS, parseCustomChartLooks, type CustomChartLook } from "@/lib/customChartLooks";
 import { getPaletteById } from "@/lib/chartPalettes";
-import { copyTextToClipboard } from "@/lib/socialExport";
+import { copyTextToClipboard } from "@/lib/clipboardText";
 import { newLoomId } from "@/lib/loomId";
 
 function lookSwatches(look: CustomChartLook): string[] {

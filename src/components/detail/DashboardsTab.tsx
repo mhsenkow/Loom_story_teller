@@ -7,7 +7,13 @@ import { useLoomStore } from "@/lib/store";
 
 import { recommendStorySequence, recommendStreamStory } from "@/lib/recommendations";
 
-import { buildDashboardMicrositeHtml, buildMicrositeSlotsForDashboard } from "@/lib/dashboardMicrosite";
+import {
+  buildDashboardMicrositeHtml,
+  buildMicrositeSlotsForDashboard,
+  dashboardCaption,
+  publishDashboardStory,
+} from "@/lib/dashboardMicrosite";
+import { copyTextPromiseToClipboard } from "@/lib/clipboardText";
 import { exportDashboardMicrosite, streamSnapshot } from "@/lib/tauri";
 
 import { captureStoryDashboardPreviews } from "@/lib/captureStoryPreviews";
@@ -167,6 +173,7 @@ export default function DashboardsTab() {
       lastUpdatedMs: active.lastRefreshedAt ?? null,
       layoutTemplate: active.layoutTemplate ?? "auto",
       ogImageDataUrl: slots.find((s) => s.snapshotDataUrl)?.snapshotDataUrl ?? null,
+      caption: dashboardCaption(active.name, slots),
       offline: true,
     });
     try {
@@ -177,6 +184,47 @@ export default function DashboardsTab() {
       setToast("Export failed");
     }
   }, [active, chartViews, tableViews, queryViews, querySnapshots, setToast]);
+
+  const [publishing, setPublishing] = useState(false);
+  const handlePublishLink = useCallback(() => {
+    if (!active || publishing) return;
+    const state = { chartViews, tableViews, queryViews, querySnapshots };
+    const slots = buildMicrositeSlotsForDashboard(state, active);
+    if (!slots.some((s) => s.snapshotDataUrl?.startsWith("data:image/"))) {
+      setToast("Add a chart with a preview before publishing — the link card needs a picture");
+      return;
+    }
+    useLoomStore.getState().setPromptDialog({
+      title: "Publish a public dashboard link?",
+      message: "Anyone with the URL can view it. This caption shows under the link preview.",
+      defaultValue: dashboardCaption(active.name, slots),
+      confirmLabel: "Publish link",
+      onConfirm: (caption) => {
+        if (caption === null) return;
+        setPublishing(true);
+        const published = publishDashboardStory({ state, dashboard: active, caption });
+        // Clipboard write starts inside the confirm tap; the URL fills in when publish returns.
+        const copied = copyTextPromiseToClipboard(
+          published.then((r) => {
+            if (!r?.url) throw new Error(r?.error || "publish failed");
+            return r.url;
+          }),
+        );
+        return (async () => {
+          try {
+            const r = await published;
+            if (r?.url) setToast((await copied) ? "Dashboard published — link copied" : `Dashboard published: ${r.url}`);
+            else setToast(r?.error || "Publishing needs a connection — try Export microsite instead");
+          } catch (e) {
+            console.error(e);
+            setToast("Publish failed");
+          } finally {
+            setPublishing(false);
+          }
+        })();
+      },
+    });
+  }, [active, publishing, chartViews, tableViews, queryViews, querySnapshots, setToast]);
 
   const handleApplySlot = (viewType: "table" | "chart" | "query" | "snapshot" | "kpi" | "note" | "dive", viewId: string) => {
     if (viewType === "kpi" || viewType === "note" || viewType === "dive") return;
@@ -502,6 +550,15 @@ export default function DashboardsTab() {
                   title="Export as a self-contained HTML file"
                 >
                   Export microsite
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePublishLink}
+                  disabled={publishing}
+                  className={`${touchBtn} w-full border-loom-border text-loom-muted hover:text-loom-text hover:border-loom-accent disabled:opacity-50`}
+                  title="Public multi-slide page with a link preview card"
+                >
+                  {publishing ? "Publishing…" : "Publish link"}
                 </button>
                 <button
                   type="button"

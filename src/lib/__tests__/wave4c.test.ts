@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { injectAnnotationsIntoSvg, wrapSnapshotAsVisualSvg } from "../svgExportEnrich";
 import { chartForecast } from "../chartAnalysis";
 import { chartLinkFromState, decodeChartLink, encodeChartLink } from "../chartLink";
-import { recordCompositeReel } from "../socialExport";
+import { recordCompositeReel } from "../socialReel";
 import type { ChartRecommendation } from "../recommendations";
 
 const THEME = { bg: "#111827", border: "#475569", text: "#f8fafc", accent: "#38bdf8", warn: "#f59e0b" };

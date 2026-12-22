@@ -22,6 +22,14 @@ import { applyChartSpecColors } from "@/lib/chartSpecColors";
 import { svgExportMode } from "@/lib/chartSupport";
 import { injectAnnotationsIntoSvg, wrapSnapshotAsVisualSvg } from "@/lib/svgExportEnrich";
 import { svgExportFootnote } from "@/lib/specParityUi";
+import { registerStageProbe } from "@/lib/captureHelpers";
+
+
+/** Draw a stage layer onto the w×h composite: 1:1 when sizes match, scaled otherwise (preset captures). */
+function drawLayer(ctx: CanvasRenderingContext2D, layer: CanvasImageSource & { width: number; height: number }, w: number, h: number): void {
+  if (layer.width === w && layer.height === h) ctx.drawImage(layer, 0, 0);
+  else ctx.drawImage(layer, 0, 0, w, h);
+}
 
 export type ChartExportState = {
   activeChart: ChartRecommendation | null;
@@ -64,6 +72,21 @@ export function useChartExport(ctx: UseChartExportArgs): void {
     setPngExportHandler, setSvgExportHandler, setSvgExportLabel, vegaSpec, savedChartVisualOverrides,
     exportStateRef, canvasRef, canvas2DRef, axesOverlayRef, focusLayerRef, cubeFrameRef,
   } = ctx;
+
+  // Let capture code size the "Current frame" export and see the on-chart footnote.
+  useEffect(
+    () =>
+      registerStageProbe({
+        cssSize: () => {
+          const c = canvas2DRef.current;
+          if (!c || c.width <= 0 || c.height <= 0) return null;
+          const dpr = stageDpr();
+          return { width: c.width / dpr, height: c.height / dpr };
+        },
+        footnoteText: () => exportStateRef.current.chartFootnoteText ?? null,
+      }),
+    [canvas2DRef, exportStateRef],
+  );
 
   useEffect(() => {
       setPngExportHandler(async (): Promise<Blob | null> => {
@@ -196,13 +219,13 @@ export function useChartExport(ctx: UseChartExportArgs): void {
               ctx.restore();
             } else {
               try {
-                ctx.drawImage(canvas2D, 0, 0);
+                drawLayer(ctx, canvas2D, w, h);
               } catch {
                 /* tainted / lost context */
               }
-              if (useWebGPU) {
+              if (useWebGPU && canvas.width > 0 && canvas.height > 0) {
                 try {
-                  ctx.drawImage(canvas, 0, 0);
+                  drawLayer(ctx, canvas, w, h);
                 } catch {
                   /* WebGPU readback can fail mid-resize */
                 }
@@ -210,7 +233,7 @@ export function useChartExport(ctx: UseChartExportArgs): void {
             }
             if (axesOverlay && axesOverlay.width > 0 && axesOverlay.height > 0) {
               try {
-                ctx.drawImage(axesOverlay, 0, 0);
+                drawLayer(ctx, axesOverlay, w, h);
               } catch {
                 /* ignore */
               }
@@ -218,37 +241,16 @@ export function useChartExport(ctx: UseChartExportArgs): void {
           }
           // Pinned readouts + focus rings: the highlighted story travels with the PNG.
           const focusLayer = focusLayerRef.current;
-          if (focusLayer && focusLayer.width === w && focusLayer.height === h) {
+          if (focusLayer && focusLayer.width > 0 && focusLayer.height > 0 && Math.abs(focusLayer.width / focusLayer.height - w / h) < 0.02) {
             try {
-              ctx.drawImage(focusLayer, 0, 0);
+              drawLayer(ctx, focusLayer, w, h);
             } catch {
               /* ignore */
             }
           }
           drawCanvasAnnotations(ctx, w, h, st.chartAnnotations[ac.id] ?? [], themeUi, { width: canvas2D.width / stageDpr(), height: canvas2D.height / stageDpr() }, { fontFamily: resolveChartFontFamily(overrides.fontFamily, st.appSettings.font, st.appSettings.faces), axisFontSize: overrides.axisFontSize });
-          // Attribution burn-in for platform / social PNG exports.
-          // When the canvas already has a source/time footnote, skip the burn-in bar.
-          if (st.socialExportTarget) {
-            const footnoteOnChart = Boolean(exportStateRef.current.chartFootnoteText);
-            if (!footnoteOnChart) {
-              const { drawExportBurnIn } = await import("@/lib/socialExport");
-              const { formatSourceFootnote, resolveDataProvenance } = await import("@/lib/dataProvenance");
-              const prov = resolveDataProvenance(st.selectedFile, {
-                loadedRows: st.sampleRows?.rows.length ?? null,
-                totalRows: st.sampleRows?.total_rows ?? st.selectedFile?.row_count ?? null,
-              });
-              const sourceLabel = prov
-                ? formatSourceFootnote(prov, "credit")
-                : st.selectedFile?.name ?? null;
-              drawExportBurnIn(ctx, w, h, {
-                burnIn: st.exportBurnIn,
-                sourceLabel,
-                themeText: themeUi.text,
-                themeMuted: themeUi.label,
-                themeBg: themeUi.bg,
-              });
-            }
-          }
+          // Attribution (source / time / handle / Loom mark) is not drawn here: capturePlatformPng
+          // reserves its own band under the chart instead of overlaying chart ink.
           return new Promise<Blob | null>((resolve) => {
             off.toBlob((blob) => resolve(blob), "image/png");
           });

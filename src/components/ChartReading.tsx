@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { ChartReading as Reading } from "@/lib/chartReading";
 import type { HitTarget } from "@/lib/chartTooltip";
 import { draftChartNarrative, isAiConfigured, type ChartNarrativeDraft } from "@/lib/aiProvider";
-import { copyTextToClipboard } from "@/lib/socialExport";
+import { copyTextToClipboard } from "@/lib/clipboardText";
 
 export function ChartReading({ reading, onShow, onTable, isPinned = () => false }: {
   reading: Reading;

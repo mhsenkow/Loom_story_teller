@@ -1,10 +1,13 @@
 // =================================================================
 // ShareSheet — one-tap "post this chart" flow
 // =================================================================
-// Phone: full-width bottom sheet. Tablet / desktop: wide stage with
-// preview + vertical action rail. PNG is warmed on Share tap
-// (sharePreviewCache) so the image is often ready when the sheet opens;
-// every image share-out uses that same blob.
+// Phone: bottom sheet whose primary button hands image + caption + link
+// to the system share sheet in one tap. Tablet / desktop: preview stage
+// beside an action rail. The preview shows the exact bytes that will be
+// uploaded: the 1200×627 link card (mock unfurl), the post image at the
+// chosen size, or the 9:16 story. Published links are remembered per
+// chart + options (shareHistory) so reopening never re-publishes, and
+// this device keeps the token that can delete the page.
 // =================================================================
 
 "use client";
@@ -13,11 +16,11 @@ import { handOffToNeoSpace } from "@/lib/neospaceShare";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoomStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
-import { getRecommendationReason } from "@/lib/recommendations";
 import {
+  blobToDataUrl,
   blueskyShareHref,
-  buildSocialCaption,
   composeStoryImage,
+  copyTextPromiseToClipboard,
   copyTextToClipboard,
   emailShareHref,
   INSTAGRAM_DIRECT_URL,
@@ -30,24 +33,24 @@ import {
   telegramShareHref,
   whatsappShareHref,
   xShareHref,
-  publishStoryToWorker,
   shareHeadline,
   slugifyFilename,
   threadsShareHref,
-  toLinkPreviewJpeg,
   type SocialPresetId,
 } from "@/lib/socialExport";
+import { deleteStoryFromWorker, publishStoryToWorker } from "@/lib/storyPublish";
 import { getThemeUiColors } from "@/lib/chartPalettes";
 import { downloadBlob, savedToast } from "@/lib/download";
-import { buildChartSharePageHtml } from "@/lib/dashboardMicrosite";
 import { isCapacitor, isDesktop, isNativeShell } from "@/lib/tauri";
-import { chartLinkFromState } from "@/lib/chartLink";
+import { chartLinkFromState, isLiveChartLink } from "@/lib/chartLink";
 import { currentChartShareUrl } from "./ChartLinkSync";
 import {
   buildShareDataSnapshot,
   chartEncodedColumnNames,
   defaultIncludeShareData,
+  isViewOnlyShare,
   shareIncludeDataDetail,
+  VIEW_ONLY_SHARE_NOTE,
 } from "@/lib/shareLineage";
 import { SpecParityBadge } from "@/components/detail/SpecParityBadge";
 import { getFocusableElements, trapTabKey } from "@/lib/focusTrap";
@@ -59,10 +62,29 @@ import {
   warmSharePreview,
 } from "@/lib/sharePreviewCache";
 import { specParityShareLine } from "@/lib/specParityUi";
+import { buildChartReading, readingTargetsFor } from "@/lib/chartReading";
+import {
+  buildShareAltText,
+  buildShareCaption,
+  buildShareInsight,
+  buildStoryPayload,
+  cleanSourceLabel,
+  postLengths,
+  postText,
+  shareDescription,
+  shareEmbedHtml,
+  shareMarkdown,
+  SHARE_ALT_SHORT_MAX,
+} from "@/lib/shareText";
+import { getSharedLink, putSharedLink, removeSharedLink, shareHistoryKey } from "@/lib/shareHistory";
+import { buildImageShareAttempts, shareWithFallback } from "@/lib/nativeExport";
 
-const CURRENT_FRAME: SocialPresetId = "current";
 /** Remembered Mastodon server (per device). */
 const MASTODON_SERVER_KEY = "loom-mastodon-server";
+/** Remembered "add #dataviz tags" choice. */
+const HASHTAGS_KEY = "loom-share-hashtags";
+/** Figure upload cap before it is re-encoded as JPEG. */
+const FIG_PNG_MAX_BYTES = 1_500_000;
 
 function readMastodonServer(): string | null {
   try {
@@ -72,9 +94,81 @@ function readMastodonServer(): string | null {
   }
 }
 
+function readHashtags(): boolean {
+  try {
+    return localStorage.getItem(HASHTAGS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Post-image sizes offered as chips (9:16 is the Story preview, framed in the safe band). */
+const SIZES: { id: SocialPresetId; label: string; hint: string }[] = [
+  { id: "current", label: "Original", hint: "As on screen" },
+  { id: "ig-square", label: "Square", hint: "1080×1080" },
+  { id: "ig-portrait", label: "Portrait 4:5", hint: "1080×1350" },
+  { id: "x-landscape", label: "Wide", hint: "1200×675" },
+];
+
+type PreviewMode = "card" | "post" | "story";
+const PREVIEW_MODES: { id: PreviewMode; label: string }[] = [
+  { id: "card", label: "Link card" },
+  { id: "post", label: "Post image" },
+  { id: "story", label: "Story" },
+];
+
 type InstagramKind = "post" | "story";
-/** A platform-sized image waiting for a fresh tap (iOS drops share() after a slow render). */
-type PendingImage = { kind: InstagramKind; blob: Blob; name: string; text: string };
+/** An image share waiting for a fresh tap (iOS drops share() after slow work). */
+type PendingShare = { label: string; data: ShareData[]; fallback?: () => Promise<void> };
+
+/** The 1200×627 card that unfurls on LinkedIn, Slack, iMessage, X… */
+type LinkCard = { blob: Blob; dataUrl: string; usedFallback: boolean };
+
+/** Re-encode a large PNG figure as JPEG q0.9 so the publish stays under the Worker cap. */
+async function figureForUpload(blob: Blob): Promise<string> {
+  if (blob.size <= FIG_PNG_MAX_BYTES) return blobToDataUrl(blob);
+  try {
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d")?.drawImage(bmp, 0, 0);
+    bmp.close();
+    return c.toDataURL("image/jpeg", 0.9);
+  } catch {
+    return blobToDataUrl(blob);
+  }
+}
+
+/**
+ * The 1200×627 link card: the chart repainted at card size with the headline,
+ * insight, source and date (linkCard.renderActiveLinkCard). No silent
+ * letterbox of the screen frame — a failed render shows Retry instead.
+ */
+async function buildLinkCard(opts: { headline: string; insight: string; source: string; date: Date }): Promise<LinkCard | null> {
+  try {
+    const { renderActiveLinkCard } = await import("@/lib/linkCard");
+    const card = await renderActiveLinkCard({ headline: opts.headline, insight: opts.insight || null, source: opts.source || null, date: opts.date });
+    return { blob: card.blob, dataUrl: card.dataUrl, usedFallback: card.usedFallback };
+  } catch {
+    return null;
+  }
+}
+
+/** Relative luminance check for a #rrggbb theme background. */
+function bgIsLight(hex: string): boolean {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex.trim());
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h!, 16) / 255);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5;
+}
+
+/** True on phones and in native shells, where the system share sheet is the best target. */
+function prefersSystemShare(desktopApp: boolean): boolean {
+  if (typeof window === "undefined" || desktopApp) return false;
+  if (isNativeShell()) return true;
+  return !!window.matchMedia?.("(pointer: coarse)").matches;
+}
 
 export function ShareSheet() {
   const open = useLoomStore((s) => s.shareSheetOpen);
@@ -89,14 +183,14 @@ function ShareSheetBody() {
     setChartTitleOverride,
     selectedFile,
     sampleRows,
-    aiSuggestionReason,
     exportBurnIn,
     setExportBurnIn,
     setShareSheetOpen,
     setPanelTab,
     panelOpen,
     togglePanel,
-    setToast
+    setToast,
+    theme,
   } = useLoomStore(
     useShallow((s) => ({
       activeChart: s.activeChart,
@@ -104,7 +198,6 @@ function ShareSheetBody() {
       setChartTitleOverride: s.setChartTitleOverride,
       selectedFile: s.selectedFile,
       sampleRows: s.sampleRows,
-      aiSuggestionReason: s.aiSuggestionReason,
       exportBurnIn: s.exportBurnIn,
       setExportBurnIn: s.setExportBurnIn,
       setShareSheetOpen: s.setShareSheetOpen,
@@ -112,6 +205,7 @@ function ShareSheetBody() {
       panelOpen: s.panelOpen,
       togglePanel: s.togglePanel,
       setToast: s.setToast,
+      theme: s.appSettings.theme,
     })),
   );
 
@@ -120,69 +214,60 @@ function ShareSheetBody() {
   const wide = shellMode !== "phone";
   const split = shellMode === "tablet" || shellMode === "desktop";
 
-  const presetId: SocialPresetId = CURRENT_FRAME;
+  /** Mac/Windows Tauri only — iPad app is not “desktop” for share labels / NeoSpace. */
+  const desktopApp = useMemo(isDesktop, []);
+  const nativeShell = useMemo(isNativeShell, []);
+  const systemFirst = useMemo(() => prefersSystemShare(desktopApp), [desktopApp]);
+  const canSystemShare = typeof navigator !== "undefined" && typeof navigator.share === "function" && !desktopApp;
+  const canCopyImage = typeof navigator !== "undefined" && typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
+  /** Capacitor has no external-URL opener, so the handoff would strand the user. */
+  const neoSpaceAvailable = useMemo(() => !desktopApp && !isCapacitor(), [desktopApp]);
+
+  const [sizeId, setSizeId] = useState<SocialPresetId>("current");
+  const [mode, setMode] = useState<PreviewMode>("card");
   const chartTitle = activeChart ? (chartTitleOverrides[activeChart.id] ?? activeChart.title) : "";
   const [draftTitle, setDraftTitle] = useState(chartTitle);
   const [blob, setBlob] = useState<Blob | null>(() => {
-    const key = sharePreviewKeyFromStore(presetId);
+    const key = sharePreviewKeyFromStore("current");
     return key ? peekSharePreview(key) : null;
   });
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(() => {
-    const key = sharePreviewKeyFromStore(presetId);
+    const key = sharePreviewKeyFromStore("current");
     return !(key && peekSharePreview(key));
   });
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [busy, setBusy] = useState<null | "share" | "neospace" | "instagram" | "seenu">(null);
+  const [card, setCard] = useState<LinkCard | null>(null);
+  const [cardState, setCardState] = useState<"idle" | "building" | "failed">("idle");
+  const [cardRetry, setCardRetry] = useState(0);
+  const [storyBlob, setStoryBlob] = useState<Blob | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | "share" | "neospace" | "instagram" | "seenu" | "system" | "delete">(null);
   /** After a desktop SeenU handoff: what landed, plus redo buttons. */
   const [seenuHelp, setSeenuHelp] = useState<{ saved: boolean; copied: boolean } | null>(null);
   const [instagramOpen, setInstagramOpen] = useState(false);
-  const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [pending, setPending] = useState<PendingShare | null>(null);
   const [mastodonServer, setMastodonServer] = useState<string | null>(readMastodonServer);
   const [mastodonAsk, setMastodonAsk] = useState(false);
   const [mastodonDraft, setMastodonDraft] = useState("");
   const [link, setLink] = useState<string | null>(null);
+  const [storyId, setStoryId] = useState<string | null>(null);
+  const [deleteToken, setDeleteToken] = useState<string | null>(null);
   const [destinations, setDestinations] = useState(false);
-  const [copied, setCopied] = useState<null | "caption" | "link">(null);
+  const [copied, setCopied] = useState<null | "caption" | "link" | "image" | "alt" | "markdown" | "embed">(null);
   const [includeData, setIncludeData] = useState(() => defaultIncludeShareData(selectedFile));
+  const [hashtags, setHashtags] = useState(readHashtags);
   const captureSeq = useRef(0);
+  const cardSeq = useRef(0);
   const previewChartSigRef = useRef<string | null>(null);
-  /** 1200×627 render for link cards (LinkedIn, X, Slack, iMessage…) — its own memo, not the one-slot preview cache. */
-  const linkCardRef = useRef<{ key: string; promise: Promise<Blob | null> } | null>(null);
-  /** 4:5 render for photo feeds (SeenU) — warmed once the destinations show so the tap stays a tap. */
+  /** Rendered post images per size, so flipping chips back is instant. */
+  const sizeBlobs = useRef(new Map<string, Blob>());
+  /** 4:5 render for photo feeds (Instagram, SeenU, story frame). */
   const portraitRef = useRef<{ key: string; promise: Promise<Blob | null> } | null>(null);
-  const portraitCapture = useCallback((): Promise<Blob | null> => {
-    const key = sharePreviewKeyFromStore("ig-portrait");
-    if (!key) return Promise.resolve(null);
-    if (portraitRef.current?.key === key) return portraitRef.current.promise;
-    const promise = import("@/lib/capturePlatformPng").then(({ capturePlatformPng }) =>
-      capturePlatformPng("ig-portrait", { supersample: useLoomStore.getState().exportSupersample === 2 ? 2 : 1 }),
-    );
-    portraitRef.current = { key, promise };
-    return promise;
-  }, []);
-  // Destinations are showing: render SeenU's 4:5 image next (captures run one at a time).
-  useEffect(() => {
-    if (destinations) void portraitCapture();
-  }, [destinations, portraitCapture]);
-  const linkCardCapture = useCallback((): Promise<Blob | null> => {
-    const key = sharePreviewKeyFromStore("linkedin-og");
-    if (!key) return Promise.resolve(null);
-    if (linkCardRef.current?.key === key) return linkCardRef.current.promise;
-    const promise = import("@/lib/capturePlatformPng").then(({ capturePlatformPng }) =>
-      capturePlatformPng("linkedin-og", { supersample: 1 }),
-    );
-    linkCardRef.current = { key, promise };
-    return promise;
-  }, []);
   const panelRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  /** Mac/Windows Tauri only — iPad app is not “desktop” for share labels / NeoSpace. */
-  const desktopApp = useMemo(isDesktop, []);
-  const nativeShell = useMemo(isNativeShell, []);
-  /** Capacitor has no external-URL opener, so the handoff would strand the user. */
-  const neoSpaceAvailable = useMemo(() => !desktopApp && !isCapacitor(), [desktopApp]);
+
   const close = useCallback(() => {
     setShareSheetOpen(false);
     returnFocusRef.current?.focus();
@@ -197,6 +282,60 @@ function ShareSheetBody() {
     setDraftTitle(chartTitle);
   }, [chartTitle]);
 
+  const portraitCapture = useCallback((): Promise<Blob | null> => {
+    const key = sharePreviewKeyFromStore("ig-portrait");
+    if (!key) return Promise.resolve(null);
+    if (portraitRef.current?.key === key) return portraitRef.current.promise;
+    const cached = sizeBlobs.current.get(key);
+    const promise = cached
+      ? Promise.resolve(cached)
+      : import("@/lib/capturePlatformPng").then(({ capturePlatformPng }) =>
+          capturePlatformPng("ig-portrait", { supersample: useLoomStore.getState().exportSupersample === 2 ? 2 : 1 }),
+        );
+    portraitRef.current = { key, promise };
+    return promise;
+  }, []);
+
+  // ---- Words: insight, caption, alt, source --------------------------------
+  const sourceLabel = useMemo(() => cleanSourceLabel(selectedFile), [selectedFile]);
+  const reading = useMemo(() => {
+    if (!activeChart) return null;
+    const hits = readingTargetsFor(activeChart);
+    return hits ? buildChartReading(activeChart, hits) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the frame is re-captured (paint done)
+  }, [activeChart, blob]);
+  const insight = useMemo(
+    () => buildShareInsight(activeChart, { reading, sample: sampleRows }),
+    [activeChart, reading, sampleRows],
+  );
+  const headline = useMemo(() => shareHeadline(chartTitle), [chartTitle]);
+  const autoCaption = useMemo(
+    () =>
+      activeChart
+        ? buildShareCaption({
+            insight,
+            title: chartTitle,
+            sourceLabel,
+            handle: exportBurnIn.includeHandle ? exportBurnIn.handleText : null,
+            hashtags,
+          })
+        : "",
+    [activeChart, insight, chartTitle, sourceLabel, exportBurnIn.includeHandle, exportBurnIn.handleText, hashtags],
+  );
+  const [captionDraft, setCaptionDraft] = useState<string | null>(null);
+  const caption = captionDraft ?? autoCaption;
+  const autoAlt = useMemo(
+    () => buildShareAltText(activeChart, reading, { title: chartTitle, sourceLabel, sample: sampleRows }),
+    [activeChart, reading, chartTitle, sourceLabel, sampleRows],
+  );
+  const [altDraft, setAltDraft] = useState<string | null>(null);
+  const altText = altDraft ?? autoAlt;
+  // A different chart starts from fresh words.
+  useEffect(() => {
+    setCaptionDraft(null);
+    setAltDraft(null);
+  }, [activeChart?.id]);
+
   const shareDataPreview = useMemo(() => {
     const chart = chartLinkFromState(useLoomStore.getState());
     const encoded = chartEncodedColumnNames(chart);
@@ -206,57 +345,69 @@ function ShareSheetBody() {
     return { rows, cols: cols.length, columnNames: cols };
   }, [sampleRows]);
 
-  const caption = useMemo(() => {
-    if (!activeChart) return "";
-    return buildSocialCaption({
-      title: chartTitle,
-      subtitle: activeChart.subtitle,
-      reason: aiSuggestionReason ?? getRecommendationReason(activeChart),
-      source: selectedFile?.name,
-      handle: exportBurnIn.includeHandle ? exportBurnIn.handleText : null,
-    });
-  }, [activeChart, chartTitle, aiSuggestionReason, selectedFile, exportBurnIn]);
-
   const [debouncedHandleText, setDebouncedHandleText] = useState(exportBurnIn.handleText);
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedHandleText(exportBurnIn.handleText), 250);
     return () => window.clearTimeout(t);
   }, [exportBurnIn.handleText]);
 
-  // Changing privacy / burn-in options invalidates any previously published URL
-  // so unchecking "Include data" can never share a stale data-bearing link.
-  useEffect(() => {
-    setLink(null);
+  // ---- Published link: reuse per chart + options ---------------------------
+  const historyKey = useMemo(() => {
+    const st = useLoomStore.getState();
+    const chart = chartLinkFromState(st);
+    return shareHistoryKey({
+      chartLink: chart ? JSON.stringify(chart) : `${activeChart?.id ?? ""}`,
+      title: chartTitle,
+      includeData,
+      burnIn: {
+        includeSource: exportBurnIn.includeSource,
+        includeTimestamp: exportBurnIn.includeTimestamp,
+        includeHandle: exportBurnIn.includeHandle,
+        handleText: exportBurnIn.includeHandle ? debouncedHandleText : "",
+        includeLoomMark: exportBurnIn.includeLoomMark,
+      },
+      preset: sizeId,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chart link is read from the store when the chart changes
   }, [
+    activeChart,
+    chartTitle,
     includeData,
     exportBurnIn.includeSource,
     exportBurnIn.includeTimestamp,
     exportBurnIn.includeHandle,
     debouncedHandleText,
     exportBurnIn.includeLoomMark,
+    sizeId,
+    sampleRows,
   ]);
+  // Changing privacy / burn-in options swaps to that option set's link (or none),
+  // so unchecking "Include data" can never share a stale data-bearing link.
+  useEffect(() => {
+    const prior = getSharedLink(historyKey);
+    setLink(prior?.url ?? null);
+    setStoryId(prior?.id ?? null);
+    setDeleteToken(prior?.deleteToken ?? null);
+  }, [historyKey]);
 
-  // Prefer warm cache; otherwise capture (and stash) for this key.
+  // ---- Post image at the chosen size ---------------------------------------
   useEffect(() => {
     if (!activeChart) return;
     const seq = ++captureSeq.current;
-    const key = sharePreviewKeyFromStore(presetId);
-    const cached = key ? peekSharePreview(key) : null;
+    const key = sharePreviewKeyFromStore(sizeId);
+    const cached = key ? (sizeBlobs.current.get(key) ?? peekSharePreview(key)) : null;
+    const sig = JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField]);
     if (cached) {
       setBlob(cached);
-      previewChartSigRef.current = activeChart
-        ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
-        : null;
+      previewChartSigRef.current = sig;
       setCapturing(false);
       setFailed(false);
       return;
     }
     setCapturing(true);
     setFailed(false);
-    // Keep the prior preview dimmed while this frame is grabbed again.
-    setLink(null);
     void (async () => {
-      const out = await warmSharePreview(presetId);
+      const out = await warmSharePreview(sizeId);
       if (seq !== captureSeq.current) return;
       setCapturing(false);
       if (!out) {
@@ -264,14 +415,13 @@ function ShareSheetBody() {
         setBlob(null);
         return;
       }
+      if (key) sizeBlobs.current.set(key, out);
       setBlob(out);
-      previewChartSigRef.current = activeChart
-        ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
-        : null;
+      previewChartSigRef.current = sig;
     })();
   }, [
     activeChart,
-    presetId,
+    sizeId,
     chartTitle,
     exportBurnIn.includeLoomMark,
     exportBurnIn.includeSource,
@@ -281,29 +431,64 @@ function ShareSheetBody() {
     retry,
   ]);
 
+  // ---- Link card: built when the sheet opens, not on Share -----------------
+  const cardDate = useMemo(() => new Date(), []);
+  const cardKey = `${sharePreviewKeyFromStore("linkedin-og") ?? ""}|${headline}|${insight}|${sourceLabel}|${theme}|${cardRetry}`;
+  const cardBuiltKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeChart) return;
+    // Captures run one at a time; let the visible frame finish first.
+    if (capturing || cardBuiltKey.current === cardKey) return;
+    cardBuiltKey.current = cardKey;
+    const seq = ++cardSeq.current;
+    setCardState("building");
+    void (async () => {
+      const built = await buildLinkCard({ headline, insight, source: sourceLabel, date: cardDate });
+      if (seq !== cardSeq.current) return;
+      setCard(built);
+      setCardState(built ? "idle" : "failed");
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cardKey carries the words, theme, render epoch and retry
+  }, [cardKey, capturing, activeChart]);
+
+  // ---- Story frame (9:16, chart inside the safe band) ----------------------
+  useEffect(() => {
+    if (mode !== "story" || storyBlob) return;
+    let live = true;
+    void (async () => {
+      const portrait = await portraitCapture().catch(() => null);
+      const composed = portrait ? await composeStoryImage(portrait) : null;
+      if (live) setStoryBlob(composed);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [mode, storyBlob, portraitCapture]);
+  useEffect(() => setStoryBlob(null), [activeChart, chartTitle, exportBurnIn]);
+
+  // Destinations are showing: render the 4:5 image next (captures run one at a time).
+  useEffect(() => {
+    if (destinations) void portraitCapture();
+  }, [destinations, portraitCapture]);
+
   const currentChartSig = activeChart
     ? JSON.stringify([activeChart.id, activeChart.kind, activeChart.xField, activeChart.yField, activeChart.colorField])
     : "";
-  const previewStale =
-    !!blob &&
-    previewChartSigRef.current != null &&
-    currentChartSig !== previewChartSigRef.current;
-  const socialPostChars = useMemo(() => {
-    const text = [caption.trim(), link ?? ""].filter(Boolean).join("\n\n");
-    return { text, len: text.length };
-  }, [caption, link]);
+  const previewStale = !!blob && previewChartSigRef.current != null && currentChartSig !== previewChartSigRef.current;
 
+  /** Image that Share…, Copy image and the system sheet send: the story frame in Story view, else the post image. */
+  const postBlob = mode === "story" && storyBlob ? storyBlob : blob;
+  /** What the preview pane shows — the exact bytes the matching action sends. */
+  const shownBlob = mode === "card" ? (card?.blob ?? null) : mode === "story" ? storyBlob : blob;
   useEffect(() => {
-    if (!blob) {
+    if (!shownBlob) {
       setPreviewUrl(null);
       return;
     }
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(shownBlob);
     setPreviewUrl(url);
-    // Once the visible frame is in, quietly render the link-card size so publishing doesn't wait.
-    void linkCardCapture();
     return () => URL.revokeObjectURL(url);
-  }, [blob, linkCardCapture]);
+  }, [shownBlob]);
 
   useEffect(() => {
     returnFocusRef.current = document.activeElement as HTMLElement | null;
@@ -327,7 +512,18 @@ function ShareSheetBody() {
     };
   }, [close]);
 
-  useEffect(() => () => void captureSeq.current++, []);
+  useEffect(
+    () => () => {
+      captureSeq.current++;
+      cardSeq.current++;
+    },
+    [],
+  );
+
+  const flash = (what: NonNullable<typeof copied>) => {
+    setCopied(what);
+    window.setTimeout(() => setCopied((c) => (c === what ? null : c)), 1800);
+  };
 
   const commitTitle = (): string => {
     if (!activeChart) return chartTitle;
@@ -340,7 +536,70 @@ function ShareSheetBody() {
     return next;
   };
 
-  const ensureLink = async (titleOverride?: string) => {
+  // ---- Publish -------------------------------------------------------------
+  const publishStory = async (titleOverride?: string) => {
+    if (!blob) return null;
+    const st = useLoomStore.getState();
+    const effectiveTitle = titleOverride ?? chartTitle;
+    if (!card) {
+      return { url: "", id: "", error: "The link card didn’t render — tap Retry on the preview, then share." };
+    }
+    const chart = chartLinkFromState(st);
+    const encodedCols = chartEncodedColumnNames(chart);
+    const snapshot = includeData
+      ? buildShareDataSnapshot({
+          sample: st.sampleRows,
+          file: st.selectedFile,
+          stats: st.columnStats,
+          chart,
+          columns: encodedCols.length ? encodedCols : null,
+        })
+      : null;
+    if (includeData && !snapshot) {
+      return {
+        url: "",
+        id: "",
+        error: "Include data is on but there’s no table to snapshot — load data or turn it off.",
+      };
+    }
+    const openUrl = currentChartShareUrl() ?? "";
+    const story = buildStoryPayload({
+      chart: activeChart,
+      title: effectiveTitle,
+      insight,
+      caption,
+      sourceLabel,
+      sourceUrl: st.selectedFile?.sourceHome ?? st.selectedFile?.sourceUrl ?? null,
+      reading,
+      sample: st.sampleRows,
+      openUrl,
+      liveUrl: chart && isLiveChartLink(chart) ? openUrl : null,
+      alt: altDraft,
+      theme: bgIsLight(getThemeUiColors(st.appSettings.theme).bg) ? "light" : "dark",
+    });
+    const published = await publishStoryToWorker({
+      story,
+      title: story.title,
+      ogImageDataUrl: card.dataUrl,
+      figImageDataUrl: await figureForUpload(blob),
+      data: snapshot ?? undefined,
+    });
+    if (includeData && published?.url && !published.hasData) {
+      return {
+        url: "",
+        id: "",
+        error: "The data snapshot didn’t store on the server — try again or publish image-only.",
+      };
+    }
+    if (published?.url) {
+      putSharedLink(historyKey, { id: published.id, url: published.url, deleteToken: published.deleteToken });
+      setStoryId(published.id);
+      setDeleteToken(published.deleteToken ?? null);
+    }
+    return published;
+  };
+
+  const ensureLink = async (titleOverride?: string): Promise<string | null> => {
     if (link) return link;
     const published = await publishStory(titleOverride);
     if (published?.url) {
@@ -364,88 +623,162 @@ function ShareSheetBody() {
     }
   };
 
-  const handleSave = async () => {
-    if (!blob) return;
+  const filename = (suffix = "") => `${slugifyFilename(chartTitle || "chart")}${suffix}.png`;
+
+  /** Phones / native shells: image + caption + link to the system share sheet, in this tap. */
+  const handleSystemShare = async () => {
+    const img = postBlob;
+    if (!img || busy) return;
     const effectiveTitle = commitTitle();
-    const effectiveFilename = `${slugifyFilename(effectiveTitle || "chart")}.png`;
-    const msg = savedToast(await downloadBlob(blob, effectiveFilename), "Image saved");
+    setDestinations(true);
+    const file = new File([img], filename(mode === "story" ? "-story" : ""), { type: img.type || "image/png" });
+    const send = async (url: string | null) => {
+      const data = buildImageShareAttempts({ file, title: headline, caption, url });
+      const outcome = await shareWithFallback(data);
+      if (outcome === "blocked") setPending({ label: "Send image, caption and link", data });
+      else if (outcome === "unsupported") {
+        const saved = await downloadBlob(img, file.name);
+        const text = postText(caption, url);
+        if (text) await copyTextToClipboard(text);
+        setToast(saved === "downloaded" || saved === "shared" ? "Image saved, caption and link copied" : "Caption and link copied");
+      }
+    };
+    if (link && effectiveTitle === chartTitle) {
+      await send(link);
+      return;
+    }
+    setBusy("system");
+    let url: string | null = null;
+    try {
+      url = await ensureLink(effectiveTitle);
+    } finally {
+      setBusy(null);
+    }
+    await send(url);
+  };
+
+  const sendPending = async () => {
+    const p = pending;
+    if (!p) return;
+    setPending(null);
+    const outcome = await shareWithFallback(p.data);
+    if (outcome === "blocked") setPending(p);
+    else if (outcome === "unsupported" && p.fallback) await p.fallback();
+  };
+
+  const handleSave = async () => {
+    const img = shownBlob ?? blob;
+    if (!img) return;
+    const effectiveTitle = commitTitle();
+    const suffix = mode === "card" ? "-link-card" : mode === "story" ? "-story" : sizeId === "current" ? "" : `-${sizeId}`;
+    const ext = img.type === "image/jpeg" ? "jpg" : "png";
+    const effectiveFilename = `${slugifyFilename(effectiveTitle || "chart")}${suffix}.${ext}`;
+    const msg = savedToast(await downloadBlob(img, effectiveFilename), "Image saved");
     if (msg) setToast(msg);
   };
 
   const handleCopyCaption = async () => {
     if (!caption) return;
-    if (await copyTextToClipboard(caption)) {
-      setCopied("caption");
-      window.setTimeout(() => setCopied(null), 1800);
-    } else {
-      setToast("Couldn’t reach the clipboard");
-    }
+    if (await copyTextToClipboard(caption)) flash("caption");
+    else setToast("Couldn’t reach the clipboard");
   };
 
-  const publishStory = async (titleOverride?: string) => {
-    if (!blob) return null;
-    const st = useLoomStore.getState();
-    const effectiveTitle = titleOverride ?? chartTitle;
-    const fill = getThemeUiColors(st.appSettings.theme).bg;
-    // Link cards are 1.91:1 — re-render the chart at 1200×627 rather than shrinking
-    // a tall frame into the middle of a wide card. Fall back to the visible frame.
-    const cardBlob = (await linkCardCapture().catch(() => null)) ?? blob;
-    const headline = shareHeadline(effectiveTitle, selectedFile?.name);
-    const image = await toLinkPreviewJpeg(cardBlob, {
-      fill,
-      title: headline,
-      source: selectedFile?.name,
+  const handleCopyAlt = async () => {
+    if (!altText) return;
+    if (await copyTextToClipboard(altText)) {
+      flash("alt");
+      setToast("Alt text copied — paste it into the image description");
+    } else setToast("Couldn’t reach the clipboard");
+  };
+
+  /** Copy link: always the clipboard (never the share sheet), publishing first if needed. */
+  const handleCopyLink = () => {
+    const effectiveTitle = commitTitle();
+    const p = link && effectiveTitle === chartTitle ? Promise.resolve(link) : ensureLink(effectiveTitle);
+    // Start the clipboard write inside this tap; the text arrives when the link does.
+    void copyTextPromiseToClipboard(p.then((u) => {
+      if (!u) throw new Error("no link");
+      return u;
+    })).then((ok) => {
+      if (ok) {
+        flash("link");
+        setToast("Link copied");
+      }
     });
-    const chart = chartLinkFromState(st);
-    const encodedCols = chartEncodedColumnNames(chart);
-    const snapshot = includeData
-      ? buildShareDataSnapshot({
-          sample: st.sampleRows,
-          file: st.selectedFile,
-          stats: st.columnStats,
-          chart,
-          columns: encodedCols.length ? encodedCols : null,
-        })
-      : null;
-    if (includeData && !snapshot) {
-      return {
-        url: "",
-        id: "",
-        error: "Include data is on but there’s no table to snapshot — load data or turn it off.",
-      };
+  };
+
+  /** Copy the post image (PNG) — ClipboardItem gets a promise inside the gesture. */
+  const handleCopyImage = (withLink = false) => {
+    const img = postBlob;
+    if (!canCopyImage || !img) {
+      setToast("This browser can’t copy images — use Save image");
+      return;
     }
-    const { publicLoomWebOrigin } = await import("@/lib/publicOrigin");
-    const html = buildChartSharePageHtml({
-      title: headline,
-      caption,
-      imageDataUrl: image,
-      sourceLabel: selectedFile?.name,
-      appUrl: publicLoomWebOrigin(),
-      openUrl: currentChartShareUrl(),
-      lineage: snapshot
-        ? {
-            capturedAt: snapshot.capturedAt,
-            rowCount: snapshot.rows.length,
-            totalRows: snapshot.totalRows,
-            truncated: snapshot.truncated,
-            columns: snapshot.columns,
+    const pngPromise: Promise<Blob> = Promise.resolve(img);
+    const items: Record<string, Promise<Blob>> = { "image/png": pngPromise };
+    if (withLink) {
+      const linkPromise = ensureLink();
+      const text = linkPromise.then((u) => new Blob([postText(caption, u)], { type: "text/plain" }));
+      const html = linkPromise.then(
+        (u) =>
+          new Blob(
+            [
+              `<p>${caption.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>${u ? `<p><a href="${u}">${u}</a></p>` : ""}`,
+            ],
+            { type: "text/html" },
+          ),
+      );
+      if (typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("text/html")) items["text/html"] = html;
+      items["text/plain"] = text;
+    }
+    let write: Promise<void>;
+    try {
+      write = navigator.clipboard.write([new ClipboardItem(items)]);
+    } catch (e) {
+      write = Promise.reject(e);
+    }
+    void write.then(
+      () => {
+        flash("image");
+        setToast(withLink ? "Image and link copied — paste into your post" : "Image copied");
+      },
+      async () => {
+        // Some browsers refuse mixed items: fall back to the image alone.
+        if (withLink) {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": pngPromise })]);
+            setToast("Image copied — the link didn’t fit on the clipboard with it");
+            return;
+          } catch {
+            /* fall through */
           }
-        : null,
-    });
-    const published = await publishStoryToWorker({
-      html,
-      title: headline,
-      ogImageDataUrl: image,
-      data: snapshot ?? undefined,
-    });
-    if (includeData && published?.url && !published.hasData) {
-      return {
-        url: "",
-        id: "",
-        error: "The data snapshot didn’t store on the server — try again or publish image-only.",
-      };
+        }
+        setToast("Couldn’t copy the image — use Save image");
+      },
+    );
+  };
+
+  const handleDeleteLink = async () => {
+    if (!storyId || busy) return;
+    setBusy("delete");
+    try {
+      let ok = false;
+      if (deleteToken) {
+        const r = await deleteStoryFromWorker(storyId, deleteToken).catch(() => ({ ok: false, error: undefined }));
+        ok = r.ok || r.error === "Already removed";
+        if (!ok) {
+          setToast(r.error ? `${r.error} — try again` : "Couldn’t delete the link — try again");
+          return;
+        }
+      }
+      removeSharedLink(storyId);
+      setLink(null);
+      setStoryId(null);
+      setDeleteToken(null);
+      setToast(ok ? "Link deleted — it no longer opens" : "Forgot this link here (no delete key on this device)");
+    } finally {
+      setBusy(null);
     }
-    return published;
   };
 
   const handlePostToNeoSpace = async () => {
@@ -457,43 +790,24 @@ function ShareSheetBody() {
     // iOS webviews can't open a second window; the handoff goes to Safari there.
     const child = nativeShell ? null : window.open("about:blank", "neospace_loom_share");
     try {
-      const published = await publishStory();
-      if (!published?.url) {
+      const storyUrl = link ?? (await publishStory())?.url;
+      if (!storyUrl) {
         child?.close();
-        setToast(published?.error || "Couldn’t publish the chart image — try again in a moment");
+        setToast("Couldn’t publish the chart image — try again in a moment");
         return;
       }
-      setLink(published.url);
-      const storyUrl = published.url;
-      const body = [caption.trim(), `\n${storyUrl}`].join("").trim();
+      setLink(storyUrl);
       if (!child) close();
       await handOffToNeoSpace(child, {
         storyUrl,
-        text: body,
-        image: { blob, name: `${slugifyFilename(chartTitle || "chart")}.png` },
+        text: postText(caption, storyUrl),
+        image: { blob, name: filename() },
       });
       if (!child) return;
-
       setToast("Opening NeoSpace with chart + lineage…");
       close();
     } finally {
       setBusy(null);
-    }
-  };
-
-  const handleShareLink = async () => {
-    if (!link) return;
-    if (typeof navigator.share === "function" && !desktopApp) {
-      try {
-        await navigator.share({ url: link, title: chartTitle, text: caption || chartTitle });
-        return;
-      } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-      }
-    }
-    if (await copyTextToClipboard(link)) {
-      setCopied("link");
-      window.setTimeout(() => setCopied(null), 1800);
     }
   };
 
@@ -510,19 +824,55 @@ function ShareSheetBody() {
     // iPad WKWebView hands _blank to Safari and often returns null anyway.
     const opened = window.open(href, "_blank", "noopener,noreferrer");
     if (opened) return true;
-    const { isCapacitor } = await import("@/lib/tauri");
     return isCapacitor();
   };
 
-  const openLinkedIn = () => {
+  /** LinkedIn link card: the share-offsite composer unfurls our og card; caption on the clipboard. */
+  const openLinkedInCard = () => {
     if (!link) return;
     void (async () => {
+      if (caption) await copyTextToClipboard(caption);
       const opened = await openExternal(linkedInShareHref(link));
-      void copyTextToClipboard(caption);
+      setToast(opened ? "LinkedIn opened — paste the caption above the link card" : "Couldn’t open LinkedIn — caption copied");
+    })();
+  };
+
+  /**
+   * LinkedIn image post. Phones: the system sheet with the 4:5 image (LinkedIn's
+   * app takes image + text). Desktop: copy the image, open the composer, paste.
+   */
+  const openLinkedInImage = () => {
+    if (!blob) return;
+    if (systemFirst && canSystemShare) {
+      void (async () => {
+        const img = (await portraitCapture().catch(() => null)) ?? blob;
+        const file = new File([img], filename("-linkedin"), { type: "image/png" });
+        const data = buildImageShareAttempts({ file, title: headline, caption, url: link });
+        const outcome = await shareWithFallback(data);
+        if (outcome === "blocked") setPending({ label: "Send the image to LinkedIn", data });
+      })();
+      return;
+    }
+    if (!canCopyImage) {
+      setToast("This browser can’t copy images — use Save image, then attach it in LinkedIn");
+      return;
+    }
+    const png = portraitCapture().then((b) => b ?? blob);
+    let write: Promise<void>;
+    try {
+      write = navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    } catch (e) {
+      write = Promise.reject(e);
+    }
+    void (async () => {
+      const ok = await write.then(() => true, () => false);
+      const opened = await openExternal("https://www.linkedin.com/feed/?shareActive=true");
       setToast(
-        opened
-          ? "LinkedIn opened — paste the caption above the chart card"
-          : "Couldn’t open LinkedIn — caption copied",
+        ok
+          ? opened
+            ? "Image copied — paste into the post, then add the caption"
+            : "Image copied — open LinkedIn and paste it into a post"
+          : "Couldn’t copy the image — use Save image, then attach it in LinkedIn",
       );
     })();
   };
@@ -556,9 +906,8 @@ function ShareSheetBody() {
 
   const openEmail = () => {
     if (!link) return;
-    const body = [caption.trim(), link].filter(Boolean).join("\n\n");
     void (async () => {
-      const opened = await openExternal(emailShareHref(chartTitle || "Chart", body));
+      const opened = await openExternal(emailShareHref(headline || "Chart", postText(caption, link)));
       setToast(opened ? "Mail opened with the caption and link" : "Couldn’t open Mail");
     })();
   };
@@ -567,14 +916,14 @@ function ShareSheetBody() {
    * Hand an image (plus text) to another app. Phones: the system share sheet,
    * where Instagram / SeenU appear as targets. Desktop app: Finder + clipboard.
    * Elsewhere: save the file, copy the text, open the site.
-   * Returns "retry" when the browser refused share() because the tap expired.
    */
   const shareImage = async (
     img: Blob,
     name: string,
     text: string,
     copy: { webUrl: string; desktop: string; saved: string },
-  ): Promise<"done" | "retry"> => {
+    label: string,
+  ): Promise<void> => {
     if (desktopApp) {
       if (text) await copyTextToClipboard(text);
       const { saveBinaryAndReveal, openExternalUrl } = await import("@/lib/tauri");
@@ -585,27 +934,20 @@ function ShareSheetBody() {
         /* Finder + clipboard still land the post */
       }
       setToast(path ? copy.desktop : "Text copied — save the image, then add it there");
-      return "done";
+      return;
     }
+    const fallback = async () => {
+      const outcome = await downloadBlob(img, name);
+      if (outcome === "cancelled") return;
+      if (text) await copyTextToClipboard(text);
+      if (outcome !== "unsupported") void openExternal(copy.webUrl);
+      setToast(outcome === "unsupported" ? "Couldn’t save the image on this device" : copy.saved);
+    };
     const file = new File([img], name, { type: "image/png" });
-    if (typeof navigator.share === "function") {
-      const data: ShareData = { files: [file], ...(text ? { text } : {}) };
-      if (!navigator.canShare || navigator.canShare(data)) {
-        try {
-          await navigator.share(data);
-          return "done";
-        } catch (e) {
-          if (e instanceof Error && e.name === "AbortError") return "done";
-          if (e instanceof Error && e.name === "NotAllowedError") return "retry";
-        }
-      }
-    }
-    const outcome = await downloadBlob(img, name);
-    if (outcome === "cancelled") return "done";
-    if (text) await copyTextToClipboard(text);
-    if (outcome !== "unsupported") void openExternal(copy.webUrl);
-    setToast(outcome === "unsupported" ? "Couldn’t save the image on this device" : copy.saved);
-    return "done";
+    const data: ShareData[] = [{ files: [file], ...(text ? { text } : {}) }];
+    const outcome = await shareWithFallback(data);
+    if (outcome === "blocked") setPending({ label, data, fallback });
+    else if (outcome === "unsupported") await fallback();
   };
 
   const instagramCopy: Record<InstagramKind, { webUrl: string; desktop: string; saved: string }> = {
@@ -626,42 +968,28 @@ function ShareSheetBody() {
     if (busy) return;
     setBusy("instagram");
     try {
-      const { capturePlatformPng } = await import("@/lib/capturePlatformPng");
-      const st = useLoomStore.getState();
       // Stories reuse the 4:5 render, framed inside the 9:16 safe band so
       // Instagram's top bar and reply field never cover the chart.
-      const rendered = await capturePlatformPng("ig-portrait", {
-        supersample: st.exportSupersample === 2 ? 2 : 1,
-      });
-      const img = rendered && kind === "story" ? await composeStoryImage(rendered) : rendered;
+      const rendered = await portraitCapture().catch(() => null);
+      const img = rendered && kind === "story" ? (storyBlob ?? (await composeStoryImage(rendered))) : rendered;
       if (!img) {
         setToast("Couldn’t render the Instagram image — try again");
         return;
       }
-      const slug = slugifyFilename(chartTitle || "chart");
-      const name = `${slug}-instagram-${kind}.png`;
+      const name = filename(`-instagram-${kind}`);
       // Stories can't carry caption text; the link goes on a link sticker instead.
       const text = kind === "post" ? caption.trim() : "";
       if (kind === "story" && link) await copyTextToClipboard(link);
-      const result = await shareImage(img, name, text, instagramCopy[kind]);
-      if (result === "retry") setPendingImage({ kind, blob: img, name, text });
+      await shareImage(img, name, text, instagramCopy[kind], `Send ${kind} image to Instagram`);
     } finally {
       setBusy(null);
     }
   };
 
-  const sendPendingImage = async () => {
-    const pending = pendingImage;
-    if (!pending) return;
-    setPendingImage(null);
-    await shareImage(pending.blob, pending.name, pending.text, instagramCopy[pending.kind]);
-  };
-
   /** Instagram messages take a link: system sheet on phones, the web inbox elsewhere. */
   const openInstagramMessage = async () => {
     if (!link) return;
-    const text = [caption.trim(), link].filter(Boolean).join("\n\n");
-    if (typeof navigator.share === "function" && !desktopApp) {
+    if (canSystemShare) {
       try {
         await navigator.share({ url: link, text: caption.trim() || chartTitle });
         return;
@@ -669,7 +997,7 @@ function ShareSheetBody() {
         if (e instanceof Error && e.name === "AbortError") return;
       }
     }
-    await copyTextToClipboard(text);
+    await copyTextToClipboard(postText(caption, link));
     const opened = await openExternal(INSTAGRAM_DIRECT_URL);
     setToast(opened ? "Instagram messages opened — the caption and link are copied to paste" : "Caption and link copied — paste them in an Instagram message");
   };
@@ -715,8 +1043,8 @@ function ShareSheetBody() {
     openMastodonOn(server);
   };
 
-  const seenuText = () => [caption.trim(), link ?? ""].filter(Boolean).join("\n\n");
-  const seenuFilename = `${slugifyFilename(chartTitle || "chart")}-seenu.png`;
+  const seenuText = () => postText(caption, link);
+  const seenuFilename = filename("-seenu");
   const copySeenuText = async () => {
     const ok = await copyTextToClipboard(seenuText());
     setToast(ok ? "Caption and link copied" : "Couldn’t reach the clipboard");
@@ -737,24 +1065,29 @@ function ShareSheetBody() {
    */
   const openSeenU = async () => {
     if (!blob || !link || busy) return;
-    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
     setBusy("seenu");
     try {
       const img = (await portraitCapture().catch(() => null)) ?? blob;
-      if (desktopApp || coarse) {
-        await shareImage(img, seenuFilename, seenuText(), {
-          webUrl: SEENU_URL,
-          desktop: "4:5 image in Finder, caption and link copied — post them on SeenU",
-          saved: "4:5 image saved, caption and link copied — post them on SeenU",
-        });
+      if (desktopApp || systemFirst) {
+        await shareImage(
+          img,
+          seenuFilename,
+          seenuText(),
+          {
+            webUrl: SEENU_URL,
+            desktop: "4:5 image in Finder, caption and link copied — post them on SeenU",
+            saved: "4:5 image saved, caption and link copied — post them on SeenU",
+          },
+          "Send the image to SeenU",
+        );
         if (desktopApp) setSeenuHelp({ saved: true, copied: true });
         return;
       }
       // Clipboard first, while this page still has focus; the new tab takes it.
-      const copied = await copyTextToClipboard(seenuText());
+      const copiedText = await copyTextToClipboard(seenuText());
       const outcome = await downloadBlob(img, seenuFilename);
       const saved = outcome !== "unsupported" && outcome !== "cancelled";
-      setSeenuHelp({ saved, copied });
+      setSeenuHelp({ saved, copied: copiedText });
       const opened = await openExternal(SEENU_URL);
       setToast(opened ? "SeenU opened — attach the image and paste your caption" : "Image and caption ready — open SeenU from the steps below");
     } finally {
@@ -768,26 +1101,37 @@ function ShareSheetBody() {
     if (!panelOpen) togglePanel();
   };
 
+  const lengths = useMemo(() => postLengths(caption, link), [caption, link]);
+  const description = useMemo(() => shareDescription(caption), [caption]);
+
   if (!activeChart) return null;
 
   const ready = !!blob && !capturing && !failed;
-  const primaryLabel = busy === "share" ? "Preparing link…" : "Share";
+  const cardReady = !!card && cardState !== "building";
+  const linkReady = Boolean(link) && busy !== "share" && busy !== "system";
+  const publishing = busy === "share" || busy === "system";
+  const host = (() => {
+    try {
+      return new URL(link ?? currentChartShareUrl() ?? "https://loom.ibm.io").host;
+    } catch {
+      return "loom.ibm.io";
+    }
+  })();
 
-  const overlayAlign =
-    shellMode === "phone" ? "items-end" : "items-center";
+  const overlayAlign = shellMode === "phone" ? "items-end" : "items-center";
   const panelShape =
     shellMode === "phone"
       ? "rounded-t-[var(--radius-lg)] max-h-[94dvh]"
       : shellMode === "tablet"
         ? "rounded-[var(--radius-lg)] max-h-[min(92dvh,58rem)] w-full max-w-[min(56rem,calc(100vw-1.25rem))]"
         : "rounded-[var(--radius-lg)] max-h-[min(90dvh,54rem)] w-full max-w-[min(68rem,calc(100vw-2rem))]";
-  const overlayPad =
-    shellMode === "phone" ? "p-0" : "p-2 sm:p-3";
-  const previewMaxH = shellMode === "phone"
-    ? "min(38dvh, 22rem)"
-    : shellMode === "tablet"
-      ? "min(62dvh, 34rem)"
-      : "min(66dvh, 38rem)";
+  const overlayPad = shellMode === "phone" ? "p-0" : "p-2 sm:p-3";
+  const previewMaxH = shellMode === "phone" ? "min(34dvh, 20rem)" : shellMode === "tablet" ? "min(52dvh, 30rem)" : "min(56dvh, 32rem)";
+
+  const segClass = (on: boolean) =>
+    `min-h-9 px-3 rounded-[var(--radius-md)] text-xs font-medium transition-colors ${on ? "bg-loom-elevated text-loom-text shadow-loom-sm" : "text-loom-muted hover:text-loom-text"}`;
+  const chipBase = "min-h-9 px-2.5 rounded-full border text-2xs leading-tight transition-colors flex flex-col items-center justify-center";
+
   const optionsBlock = (
     <div className="space-y-4">
       <label className="block">
@@ -807,13 +1151,91 @@ function ShareSheetBody() {
           aria-describedby="share-title-hint"
         />
         <span id="share-title-hint" className="mt-1 block text-2xs text-loom-muted leading-snug">
-          On the image and in the caption.
+          On the image, the link card and the caption.
         </span>
       </label>
 
-      <div className="space-y-2.5">
-        <div className="space-y-2 border-t border-loom-border/50 pt-2">
-          <span className="text-2xs font-medium text-loom-muted uppercase tracking-wider">Burn-in footer</span>
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="share-caption" className="text-2xs font-medium text-loom-muted uppercase tracking-wider">
+            Caption
+          </label>
+          <div className="flex items-center gap-3">
+            {captionDraft != null ? (
+              <button type="button" className="text-2xs text-loom-muted hover:text-loom-text min-h-8" onClick={() => setCaptionDraft(null)}>
+                Reset
+              </button>
+            ) : null}
+            <button type="button" onClick={handleCopyCaption} className="text-2xs text-loom-accent min-h-8">
+              {copied === "caption" ? "Caption copied" : "Copy caption"}
+            </button>
+          </div>
+        </div>
+        <textarea
+          id="share-caption"
+          className="loom-input w-full mt-1.5 text-sm leading-snug resize-y min-h-[5.5rem]"
+          value={caption}
+          rows={4}
+          onChange={(e) => setCaptionDraft(e.target.value)}
+          aria-describedby="share-caption-counts"
+        />
+        <div id="share-caption-counts" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-loom-muted" aria-live="polite">
+          {lengths
+            .filter((l) => l.network !== "LinkedIn" && l.network !== "Threads")
+            .map((l) => (
+              <span key={l.network} className={l.over ? "text-loom-warning-text font-medium" : undefined} title={l.shortened ? `${l.network} counts the link as 23 characters` : undefined}>
+                {l.network} {l.used}/{l.max}
+              </span>
+            ))}
+          <span>{link ? "incl. link" : "incl. a link (counted before it exists)"}</span>
+        </div>
+        <label className="mt-1.5 flex items-center gap-2 text-xs text-loom-text min-h-9 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hashtags}
+            onChange={(e) => {
+              setHashtags(e.target.checked);
+              try {
+                localStorage.setItem(HASHTAGS_KEY, e.target.checked ? "1" : "0");
+              } catch {
+                /* per-session only */
+              }
+            }}
+          />
+          <span>Add #dataviz tags</span>
+        </label>
+      </div>
+
+      <details className="group rounded-[var(--radius-md)] border border-loom-border/70 px-3 py-1.5">
+        <summary className="text-2xs font-medium text-loom-muted uppercase tracking-wider min-h-8 flex items-center justify-between cursor-pointer list-none">
+          Alt text
+          <span className="normal-case tracking-normal font-normal">{altText.length} chars · {altText.length > SHARE_ALT_SHORT_MAX ? `link card uses the first ${SHARE_ALT_SHORT_MAX}` : "fits everywhere"}</span>
+        </summary>
+        <textarea
+          aria-label="Alt text"
+          className="loom-input w-full mt-1 text-xs leading-snug resize-y min-h-[4.5rem]"
+          value={altText}
+          rows={4}
+          maxLength={1500}
+          onChange={(e) => setAltDraft(e.target.value)}
+        />
+        <div className="flex gap-3 py-1">
+          <button type="button" className="text-2xs text-loom-accent min-h-8" onClick={() => void handleCopyAlt()}>
+            {copied === "alt" ? "Alt text copied" : "Copy alt text"}
+          </button>
+          {altDraft != null ? (
+            <button type="button" className="text-2xs text-loom-muted hover:text-loom-text min-h-8" onClick={() => setAltDraft(null)}>
+              Reset
+            </button>
+          ) : null}
+        </div>
+      </details>
+
+      <details className="rounded-[var(--radius-md)] border border-loom-border/70 px-3 py-1.5">
+        <summary className="text-2xs font-medium text-loom-muted uppercase tracking-wider min-h-8 flex items-center cursor-pointer list-none">
+          Image footer and data
+        </summary>
+        <div className="space-y-1 pt-1">
           {(
             [
               ["includeSource", "Source (when no on-chart footnote)"],
@@ -842,112 +1264,151 @@ function ShareSheetBody() {
               onChange={(e) => setExportBurnIn((prev) => ({ ...prev, handleText: e.target.value }))}
             />
           )}
+          <label className="flex items-start gap-2.5 text-xs text-loom-text min-h-9 cursor-pointer border-t border-loom-border/50 pt-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={includeData}
+              disabled={shareDataPreview.rows === 0 || shareDataPreview.cols === 0}
+              onChange={(e) => setIncludeData(e.target.checked)}
+            />
+            <span>
+              Include data with public link
+              <span className="block text-2xs text-loom-muted mt-0.5 leading-snug">
+                {shareIncludeDataDetail({
+                  includeData,
+                  previewRows: shareDataPreview.rows,
+                  previewCols: shareDataPreview.cols,
+                  columnNames: shareDataPreview.columnNames,
+                  totalRows: sampleRows?.total_rows,
+                })}
+              </span>
+            </span>
+          </label>
         </div>
+      </details>
+    </div>
+  );
 
-        <label className="flex items-start gap-2.5 text-xs text-loom-text min-h-9 cursor-pointer">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={includeData}
-            disabled={shareDataPreview.rows === 0 || shareDataPreview.cols === 0}
-            onChange={(e) => setIncludeData(e.target.checked)}
-          />
-          <span>
-            Include data with public link
-            <span className="block text-2xs text-loom-muted mt-0.5 leading-snug">
-              {shareIncludeDataDetail({
-                includeData,
-                previewRows: shareDataPreview.rows,
-                previewCols: shareDataPreview.cols,
-                columnNames: shareDataPreview.columnNames,
-                totalRows: sampleRows?.total_rows,
-              })}
-            </span>
-          </span>
-        </label>
+  const unfurl = (
+    <figure
+      className="w-full max-w-[38rem] overflow-hidden rounded-[var(--radius-lg)] border border-loom-border bg-loom-surface shadow-loom-md"
+      aria-label="How the link unfurls"
+    >
+      <div className="relative w-full bg-loom-bg" style={{ aspectRatio: "1200 / 627" }}>
+        {previewUrl && mode === "card" ? (
+          // eslint-disable-next-line @next/next/no-img-element -- exact card bytes from a blob URL
+          <img src={previewUrl} alt={altText || headline} className="absolute inset-0 w-full h-full object-cover" />
+        ) : null}
+        {cardState === "building" ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-loom-surface/60" role="status" aria-live="polite">
+            <span className="w-6 h-6 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin" aria-hidden />
+            <span className="text-2xs text-loom-muted">Building the link card…</span>
+          </div>
+        ) : null}
       </div>
+      <figcaption className="px-3 py-2 border-t border-loom-border/70 bg-loom-elevated/40">
+        <p className="text-sm font-semibold text-loom-text leading-snug line-clamp-2">{shareHeadline(chartTitle)}</p>
+        {description ? <p className="text-2xs text-loom-muted leading-snug line-clamp-2 mt-0.5">{description}</p> : null}
+        <p className="text-2xs text-loom-muted uppercase tracking-wider mt-1">{host}</p>
+      </figcaption>
+    </figure>
+  );
 
-      <p className="text-2xs text-loom-muted flex flex-wrap gap-x-3 gap-y-1" aria-live="polite">
-        {[
-          { label: "X", max: 280 },
-          { label: "Bluesky", max: 300 },
-          { label: "Mastodon", max: 500 },
-        ].map(({ label, max }) => {
-          const over = socialPostChars.len > max;
-          return (
-            <span key={label} className={over ? "text-loom-warning-text" : undefined}>
-              {label} {socialPostChars.len}/{max}
-            </span>
-          );
-        })}
+  const previewBlock = (
+    <div className={`flex flex-col gap-2 ${split ? "h-full min-h-0" : ""}`}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="inline-flex rounded-[var(--radius-md)] bg-loom-bg/70 p-0.5" role="radiogroup" aria-label="Preview">
+          {PREVIEW_MODES.map((m) => (
+            <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => setMode(m.id)} className={segClass(mode === m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {mode === "post" ? (
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Image size">
+            {SIZES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={sizeId === s.id}
+                title={s.hint}
+                onClick={() => setSizeId(s.id)}
+                className={`${chipBase} ${sizeId === s.id ? "border-loom-accent text-loom-text bg-loom-accent/10" : "border-loom-border text-loom-muted hover:text-loom-text"}`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {previewStale && (
+        <p role="status" aria-live="polite" className="text-2xs text-loom-warning-text rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5">
+          Preview image is stale — the chart encoding changed since this PNG was captured.
+        </p>
+      )}
+      {mode === "card" && cardState === "failed" ? (
+        <div role="alert" className="text-2xs text-loom-warning-text rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5 flex items-center justify-between gap-2">
+          <span>Card fell back to screen frame — the link card didn’t render.</span>
+          <button type="button" className="text-loom-accent min-h-8 px-2 shrink-0" onClick={() => setCardRetry((n) => n + 1)}>
+            Retry
+          </button>
+        </div>
+      ) : card?.usedFallback && mode === "card" ? (
+        <div role="status" className="text-2xs text-loom-warning-text rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5 flex items-center justify-between gap-2">
+          <span>Card fell back to screen frame.</span>
+          <button type="button" className="text-loom-accent min-h-8 px-2 shrink-0" onClick={() => setCardRetry((n) => n + 1)}>
+            Retry
+          </button>
+        </div>
+      ) : null}
+      <div
+        className="relative flex-1 min-h-0 flex items-center justify-center rounded-[var(--radius-lg)] bg-loom-bg/80 p-3 sm:p-5"
+        style={{ minHeight: split ? "14rem" : "11rem", maxHeight: mode === "card" ? undefined : previewMaxH }}
+      >
+        {mode === "card" ? (
+          unfurl
+        ) : (
+          <div className="relative max-w-full max-h-full overflow-hidden rounded-[var(--radius-lg)] shadow-loom-md bg-loom-surface" aria-busy={capturing}>
+            {previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- canvas capture preview uses blob URLs
+              <img
+                src={previewUrl}
+                alt={altText || chartTitle || activeChart.title}
+                className={`block max-w-full object-contain transition-opacity ${capturing ? "opacity-45" : ""}`}
+                style={{ maxHeight: previewMaxH }}
+              />
+            ) : (
+              <div className="w-48 h-32" aria-hidden />
+            )}
+            {(capturing && mode === "post") || (mode === "story" && !storyBlob) ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-loom-surface/50" role="status" aria-live="polite">
+                <span className="w-6 h-6 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin" aria-hidden />
+                <span className="text-2xs text-loom-muted">{mode === "story" ? "Framing the story…" : blob ? "Resizing…" : "Grabbing this chart…"}</span>
+              </div>
+            ) : null}
+            {failed && !capturing && mode === "post" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-loom-surface">
+                <p className="text-xs text-loom-muted">Couldn’t render this chart.</p>
+                <button type="button" onClick={() => setRetry((n) => n + 1)} className="text-xs text-loom-accent min-h-9 px-3">
+                  Try again
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="px-1 text-2xs text-loom-muted text-center leading-snug">
+        {mode === "card"
+          ? "What LinkedIn, Slack, iMessage and X show for the link."
+          : mode === "story"
+            ? "9:16 with the chart inside the safe band — for Instagram, WhatsApp and Facebook stories."
+            : "The image people see in the post. Save image, Copy image and Share use this size."}
       </p>
     </div>
   );
 
-  const previewBlock = (
-    <div className={`flex flex-col ${split ? "h-full min-h-0" : ""}`}>
-      {previewStale && (
-        <p role="status" aria-live="polite" className="text-2xs text-loom-warning-text mb-2 rounded border border-loom-warning/35 bg-loom-warning/10 px-2 py-1.5">
-          Preview image is stale — the chart encoding changed since this PNG was captured.
-        </p>
-      )}
-      <div
-        className="relative flex-1 min-h-0 flex items-center justify-center rounded-[var(--radius-lg)] bg-loom-bg/80 p-4 sm:p-6"
-        style={{
-          minHeight: split ? "14rem" : "11rem",
-          maxHeight: previewMaxH,
-        }}
-      >
-        <div className="relative max-w-full max-h-full overflow-hidden rounded-[var(--radius-lg)] shadow-loom-md bg-loom-surface" aria-busy={capturing}>
-          {previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- canvas capture preview uses blob/data URLs
-            <img
-              src={previewUrl}
-              alt={chartTitle || activeChart.title}
-              className={`block max-w-full object-contain transition-opacity ${capturing ? "opacity-45" : ""}`}
-              style={{ maxHeight: previewMaxH }}
-            />
-          ) : (
-            <div className="w-48 h-32" aria-hidden />
-          )}
-          {capturing && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-loom-surface/50" role="status" aria-live="polite">
-              <span className="w-6 h-6 rounded-full border-2 border-loom-border border-t-loom-accent animate-spin" aria-hidden />
-              <span className="text-2xs text-loom-muted">
-                {blob ? "Updating title…" : "Grabbing this chart…"}
-              </span>
-            </div>
-          )}
-          {failed && !capturing && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-loom-surface">
-              <p className="text-xs text-loom-muted">Couldn’t render this chart.</p>
-              <button type="button" onClick={() => setRetry((n) => n + 1)} className="text-xs text-loom-accent min-h-9 px-3">
-                Try again
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-      {selectedFile?.name || caption ? (
-        <div className="mt-2 px-1 flex items-center justify-center gap-3 shrink-0 min-w-0">
-          {selectedFile?.name ? (
-            <p className="text-2xs text-loom-muted truncate">{selectedFile.name}</p>
-          ) : null}
-          {caption ? (
-            <button
-              type="button"
-              onClick={handleCopyCaption}
-              className="shrink-0 text-2xs text-loom-accent min-h-9 px-1"
-            >
-              {copied === "caption" ? "Caption copied" : "Copy caption"}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-
-  const linkReady = Boolean(link) && busy !== "share";
   const destClass =
     "w-full min-h-12 px-4 py-2 text-left hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col justify-center";
   const destCompactClass =
@@ -961,55 +1422,135 @@ function ShareSheetBody() {
       <span className="text-2xs text-loom-muted leading-snug">{hint}</span>
     </button>
   );
-  /** Big tile for the featured networks. */
-  const feature = ({ label, hint, onClick, disabled }: { label: string; hint: string; onClick: () => void; disabled?: boolean }) => (
+  /** Big tile for the featured destinations. */
+  const feature = ({ label, hint, onClick, disabled, span }: { label: string; hint: string; onClick: () => void; disabled?: boolean; span?: boolean }) => (
     <button
       key={label}
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="min-h-16 rounded-[var(--radius-lg)] border border-loom-border bg-loom-elevated/40 px-3 py-2.5 text-left hover:border-loom-accent/60 hover:bg-loom-elevated disabled:opacity-40 flex flex-col justify-center gap-0.5 transition-colors"
+      className={`min-h-16 rounded-[var(--radius-lg)] border px-3 py-2.5 text-left disabled:opacity-40 flex flex-col justify-center gap-0.5 transition-colors ${span ? "col-span-2 border-loom-accent/50 bg-loom-accent/10 hover:bg-loom-accent/15" : "border-loom-border bg-loom-elevated/40 hover:border-loom-accent/60 hover:bg-loom-elevated"}`}
     >
       <span className="text-sm font-semibold text-loom-text">{label}</span>
-      <span className="text-2xs text-loom-muted leading-snug truncate">{hint}</span>
+      <span className="text-2xs text-loom-muted leading-snug line-clamp-2">{hint}</span>
     </button>
   );
   const chipClass =
     "flex-1 min-h-11 rounded-[var(--radius-md)] border border-loom-border text-xs text-loom-text hover:bg-loom-elevated/60 disabled:opacity-40 flex flex-col items-center justify-center leading-tight";
+  const altChip = (
+    <button type="button" onClick={() => void handleCopyAlt()} className="text-2xs text-loom-accent min-h-8 px-1">
+      {copied === "alt" ? "Alt text copied" : "Copy alt text"}
+    </button>
+  );
   const imageVia = desktopApp ? "Saved to Finder" : "Share sheet";
+
+  const featuredTiles = [
+    canSystemShare
+      ? feature({ label: "Share…", hint: busy === "system" ? "Making the link…" : "Image, caption and link to any app", onClick: () => void handleSystemShare(), disabled: !ready || busy !== null, span: true })
+      : null,
+    canCopyImage
+      ? feature({ label: copied === "image" ? "Image copied" : "Copy image", hint: "Paste into any post", onClick: () => handleCopyImage(false), disabled: !ready })
+      : null,
+    feature({ label: "LinkedIn", hint: systemFirst ? "Image post · 4:5" : "Image post · paste", onClick: openLinkedInImage, disabled: !ready }),
+    feature({ label: "X", hint: "Caption + chart card", onClick: () => link && openLinkCard("X", xShareHref(caption, link)), disabled: !linkReady }),
+    feature({ label: "WhatsApp", hint: "Chat + chart card", onClick: () => link && openLinkCard("WhatsApp", whatsappShareHref(caption, link)), disabled: !linkReady }),
+  ].filter(Boolean);
 
   const destinationList = destinations ? (
     <div role="group" aria-label="Where to share">
-      {/* Featured: the open, people-first networks — then LinkedIn — then everywhere else. */}
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Featured">
-        {feature({ label: "Mastodon", hint: mastodonServer ? `On ${mastodonServer}` : "On your server", onClick: openMastodon, disabled: !linkReady })}
-        {feature({ label: "SeenU", hint: busy === "seenu" ? "Sizing the image…" : "Image + caption", onClick: () => void openSeenU(), disabled: !ready || !linkReady || busy !== null })}
-        {feature({ label: "Bluesky", hint: "Caption + chart card", onClick: openBluesky, disabled: !linkReady })}
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Featured">
+        {featuredTiles}
       </div>
-        {mastodonAsk ? (
-          <form
-            className="mt-2 px-3 py-2.5 flex gap-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveMastodonServer();
-            }}
-          >
-            <label className="sr-only" htmlFor="share-mastodon-server">Your Mastodon server</label>
-            <input
-              id="share-mastodon-server"
-              className="loom-input flex-1 min-w-0 text-sm"
-              placeholder="Your server, e.g. mastodon.social"
-              value={mastodonDraft}
-              onChange={(e) => setMastodonDraft(e.target.value)}
-              autoCapitalize="none"
-              autoCorrect="off"
-              inputMode="url"
-              enterKeyHint="go"
-              autoFocus
-            />
-            <button type="submit" className="loom-btn-primary min-h-10 px-3 text-sm rounded-[var(--radius-md)]">Post</button>
-          </form>
-        ) : null}
+      <div className="mt-2 rounded-[var(--radius-lg)] border border-loom-border overflow-hidden">
+        {dest({ label: "LinkedIn link card", hint: "The unfurl preview above · caption copied to paste", onClick: openLinkedInCard, disabled: !linkReady })}
+      </div>
+      {pending ? (
+        <button type="button" onClick={() => void sendPending()} className="loom-btn-primary mt-2 w-full min-h-11 text-sm rounded-[var(--radius-md)]">
+          {pending.label}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="mt-3 mb-1 px-1 w-full min-h-9 flex items-center justify-between text-2xs font-medium uppercase tracking-wider text-loom-muted hover:text-loom-text"
+        aria-expanded={moreOpen}
+        onClick={() => setMoreOpen((v) => !v)}
+      >
+        More places
+        <span aria-hidden>{moreOpen ? "▾" : "▸"}</span>
+      </button>
+      {moreOpen ? (
+        <div className="rounded-[var(--radius-lg)] border border-loom-border overflow-hidden grid grid-cols-2 [&>*]:border-loom-border/70 [&>*]:border-b [&>*:nth-child(odd)]:border-r">
+          {dest({ label: "Mastodon", hint: mastodonServer ? `On ${mastodonServer}` : "On your server", onClick: openMastodon, disabled: !linkReady, compact: true })}
+          {dest({ label: "SeenU", hint: busy === "seenu" ? "Sizing the image…" : "Image + caption", onClick: () => void openSeenU(), disabled: !ready || !linkReady || busy !== null, compact: true })}
+          {dest({ label: "Bluesky", hint: "Caption + chart card", onClick: openBluesky, disabled: !linkReady, compact: true })}
+          {dest({ label: "Threads", hint: "Caption + link", onClick: openThreads, disabled: !linkReady, compact: true })}
+          {dest({ label: "Instagram", hint: "Post, story or message", onClick: () => setInstagramOpen((v) => !v), disabled: !ready, expanded: instagramOpen, compact: true })}
+          {dest({ label: "Facebook", hint: "Chart card", onClick: openFacebook, disabled: !linkReady, compact: true })}
+          {instagramOpen ? (
+            <div className="col-span-2 px-3 py-2.5 space-y-2 bg-loom-bg/40">
+              <div className="flex gap-2" role="group" aria-label="Instagram format">
+                <button type="button" className={chipClass} disabled={!ready || busy !== null} onClick={() => void openInstagram("post")}>
+                  <span className="font-medium">Post</span>
+                  <span className="text-2xs text-loom-muted">4:5 · caption</span>
+                </button>
+                <button type="button" className={chipClass} disabled={!ready || busy !== null} onClick={() => void openInstagram("story")}>
+                  <span className="font-medium">Story</span>
+                  <span className="text-2xs text-loom-muted">9:16 · link sticker</span>
+                </button>
+                <button type="button" className={chipClass} disabled={!linkReady} onClick={() => void openInstagramMessage()}>
+                  <span className="font-medium">Message</span>
+                  <span className="text-2xs text-loom-muted">link + caption</span>
+                </button>
+              </div>
+              {busy === "instagram" ? (
+                <p className="text-2xs text-loom-muted" role="status">Sizing the image for Instagram…</p>
+              ) : (
+                <p className="text-2xs text-loom-muted leading-snug flex items-center justify-between gap-2">
+                  <span>
+                    {imageVia}
+                    {desktopApp ? "" : " → Instagram"}. {desktopApp ? "Stories post from the phone app." : "Pick Feed, Story or Message there."}
+                  </span>
+                  {altChip}
+                </p>
+              )}
+            </div>
+          ) : null}
+          {dest({ label: "Reddit", hint: "Link post + thumbnail", onClick: () => link && openLinkCard("Reddit", redditShareHref(headline, link), true), disabled: !linkReady, compact: true })}
+          {dest({ label: "Telegram", hint: "Chat + chart card", onClick: () => link && openLinkCard("Telegram", telegramShareHref(caption, link)), disabled: !linkReady, compact: true })}
+          {dest({ label: "Email", hint: "Caption + link", onClick: openEmail, disabled: !linkReady, compact: true })}
+          {canCopyImage
+            ? dest({ label: "Copy image + link", hint: "Rich paste for Docs, Slack, Notion", onClick: () => handleCopyImage(true), disabled: !ready, compact: true })
+            : null}
+          <div className="col-span-2 px-3 py-1 flex items-center justify-between gap-2 text-2xs text-loom-muted">
+            <span>Mastodon, SeenU and Instagram ask for an image description.</span>
+            {altChip}
+          </div>
+        </div>
+      ) : null}
+      {mastodonAsk ? (
+        <form
+          className="mt-2 px-3 py-2.5 flex gap-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveMastodonServer();
+          }}
+        >
+          <label className="sr-only" htmlFor="share-mastodon-server">Your Mastodon server</label>
+          <input
+            id="share-mastodon-server"
+            className="loom-input flex-1 min-w-0 text-sm"
+            placeholder="Your server, e.g. mastodon.social"
+            value={mastodonDraft}
+            onChange={(e) => setMastodonDraft(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            inputMode="url"
+            enterKeyHint="go"
+            autoFocus
+          />
+          <button type="submit" className="loom-btn-primary min-h-10 px-3 text-sm rounded-[var(--radius-md)]">Post</button>
+        </form>
+      ) : null}
       {seenuHelp ? (
         <div className="mt-2 rounded-[var(--radius-md)] border border-loom-border bg-loom-bg/40 px-3 py-2.5 text-2xs text-loom-muted leading-relaxed" role="status" aria-live="polite">
           <p className="text-loom-text font-medium mb-1">Finish on SeenU</p>
@@ -1019,99 +1560,63 @@ function ShareSheetBody() {
             <li>{seenuHelp.copied ? "Caption and link are copied." : "Copy the caption and link."}</li>
             <li>On SeenU, start a post, attach the image and paste.</li>
           </ol>
-          <div className="mt-2 flex gap-3">
+          <div className="mt-2 flex gap-3 flex-wrap">
             <button type="button" className="text-loom-accent min-h-8" onClick={() => void copySeenuText()}>Copy caption again</button>
             <button type="button" className="text-loom-accent min-h-8" onClick={() => void saveSeenuImage()}>Save image again</button>
+            {altChip}
             <a className="text-loom-accent min-h-8 inline-flex items-center" href={SEENU_URL} target="_blank" rel="noreferrer" aria-label="Open SeenU in a new tab">Open SeenU</a>
           </div>
         </div>
       ) : null}
-      <div className="mt-2 rounded-[var(--radius-lg)] border border-loom-border overflow-hidden">
-        {dest({ label: "LinkedIn", hint: "Chart card · caption copied to paste", onClick: openLinkedIn, disabled: !linkReady })}
-      </div>
-      <p className="mt-3 mb-1 px-1 text-2xs font-medium uppercase tracking-wider text-loom-muted">More places</p>
-      <div className="rounded-[var(--radius-lg)] border border-loom-border overflow-hidden grid grid-cols-2 [&>*]:border-loom-border/70 [&>*]:border-b [&>*:nth-child(odd)]:border-r">
-        {dest({ label: "X", hint: "Caption + chart card", onClick: () => link && openLinkCard("X", xShareHref(caption, link)), disabled: !linkReady, compact: true })}
-        {dest({ label: "Threads", hint: "Caption + link", onClick: openThreads, disabled: !linkReady, compact: true })}
-        {dest({
-          label: "Instagram",
-          hint: "Post, story or message",
-          onClick: () => setInstagramOpen((v) => !v),
-          disabled: !ready,
-          expanded: instagramOpen,
-          compact: true,
-        })}
-        {dest({ label: "Facebook", hint: "Chart card", onClick: openFacebook, disabled: !linkReady, compact: true })}
-        {instagramOpen ? (
-          <div className="col-span-2 px-3 py-2.5 space-y-2 bg-loom-bg/40">
-            <div className="flex gap-2" role="group" aria-label="Instagram format">
-              <button type="button" className={chipClass} disabled={!ready || busy !== null} onClick={() => void openInstagram("post")}>
-                <span className="font-medium">Post</span>
-                <span className="text-2xs text-loom-muted">4:5 · caption</span>
-              </button>
-              <button type="button" className={chipClass} disabled={!ready || busy !== null} onClick={() => void openInstagram("story")}>
-                <span className="font-medium">Story</span>
-                <span className="text-2xs text-loom-muted">9:16 · link sticker</span>
-              </button>
-              <button type="button" className={chipClass} disabled={!linkReady} onClick={() => void openInstagramMessage()}>
-                <span className="font-medium">Message</span>
-                <span className="text-2xs text-loom-muted">link + caption</span>
-              </button>
-            </div>
-            {busy === "instagram" ? (
-              <p className="text-2xs text-loom-muted" role="status">Sizing the image for Instagram…</p>
-            ) : pendingImage ? (
-              <button type="button" onClick={() => void sendPendingImage()} className="loom-btn-primary w-full min-h-11 text-sm rounded-[var(--radius-md)]">
-                Send {pendingImage.kind === "post" ? "post" : "story"} image to Instagram
-              </button>
-            ) : (
-              <p className="text-2xs text-loom-muted leading-snug">
-                {imageVia}{desktopApp ? "" : " → Instagram"}. {desktopApp ? "Stories post from the phone app." : "Pick Feed, Story or Message there."}
-              </p>
-            )}
-          </div>
-        ) : null}
-        {dest({ label: "Reddit", hint: "Link post + thumbnail", onClick: () => link && openLinkCard("Reddit", redditShareHref(shareHeadline(chartTitle, selectedFile?.name), link), true), disabled: !linkReady, compact: true })}
-        {dest({ label: "WhatsApp", hint: "Chat + chart card", onClick: () => link && openLinkCard("WhatsApp", whatsappShareHref(caption, link)), disabled: !linkReady, compact: true })}
-        {dest({ label: "Telegram", hint: "Chat + chart card", onClick: () => link && openLinkCard("Telegram", telegramShareHref(caption, link)), disabled: !linkReady, compact: true })}
-        {dest({ label: "Email", hint: "Caption + link", onClick: openEmail, disabled: !linkReady, compact: true })}
-      </div>
       <p className="mt-2 px-1 text-2xs text-loom-muted">
-        {link ? "Same chart. The link carries the picture and stays live for 90 days." : busy === "share" ? "Preparing the link…" : "The picture is ready. The link didn’t publish."}
+        {link ? "Same chart. The link carries the card and stays live for 90 days." : publishing ? "Preparing the link…" : "The picture is ready. The link didn’t publish."}
       </p>
-      <div className="flex items-center gap-3 px-1 flex-wrap">
+      <div className="flex items-center gap-x-3 gap-y-0 px-1 flex-wrap">
         {link ? (
           <>
-            <button type="button" onClick={handleShareLink} className="text-2xs text-loom-accent min-h-9 text-left">
+            <button type="button" onClick={handleCopyLink} className="text-2xs text-loom-accent min-h-9 text-left">
               {copied === "link" ? "Link copied" : "Copy link"}
             </button>
             <button
               type="button"
               onClick={() => {
-                const md = `[${caption || "Loom chart"}](${link})`;
-                void copyTextToClipboard(md).then((ok) => {
-                  if (ok) useLoomStore.getState().setToast("Copied Markdown link");
+                void copyTextToClipboard(shareMarkdown(headline, link)).then((ok) => {
+                  if (ok) {
+                    flash("markdown");
+                    setToast("Copied Markdown link");
+                  }
                 });
               }}
               className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
             >
-              Copy Markdown
+              {copied === "markdown" ? "Markdown copied" : "Copy Markdown"}
             </button>
             <button
               type="button"
               onClick={() => {
-                const safeTitle = (caption || "Loom chart").replace(/"/g, "&quot;");
-                const iframe = `<iframe src="${link}" title="${safeTitle}" width="800" height="500" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
-                void copyTextToClipboard(iframe).then((ok) => {
-                  if (ok) useLoomStore.getState().setToast("Copied embed snippet");
+                void copyTextToClipboard(shareEmbedHtml(link, altText.slice(0, SHARE_ALT_SHORT_MAX))).then((ok) => {
+                  if (ok) {
+                    flash("embed");
+                    setToast("Copied embed snippet — a linked image for blogs and docs");
+                  }
                 });
               }}
               className="text-2xs text-loom-muted hover:text-loom-text min-h-9 text-left"
             >
-              Copy embed
+              {copied === "embed" ? "Embed copied" : "Copy embed"}
             </button>
+            {storyId ? (
+              <button
+                type="button"
+                onClick={() => void handleDeleteLink()}
+                disabled={busy !== null}
+                className="text-2xs text-loom-muted hover:text-loom-danger min-h-9 ml-auto disabled:opacity-50"
+              >
+                {busy === "delete" ? "Deleting…" : "Delete link"}
+              </button>
+            ) : null}
           </>
-        ) : busy !== "share" ? (
+        ) : !publishing ? (
           <button type="button" onClick={handleShare} className="text-2xs text-loom-accent min-h-9 text-left">
             Try the link again
           </button>
@@ -1123,7 +1628,7 @@ function ShareSheetBody() {
               setMastodonDraft(mastodonServer);
               setMastodonAsk(true);
             }}
-            className="text-2xs text-loom-muted hover:text-loom-text min-h-9 ml-auto"
+            className="text-2xs text-loom-muted hover:text-loom-text min-h-9"
           >
             Change Mastodon server
           </button>
@@ -1132,17 +1637,46 @@ function ShareSheetBody() {
     </div>
   ) : null;
 
+  const primary = systemFirst && canSystemShare
+    ? { label: busy === "system" ? "Preparing…" : "Share…", onClick: () => void handleSystemShare() }
+    : { label: publishing ? "Preparing link…" : link ? "Share" : "Share", onClick: () => void handleShare() };
+
   const actionsRail = (
     <div className="flex flex-col gap-2" role="group" aria-label="Share actions">
       {!destinations ? (
-        <button
-          type="button"
-          onClick={handleShare}
-          disabled={!ready || busy !== null}
-          className="loom-btn-primary w-full min-h-12 text-sm font-semibold rounded-[var(--radius-lg)] disabled:opacity-50"
-        >
-          {primaryLabel}
-        </button>
+        <>
+          <p className="text-2xs text-loom-muted text-center" id="share-public-note">
+            {link ? "Reusing your public link · 90 days · anyone with the link" : "Public link · 90 days · anyone with the link"}
+          </p>
+          {includeData ? (
+            <p className="text-2xs text-loom-muted text-center" data-testid="share-data-note">
+              Includes the chart’s data rows · change under “Image footer and data”
+            </p>
+          ) : isViewOnlyShare({ file: selectedFile, includeData }) ? (
+            <p className="text-2xs text-loom-muted text-center" data-testid="share-view-only">
+              {VIEW_ONLY_SHARE_NOTE}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={primary.onClick}
+            disabled={!ready || !cardReady || busy !== null}
+            aria-describedby="share-public-note"
+            className="loom-btn-primary w-full min-h-12 text-sm font-semibold rounded-[var(--radius-lg)] disabled:opacity-50"
+          >
+            {primary.label}
+          </button>
+          {systemFirst && canSystemShare ? (
+            <button type="button" onClick={() => void handleShare()} disabled={!ready || !cardReady || busy !== null} className="text-xs text-loom-accent min-h-9 disabled:opacity-50">
+              More places…
+            </button>
+          ) : null}
+          {pending ? (
+            <button type="button" onClick={() => void sendPending()} className="loom-btn-primary w-full min-h-11 text-sm rounded-[var(--radius-md)]">
+              {pending.label}
+            </button>
+          ) : null}
+        </>
       ) : (
         destinationList
       )}
@@ -1150,11 +1684,21 @@ function ShareSheetBody() {
         <button
           type="button"
           onClick={handleSave}
-          disabled={!ready || busy !== null}
+          disabled={!(shownBlob ?? blob) || busy !== null}
           className="text-2xs text-loom-muted hover:text-loom-text min-h-9 disabled:opacity-50"
         >
           Save image
         </button>
+        {canCopyImage && !destinations ? (
+          <button type="button" onClick={() => handleCopyImage(false)} disabled={!ready} className="text-2xs text-loom-muted hover:text-loom-text min-h-9 disabled:opacity-50">
+            {copied === "image" ? "Image copied" : "Copy image"}
+          </button>
+        ) : null}
+        {!destinations ? (
+          <button type="button" onClick={handleCopyLink} disabled={!ready || !cardReady || publishing} className="text-2xs text-loom-muted hover:text-loom-text min-h-9 disabled:opacity-50">
+            {copied === "link" ? "Link copied" : "Copy link"}
+          </button>
+        ) : null}
         {neoSpaceAvailable ? (
           <button
             type="button"
@@ -1165,11 +1709,7 @@ function ShareSheetBody() {
             {busy === "neospace" ? "Sending…" : "NeoSpace"}
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={openMoreExports}
-          className="text-2xs text-loom-muted hover:text-loom-accent min-h-9"
-        >
+        <button type="button" onClick={openMoreExports} className="text-2xs text-loom-muted hover:text-loom-accent min-h-9">
           Other sizes…
         </button>
       </div>
@@ -1190,9 +1730,7 @@ function ShareSheetBody() {
         role="document"
         className={`bg-loom-surface border border-loom-border shadow-loom-lg animate-slide-up flex flex-col min-h-0 ${panelShape} ${wide ? "" : "w-full"}`}
         style={{
-          paddingBottom: keyboardInset > 0
-            ? `max(0.75rem, var(--safe-bottom), ${keyboardInset}px)`
-            : "max(0.75rem, var(--safe-bottom))",
+          paddingBottom: keyboardInset > 0 ? `max(0.75rem, var(--safe-bottom), ${keyboardInset}px)` : "max(0.75rem, var(--safe-bottom))",
         }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
@@ -1205,6 +1743,7 @@ function ShareSheetBody() {
             </h2>
             <p className="text-2xs text-loom-muted truncate mt-0.5" title={chartTitle || undefined}>
               {chartTitle || "Untitled chart"}
+              {sourceLabel ? ` · ${sourceLabel}` : ""}
             </p>
             <p className="text-2xs text-loom-muted leading-snug mt-1 flex flex-wrap items-center gap-2">
               <SpecParityBadge kind={activeChart.kind} />
@@ -1222,34 +1761,21 @@ function ShareSheetBody() {
         </div>
 
         {split ? (
-          <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1.2fr)_minmax(16.5rem,0.8fr)] gap-0 overflow-hidden">
-            <div className="min-h-0 overflow-hidden flex flex-col px-4 py-3 border-r border-loom-border/50">
-              {previewBlock}
-            </div>
-            {/* Options keep their height; the (long) destination list scrolls in the space left. */}
-            <div className="min-h-0 overflow-hidden flex flex-col gap-4 px-4 py-3">
-              <section className="shrink-0">
-                {optionsBlock}
-              </section>
-              <section className="mt-auto min-h-0 flex flex-col pt-3 border-t border-loom-border/60">
-                <div className="min-h-0 overflow-y-auto overscroll-contain pb-0.5 -mr-2 pr-2">
-                  {actionsRail}
-                </div>
-              </section>
+          <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1.2fr)_minmax(17rem,0.8fr)] gap-0 overflow-hidden">
+            <div className="min-h-0 overflow-hidden flex flex-col px-4 py-3 border-r border-loom-border/50">{previewBlock}</div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-4 px-4 py-3">
+              <section>{optionsBlock}</section>
+              <section className="mt-auto pt-3 border-t border-loom-border/60">{actionsRail}</section>
             </div>
           </div>
         ) : (
           <>
             <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
               {previewBlock}
-              <section>
-                {optionsBlock}
-              </section>
+              <section>{optionsBlock}</section>
             </div>
             {/* The destination list can be long: cap it so the preview stays visible above. */}
-            <div className="px-4 pt-3 shrink-0 border-t border-loom-border/60 max-h-[58dvh] overflow-y-auto overscroll-contain">
-              {actionsRail}
-            </div>
+            <div className="px-4 pt-3 shrink-0 border-t border-loom-border/60 max-h-[58dvh] overflow-y-auto overscroll-contain">{actionsRail}</div>
           </>
         )}
       </div>

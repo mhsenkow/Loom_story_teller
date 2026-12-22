@@ -8,7 +8,9 @@
 // lands in Chart; ChartLinkSync (rendered here) applies the chart once the
 // dataset is open and keeps the hash in sync afterwards.
 // `#story={id}` hydrates the published data snapshot from `/s/{id}.data`
-// so the chart the sender shared keeps the rows that built it.
+// so the chart the sender shared keeps the rows that built it. When there
+// is no snapshot, it falls back to the live `#chart=` link the story names.
+// Live `#chart=` links stamped with `t` get a "sender's view was from …" note.
 // =================================================================
 
 "use client";
@@ -18,7 +20,15 @@ import { useLoomStore } from "@/lib/store";
 import { shellModeFromWidth, sidebarOverlays as sidebarOverlaysMode } from "@/lib/shellLayout";
 import { getLastSession } from "@/lib/persist";
 import { decodeDiveLink } from "@/lib/dive";
-import { chartLinkDatasetLabel, decodeChartLink, isPortableChartLink, type ChartLink } from "@/lib/chartLink";
+import {
+  chartLinkCaptureNote,
+  chartLinkDatasetLabel,
+  decodeChartLink,
+  encodeChartLink,
+  isPortableChartLink,
+  type ChartLink,
+} from "@/lib/chartLink";
+import { apiUrl } from "@/lib/openDataCatalog";
 import { parseCsvToInspectResultAsync } from "@/lib/parseCsvAsync";
 import { WEB_VAULT_PATH } from "@/lib/webDataFolder";
 import {
@@ -37,7 +47,13 @@ import { ChartLinkSync } from "./ChartLinkSync";
 import { probeConnection } from "@/lib/connectionStatus";
 import { RECONNECTED_EVENT } from "./OfflineBanner";
 import { SOURCE_DEFS, SOURCE_EXPLORE_ROWS, SOURCE_BY_KIND, sourceKindFromPath } from "@/lib/sourceRegistry";
-import { parseShareDataSnapshot, sharedStoryPath, storyIdFromHash, storyIdFromSharedPath } from "@/lib/shareLineage";
+import {
+  liveChartLinkFromStoryMeta,
+  parseShareDataSnapshot,
+  sharedStoryPath,
+  storyIdFromHash,
+  storyIdFromSharedPath,
+} from "@/lib/shareLineage";
 import { feedHealthNote, loadFeedHealth } from "@/lib/sourceHealth";
 import { guessHomepageFromDataUrl } from "@/lib/dataProvenance";
 import { remoteCsvLoadPrompt } from "@/lib/webSharedLink";
@@ -92,7 +108,11 @@ export function WebSessionResume() {
       useLoomStore.setState({ chartLink, viewMode: "chart" });
     }
     if (isDesktop()) {
-      if (chartLink) waitForFileToast(chartLink);
+      if (chartLink) {
+        const note = chartLinkCaptureNote(chartLink);
+        if (note) useLoomStore.getState().setToast(note);
+        else waitForFileToast(chartLink);
+      }
       return;
     }
     const landView = link ? ("dive" as const) : ("chart" as const);
@@ -229,6 +249,7 @@ export function WebSessionResume() {
               shortlist: { type: "stream" },
               extra: landExtra(landView),
             });
+            noteLiveCapture(chartLink);
             return;
           }
 
@@ -253,6 +274,7 @@ export function WebSessionResume() {
             shortlist: { type: "source", kind: kind as SourceKind },
             extra: landExtra(landView),
           });
+          noteLiveCapture(chartLink);
         } catch {
           /* leave empty shell — Chart CTA still works */
           await feedDown();
@@ -303,12 +325,43 @@ export function WebSessionResume() {
   return <ChartLinkSync />;
 }
 
+/** A live link stamped with `t`: tell the recipient their redraw is today's feed. */
+function noteLiveCapture(link: ChartLink | null) {
+  const note = link ? chartLinkCaptureNote(link) : null;
+  if (note) useLoomStore.getState().setToast(note);
+}
+
+/**
+ * No snapshot for this story — reopen the live chart it was made from.
+ * Swap the hash to `#chart=…` and reload so the normal cold-open path runs
+ * (stream reconnect, demo data, remote CSV prompt…).
+ */
+function reopenLiveChart(link: ChartLink): void {
+  const hash = `#${encodeChartLink(link)}`;
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${hash}`);
+  window.location.reload();
+}
+
 /** Hydrate a published story’s data snapshot so the shared chart keeps its rows. */
 async function openSharedStory(storyId: string) {
   try {
-    const res = await fetch(`/s/${storyId}.data`);
+    // Absolute Worker URL inside Tauri / Capacitor (their origins have no /s/).
+    const res = await fetch(apiUrl(`/s/${storyId}.data`));
     if (!res.ok) {
-      useLoomStore.getState().setToast("Shared data expired or missing — try the live chart link instead");
+      const meta: unknown = await res.json().catch(() => null);
+      const live = liveChartLinkFromStoryMeta(meta);
+      if (live) {
+        useLoomStore.getState().setToast("Opening the live chart — this share didn’t include a data snapshot");
+        reopenLiveChart(live);
+        return;
+      }
+      useLoomStore
+        .getState()
+        .setToast(
+          res.status === 404
+            ? "This chart was shared as a picture — the data stayed with the sender (or the link is over 90 days old)"
+            : "Couldn’t load the shared data right now — try again in a moment",
+        );
       return;
     }
     const snap = parseShareDataSnapshot(await res.json());
@@ -384,7 +437,9 @@ function waitForFileToast(link: ChartLink) {
   if (isPortableChartLink(link)) return;
   useLoomStore
     .getState()
-    .setToast(`This shared chart uses ${chartLinkDatasetLabel(link)} — open that file and the chart appears`);
+    .setToast(
+      `This chart was made from ${chartLinkDatasetLabel(link)}, which stayed on the sender’s device — open your own copy and the chart appears`,
+    );
 }
 
 /** Refetch a catalog CSV (web:// with a source URL) and open it like Sidebar Explore. */

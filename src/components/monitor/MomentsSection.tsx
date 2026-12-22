@@ -10,7 +10,7 @@ import { useLoomStore } from "@/lib/store";
 import { MOMENT_THEME, momentSvg, momentText, type Moment } from "@/lib/monitoring/moments";
 import { downloadMomentPng, postMomentToNeoSpace, publishMoment } from "@/lib/monitoring/shareMoment";
 import { openMonitorChart } from "@/lib/monitoring/openChart";
-import { copyTextToClipboard } from "@/lib/socialExport";
+import { copyTextToClipboard } from "@/lib/clipboardText";
 import { isNativeShell } from "@/lib/tauri";
 
 function ago(t: number): string {

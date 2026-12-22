@@ -21,7 +21,7 @@ import { formatAxisValue } from "../../chartAxes";
 import { inkShadow, inkTint, mixColor, withAlpha } from "../../chartInk";
 import { fitTextEllipsis } from "../../chartLayout";
 import { groupSum } from "../../oddChartsRec";
-import { basePlot, fieldName, firstRowIndex, hitArc, hitRect, oddFont, percentLabel, type OddEnv } from "../oddShared";
+import { basePlot, cardLabelBudget, cardLabelPx, fieldName, firstRowIndex, hitArc, hitRect, notesSuppressed, oddFont, percentLabel, type OddEnv } from "../oddShared";
 import { artAggregate, artCap, artMeasureTitle, artRandom, hashString } from "./artShared";
 
 // ---- Artistic material constants (procedural tints, not UI colors) ---------
@@ -98,15 +98,17 @@ export function drawBakedPie(
   const notes: string[] = [];
   if (rest.length && !lumpRest) notes.push(`${rest.length} more not shown (Top ${cap})`);
   if (nonPositive > 0) notes.push(`${nonPositive} zero/negative ${nonPositive === 1 ? "category" : "categories"} left out`);
-  const fs = env.mini ? 0 : fontPx(oddFont(env, 12));
-  const footerH = env.mini ? 0 : fs + 10;
+  const card = !!env.card?.cardMode;
+  const fs = env.mini ? 0 : fontPx(oddFont(env, cardLabelPx(env, 12)));
+  const footerH = env.mini || notesSuppressed(env) ? 0 : fs + 10;
   let legendW = 0;
-  if (showLegend) legendW = pw > 420 ? Math.min(260, pw * 0.38) : 0;
+  // Link cards: the pie sits in a centred square and the recipe card takes the right side.
+  if (showLegend) legendW = card ? Math.max(0, (pw - Math.min(pw, ph)) / 2) : pw > 420 ? Math.min(260, pw * 0.38) : 0;
   const legendBelow = showLegend && legendW === 0;
   const legendRowH = fs + 9;
   const belowH = legendBelow ? Math.min(ph * 0.4, (Math.min(entries.length, 4) + 0.3) * legendRowH) : 0;
   const pieBox = {
-    left: plot.left,
+    left: plot.left + (card ? legendW : 0),
     top: plot.top,
     right: plot.right - legendW,
     bottom: plot.bottom - footerH - belowH,
@@ -292,7 +294,7 @@ export function drawBakedPie(
   // With the legend hidden, tags are the only place slice names appear, so they carry the name.
   const nameTags = !showLegend;
   if (env.opts.showDataLabels !== false || nameTags) {
-    ctx.font = oddFont(env, 12, 700);
+    ctx.font = oddFont(env, cardLabelPx(env, 12), 700);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     for (const s of slices) {
@@ -331,7 +333,7 @@ export function drawBakedPie(
     const maxRows = Math.max(1, Math.floor((legendBelow ? belowH : ph - footerH - 8) / legendRowH));
     const cols = legendBelow ? Math.max(1, Math.min(3, Math.floor(lw / 180))) : 1;
     const colW = lw / cols;
-    const capacity = maxRows * cols;
+    const capacity = Math.min(maxRows * cols, card ? cardLabelBudget(env) : Infinity);
     const list = slices.slice(0, entries.length > capacity ? capacity - 1 : capacity);
     // Vertically center a side legend next to the pie.
     const usedRows = Math.min(maxRows, Math.ceil((list.length + (entries.length > list.length ? 1 : 0)) / cols));
@@ -354,12 +356,12 @@ export function drawBakedPie(
       ctx.fill();
       ctx.globalAlpha = 1;
       const valTxt = `${formatAxisValue(s.value)} · ${percentLabel(s.share)}`;
-      ctx.font = oddFont(env, 12, 400);
+      ctx.font = oddFont(env, cardLabelPx(env, 12), 400);
       const vw = ctx.measureText(valTxt).width;
       ctx.fillStyle = env.ink.muted;
       ctx.textAlign = "right";
       ctx.fillText(valTxt, x + colW - 6, y);
-      ctx.font = oddFont(env, 12, 600);
+      ctx.font = oddFont(env, cardLabelPx(env, 12), 600);
       ctx.fillStyle = env.ink.text;
       ctx.textAlign = "left";
       const labelW = Math.max(10, colW - 6 - vw - sw * 2 - 14);
@@ -373,7 +375,7 @@ export function drawBakedPie(
       const i = list.length;
       const col = Math.floor(i / maxRows);
       const row = i % maxRows;
-      ctx.font = oddFont(env, 12, 400);
+      ctx.font = oddFont(env, cardLabelPx(env, 12), 400);
       ctx.fillStyle = env.ink.muted;
       ctx.textAlign = "left";
       ctx.fillText(`+${slices.length - list.length} more slices`, lx + col * colW + 4, y0 + row * legendRowH + legendRowH / 2);
@@ -381,6 +383,7 @@ export function drawBakedPie(
   }
 
   // ---- Footer: what the slices measure + honesty notes ------------------------
+  if (notesSuppressed(env)) return;
   ctx.font = oddFont(env, 11, 400);
   ctx.fillStyle = env.ink.muted;
   ctx.textAlign = "left";

@@ -33,6 +33,21 @@ export function toTime(v: unknown): number {
   return NaN;
 }
 
+/**
+ * Link-card / offscreen extras for odd, art and blob renderers. Absent on the
+ * live stage, so stage rendering never changes.
+ */
+export interface OddCardOpts {
+  /** Rendering for a 1200×627 share card: no placeholder text, fewer, larger labels. */
+  cardMode?: boolean;
+  /** Skip encoding captions / honesty footers (the card states them elsewhere). */
+  suppressNotes?: boolean;
+  /** Max data labels to draw (largest first). */
+  labelBudget?: number;
+  /** Minimum data-label font size, in the renderer's logical px. */
+  labelFontPx?: number;
+}
+
 export interface OddEnv {
   ink: ChartInk;
   font: string;
@@ -50,6 +65,25 @@ export interface OddEnv {
   symbols: MarkSymbols;
   /** opts.hits length when this render started (per-renderer cap). */
   hitStart: number;
+  /** Link-card extras; undefined on the live stage. */
+  card?: OddCardOpts;
+}
+
+/** True when footers / encoding notes should be skipped (link cards). */
+export function notesSuppressed(env: OddEnv): boolean {
+  return !!env.card?.suppressNotes;
+}
+
+/** Data-label font size: at least the card minimum when one is set. */
+export function cardLabelPx(env: OddEnv, size: number): number {
+  const min = env.card?.labelFontPx;
+  return min && Number.isFinite(min) ? Math.max(size, min) : size;
+}
+
+/** Label budget for card mode; Infinity on the live stage. */
+export function cardLabelBudget(env: OddEnv): number {
+  const n = env.card?.labelBudget;
+  return n != null && Number.isFinite(n) && n > 0 ? Math.round(n) : Infinity;
 }
 
 export function oddFont(env: OddEnv, size: number, weight: number | string = 400): string {
@@ -329,7 +363,7 @@ type FooterSpec = {
  * caption below. `height` is what to reserve; `draw(top)` paints.
  */
 export function layoutFooter(ctx: CanvasRenderingContext2D, env: OddEnv, spec: FooterSpec): { height: number; draw: (top: number) => void } {
-  if (env.mini) return { height: 0, draw: () => {} };
+  if (env.mini || notesSuppressed(env)) return { height: 0, draw: () => {} };
   // Legend → None hides keys; the caption still explains the encoding.
   if (env.opts.legendPosition === "none") spec = { caption: spec.caption };
   const left = env.pad * 0.5 + 4;

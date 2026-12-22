@@ -40,6 +40,26 @@ function discoverOpensNext(): boolean {
   );
 }
 
+/**
+ * Someone tapped a shared chart / story / dive (or a NeoSpace handoff):
+ * land them on that, not on a changelog. Leave the release unseen so it
+ * shows on their next ordinary visit.
+ */
+export function landingIsShared(): boolean {
+  const intent = resolveStartupIntent({
+    hash: window.location.hash,
+    hasDiscoverSeen: true,
+    hasLastSession: false,
+    neospaceHandoff: window.location.search.includes("neospace=1"),
+  });
+  return (
+    intent.kind === "shared-chart" ||
+    intent.kind === "shared-story" ||
+    intent.kind === "shared-dive" ||
+    intent.kind === "neospace-handoff"
+  );
+}
+
 function readStorage(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -96,6 +116,8 @@ export function WhatsNew() {
   useEffect(() => {
     const seen = readStorage(WHATS_NEW_SEEN_KEY);
     if (seen === LATEST_RELEASE_ID) return;
+    // A shared link opens the chart itself — no modal over it, and don't mark seen.
+    if (landingIsShared()) return;
     if (!seen && !HAD_HISTORY_AT_LOAD) {
       markSeen(); // first visit: skip the changelog, go straight to discover
       return;

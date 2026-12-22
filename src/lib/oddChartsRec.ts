@@ -153,6 +153,8 @@ export const ODD_NON_CARTESIAN = new Set<string>([
 ]);
 
 export interface OddRenderOpts {
+  /** Stage plot rect (picture kinds get asymmetric bounds from chartSpace.pictureKindPlotBounds). */
+  plotBounds?: { left: number; top: number; right: number; bottom: number };
   /** Category sort order for categorical odd charts (pyramid). */
   sortOrder?: import("./recs/types").ChartSortOrder | null;
   axisStyle?: string;

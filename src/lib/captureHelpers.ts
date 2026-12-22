@@ -118,3 +118,56 @@ export function truncateTextToWidth(
   }
   return text.slice(0, lo).trimEnd() + ell;
 }
+
+// ---- Stage probe ---------------------------------------------------------
+// The mounted chart stage registers how big it is (CSS px) and what its
+// on-canvas footnote says, so capture code can size the "current" frame and
+// decide which burn-in parts the image still needs — without DOM queries.
+
+export type StageProbe = {
+  /** Current stage size in CSS pixels (null while unmounted / unsized). */
+  cssSize: () => { width: number; height: number } | null;
+  /** Footnote text painted on the chart (source / time lines), if any. */
+  footnoteText: () => string | null;
+};
+
+let stageProbe: StageProbe | null = null;
+
+/** Called by the chart stage (useChartExport); returns an unregister fn. */
+export function registerStageProbe(probe: StageProbe): () => void {
+  stageProbe = probe;
+  return () => {
+    if (stageProbe === probe) stageProbe = null;
+  };
+}
+
+export function currentStageCssSize(): { width: number; height: number } | null {
+  try {
+    const s = stageProbe?.cssSize() ?? null;
+    return s && s.width > 0 && s.height > 0 ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function currentStageFootnoteText(): string | null {
+  try {
+    return stageProbe?.footnoteText() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Load a PNG/JPEG blob into a drawable bitmap (ImageBitmap where available). */
+export async function blobToDrawable(blob: Blob): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === "function") return createImageBitmap(blob);
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
