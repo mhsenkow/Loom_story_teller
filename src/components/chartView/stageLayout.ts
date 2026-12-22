@@ -91,8 +91,6 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
   const {
     kind,
     rowField,
-    width,
-    heightFull,
     hasInfoBand,
     chromeInfoBand,
     opts,
@@ -102,11 +100,14 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
     exportPresetHeight,
   } = input;
 
+  const width = Number.isFinite(input.width) ? Math.max(0, input.width) : 0;
+  const heightFull = Number.isFinite(input.heightFull) ? Math.max(0, input.heightFull) : 0;
   const compactChrome = stageCompactChrome(exportPresetHeight);
   const infoBandOn = hasInfoBand;
   const chromeBand = chromeInfoBand ?? "footer";
-  const footBand =
+  const rawFootBand =
     infoBandOn && chromeBand === "footer" ? (compactChrome ? FOOTNOTE_BAND_COMPACT_PX : FOOTNOTE_BAND_PX) : 0;
+  const footBand = rawFootBand > 0 ? Math.min(rawFootBand, Math.floor(heightFull * 0.4)) : 0;
   const height = Math.max(0, heightFull - footBand);
 
   const padArgs = {
@@ -124,22 +125,36 @@ export function computeStageLayout(input: StageLayoutInput): StageLayout {
     chromeInfoBand: chromeBand,
   };
 
-  const basePadPx = resolveChartPad(padArgs);
+  const rawBasePad = resolveChartPad(padArgs);
+  const maxSafePad = Math.floor(Math.min(width, height) / 2);
+  const basePadPx = Math.min(rawBasePad, maxSafePad);
   // Compact chrome has no subtitle, so the title never needs the wrap lift.
   const titleWrapPx =
     compactChrome || height < MIN_WRAPPED_TITLE_HEIGHT || !measureTitleWrapPx ? 0 : measureTitleWrapPx(basePadPx);
-  const pad = titleWrapPx ? resolveChartPad({ ...padArgs, titleWrapPx }) : basePadPx;
+  const pad = Math.min(
+    titleWrapPx ? resolveChartPad({ ...padArgs, titleWrapPx }) : basePadPx,
+    maxSafePad,
+  );
+
+  const clampBounds = (b: StageLayout["plotBounds"]): StageLayout["plotBounds"] => {
+    if (!b) return undefined;
+    const left = Math.max(0, Math.min(b.left, width));
+    const top = Math.max(0, Math.min(b.top, height));
+    const right = Math.max(left, Math.min(b.right, width));
+    const bottom = Math.max(top, Math.min(b.bottom, height));
+    return { left, top, right, bottom };
+  };
 
   let plotBounds: StageLayout["plotBounds"];
   let lineEndLabels: boolean | undefined;
   if (ARRANGE_PLOT_KINDS.has(kind) && !rowField) {
     const arranged = arrangementPlot(width, height, visualOverrides);
-    plotBounds = arranged ?? automaticPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse);
+    plotBounds = clampBounds(arranged ?? automaticPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse));
     lineEndLabels = !arranged;
   } else {
     // Picture kinds: title band on top, footnote band below, small side gutters.
     const arranged = arrangementPlot(width, height, visualOverrides);
-    plotBounds = arranged ?? pictureKindPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse);
+    plotBounds = clampBounds(arranged ?? pictureKindPlotBounds({ ...padArgs, titleWrapPx }, visualOverrides.spaceUse));
   }
 
   return {
@@ -176,30 +191,31 @@ export interface StageChromeLayoutInput {
 /** Build the unified chrome hit/arrangement layout from computed stage geometry and renderer output. */
 export function buildStageChromeLayout(input: StageChromeLayoutInput): ChartChromeLayout {
   const { width, height, pad, plotBounds, scaleRect, useFacets, visualOverrides, legendRect } = input;
-  const actualPlot =
-    !useFacets && scaleRect
-      ? scaleRect
-      : (plotBounds ?? { left: pad, top: pad, right: width - pad, bottom: height - pad });
-  const editPlot = plotBounds ?? { left: pad, top: pad, right: width - pad, bottom: height - pad };
+  const safeW = Number.isFinite(width) ? Math.max(0, width) : 0;
+  const safeH = Number.isFinite(height) ? Math.max(0, height) : 0;
+  const safePad = Math.max(0, Math.min(Number.isFinite(pad) ? pad : 0, Math.floor(Math.min(safeW, safeH) / 2)));
+  const fallback = { left: safePad, top: safePad, right: safeW - safePad, bottom: safeH - safePad };
+  const actualPlot = !useFacets && scaleRect ? scaleRect : (plotBounds ?? fallback);
+  const editPlot = plotBounds ?? fallback;
   return {
     plot: {
       x: actualPlot.left,
       y: actualPlot.top,
-      w: actualPlot.right - actualPlot.left,
-      h: actualPlot.bottom - actualPlot.top,
+      w: Math.max(0, actualPlot.right - actualPlot.left),
+      h: Math.max(0, actualPlot.bottom - actualPlot.top),
     },
     plotEdit: {
       x: editPlot.left,
       y: editPlot.top,
-      w: editPlot.right - editPlot.left,
-      h: editPlot.bottom - editPlot.top,
+      w: Math.max(0, editPlot.right - editPlot.left),
+      h: Math.max(0, editPlot.bottom - editPlot.top),
     },
-    title: titleArrangementRect(width, height, pad, visualOverrides),
+    title: titleArrangementRect(safeW, safeH, safePad, visualOverrides),
     legend: legendRect
-      ? { x: legendRect.x, y: legendRect.y, w: legendRect.w, h: legendRect.h }
+      ? { x: legendRect.x, y: legendRect.y, w: Math.max(0, legendRect.w), h: Math.max(0, legendRect.h) }
       : null,
     legendSwatches: legendRect?.swatches,
-    xAxis: { x: pad, y: height - pad, w: Math.max(0, width - 2 * pad), h: pad },
-    yAxis: { x: 0, y: pad, w: pad, h: Math.max(0, height - 2 * pad) },
+    xAxis: { x: safePad, y: Math.max(0, safeH - safePad), w: Math.max(0, safeW - 2 * safePad), h: safePad },
+    yAxis: { x: 0, y: safePad, w: safePad, h: Math.max(0, safeH - 2 * safePad) },
   };
 }

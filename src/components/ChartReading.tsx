@@ -28,24 +28,37 @@ export function ChartReading({ reading, onShow, onTable, isPinned = () => false 
 
   return (
     <details className="loom-chart-reading group shrink-0 border-b border-loom-border bg-loom-surface text-loom-text max-h-[40%] overflow-auto">
-      <summary className="cursor-pointer px-3 py-2 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent">
-        <span className="font-semibold text-loom-accent mr-2">At a glance</span>
-        <span>{reading.headline}</span>
+      <summary className="cursor-pointer list-none flex items-baseline gap-2 px-3 py-2 text-xs leading-relaxed rounded-sm hover:bg-loom-elevated/60 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-loom-accent">
+        <span aria-hidden="true" className="text-2xs text-loom-muted transition-transform duration-150 group-open:rotate-90 shrink-0">▸</span>
+        <span className="font-semibold text-loom-accent shrink-0">At a glance</span>
+        <span className="min-w-0">{reading.headline}</span>
       </summary>
-      <div className="px-3 pb-3 space-y-2.5">
+      <div className="px-3 pb-3 pt-0.5 space-y-2.5">
         <p className="text-xs leading-relaxed text-loom-muted">{reading.guide}</p>
-        <div className="flex flex-wrap gap-2">
-          {reading.facts.map((fact, index) => (
-            <button key={`${fact.title}-${index}`} type="button" onClick={() => onShow(fact.hit)}
-              className="flex-1 min-w-[8rem] text-left rounded-lg border border-loom-border bg-loom-elevated px-3 py-2 hover:border-loom-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent"
-              aria-pressed={isPinned(fact.hit)}
-              aria-label={`${isPinned(fact.hit) ? "Unpin" : "Pin"} ${fact.title.toLowerCase()}: ${fact.label}, ${fact.value}`}>
-              <span className="block text-2xs text-loom-muted">{fact.title}</span>
-              <span className="block text-lg font-semibold tabular-nums leading-snug">{fact.value}</span>
-              <span className="block text-xs break-words">{fact.label}</span>
-              <span className="block mt-1 text-2xs text-loom-accent">{isPinned(fact.hit) ? "Pinned · tap to remove" : "Pin on chart"}</span>
-            </button>
-          ))}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
+          {reading.facts.map((fact, index) => {
+            const pinned = isPinned(fact.hit);
+            return (
+              <button key={`${fact.title}-${index}`} type="button" onClick={() => onShow(fact.hit)}
+                className={`text-left rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-loom-accent ${
+                  pinned
+                    ? "border-loom-accent bg-loom-accent/10 shadow-sm"
+                    : "border-loom-border bg-loom-elevated hover:border-loom-accent/70 hover:bg-loom-elevated/90"
+                }`}
+                aria-pressed={pinned}
+                aria-label={`${pinned ? "Unpin" : "Pin"} ${fact.title.toLowerCase()}: ${fact.label}, ${fact.value}`}>
+                <span className="flex items-center justify-between gap-1.5">
+                  <span className="text-2xs text-loom-muted truncate">{fact.title}</span>
+                  <span className={`shrink-0 text-2xs px-1.5 py-px rounded-full font-medium ${pinned ? "bg-loom-accent text-loom-surface" : "bg-loom-surface text-loom-muted border border-loom-border/70"}`}>
+                    {pinned ? "Pinned" : "Pin"}
+                  </span>
+                </span>
+                <span className="block mt-0.5 text-base font-semibold tabular-nums leading-snug text-loom-text">{fact.value}</span>
+                <span className="block text-xs text-loom-label break-words leading-tight">{fact.label}</span>
+                <span className="sr-only">{pinned ? "Pinned · tap to remove" : "Pin on chart"}</span>
+              </button>
+            );
+          })}
         </div>
         {draft && (
           <div className="rounded-lg border border-loom-accent/40 bg-loom-elevated p-2.5 space-y-1.5">

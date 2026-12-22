@@ -433,7 +433,7 @@ export function ChartCard({
     >
       <div
         ref={containerRef}
-        className={`relative w-full loom-plot-surface ${
+        className={`relative w-full overflow-hidden loom-plot-surface ${
           hero
             ? "aspect-[4/3] min-h-[180px] max-h-[42vh] sm:min-h-[220px] sm:max-h-[280px] rounded-t-[var(--radius-lg)]"
             : micro
@@ -448,15 +448,22 @@ export function ChartCard({
           aria-hidden="true"
           className="absolute inset-0 w-full h-full"
         />
-        {micro && (
+        {(micro || compact) && (
           <span
             className={`
-              absolute bottom-1 left-1 z-[1] max-w-[85%] truncate px-1 py-px text-2xs font-mono font-semibold rounded
-              loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label
+              absolute bottom-1 left-1 z-[1] max-w-[78%] truncate px-1.5 py-px text-2xs font-mono font-semibold rounded
+              loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label border border-loom-border/40
               ${kindColor(rec.kind)}
             `}
           >
             {KIND_LABELS[rec.kind] ?? rec.kind}
+          </span>
+        )}
+        {(rec.comparePrevious || (rec.yScale && rec.yScale !== "linear") || rec.topN != null) && (
+          <span
+            className="absolute top-1 right-1 z-[1] max-w-[58%] truncate px-1.5 py-px text-2xs font-medium rounded loom-plot-caption backdrop-blur-[2px] pointer-events-none text-loom-label border border-loom-border/60"
+          >
+            {rec.comparePrevious ? "vs earlier" : rec.yScale === "log" ? "Log Y" : rec.yScale === "symlog" ? "Symlog Y" : `Top ${rec.topN}`}
           </span>
         )}
       </div>
@@ -464,18 +471,18 @@ export function ChartCard({
         {(!compact || hero) && !micro && (
           <div className="flex items-center gap-1.5 min-w-0">
             <span className={`
-              inline-block max-w-full truncate px-1.5 py-0.5 text-2xs font-mono font-semibold rounded
+              inline-block max-w-full truncate px-1.5 py-0.5 text-2xs font-mono font-semibold rounded border border-loom-border/40
               ${kindColor(rec.kind)}
             `}>
               {KIND_LABELS[rec.kind] ?? rec.kind}
             </span>
             {!hero && isActive && (
-              <span className="ml-auto shrink-0 text-2xs font-medium text-loom-accent">Showing</span>
+              <span className="ml-auto shrink-0 text-2xs font-semibold text-loom-accent">Showing</span>
             )}
           </div>
         )}
-        <p className={`font-medium text-loom-text leading-tight ${hero ? "text-sm line-clamp-2" : micro || compact ? "text-2xs line-clamp-2" : "text-xs line-clamp-2"}`}>{rec.title}</p>
-        {!micro && (!compact || hero) && rec.subtitle && <p className={`text-loom-muted ${hero ? "text-xs line-clamp-2" : "text-2xs truncate"}`}>{rec.subtitle}</p>}
+        <p className={`font-medium text-loom-text leading-tight transition-colors group-hover:text-loom-accent ${hero ? "text-sm line-clamp-2" : micro || compact ? "text-2xs line-clamp-2" : "text-xs line-clamp-2"}`}>{rec.title}</p>
+        {!micro && (!compact || hero) && rec.subtitle && <p className={`text-loom-label/90 ${hero ? "text-xs line-clamp-2" : "text-2xs truncate"}`}>{rec.subtitle}</p>}
         {(micro || (!compact || hero)) &&
           (rec.rowField ||
             rec.topN ||
@@ -590,13 +597,13 @@ function kindColor(kind: string): string {
   // Theme-aware tint via chart palette tokens (see globals.css --chart-*)
   const n =
     kind === "scatter" || kind === "bubble" || kind === "forceBubble" || kind === "hexbin" ? 1
-    : kind === "bar" || kind === "pareto" || kind === "lollipop" || kind === "waterfall" || kind === "dumbbell" || kind === "funnel" ? 2
-    : kind === "histogram" || kind === "area" ? 3
-    : kind === "line" || kind === "parallel" ? 4
-    : kind === "heatmap" || kind === "treemap" || kind === "corrMatrix" ? 5
-    : kind === "strip" || kind === "box" || kind === "violin" || kind === "ridgeline" ? 6
+    : kind === "bar" || kind === "pareto" || kind === "lollipop" || kind === "waterfall" || kind === "dumbbell" || kind === "funnel" || kind === "bullet" || kind === "gantt" ? 2
+    : kind === "histogram" || kind === "area" || kind === "candlestick" ? 3
+    : kind === "line" || kind === "parallel" || kind === "bump" ? 4
+    : kind === "heatmap" || kind === "treemap" || kind === "corrMatrix" || kind === "calendar" || kind === "wordCloud" ? 5
+    : kind === "strip" || kind === "box" || kind === "violin" || kind === "ridgeline" || kind === "windRose" || kind === "rose" ? 6
     : kind === "pie" || kind === "sunburst" || kind === "radar" ? 7
-    : kind === "choropleth" || kind === "sankey" || kind === "network" || kind === "arcDiagram" || isGeoFamilyKind(kind) ? 8
+    : kind === "choropleth" || kind === "sankey" || kind === "network" || kind === "arcDiagram" || kind === "alluvial" || kind === "chord" || isGeoFamilyKind(kind) ? 8
     : 0;
   if (!n) return "bg-loom-muted/20 text-loom-muted";
   return `loom-kind-${n}`;

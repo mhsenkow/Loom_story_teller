@@ -13,8 +13,39 @@ import {
   IconWhy,
 } from "@/components/ChartCellChrome";
 import type { ChartRecommendation } from "@/lib/recommendations";
+import type { ChartAspectId } from "@/lib/chartViewport";
+import { useLoomStore } from "@/lib/store";
 import { ChartSocialRail } from "./ChartSocialRail";
 import { AiStylizeDialog } from "@/components/AiStylizeDialog";
+
+const QUICK_ASPECTS: { id: ChartAspectId; label: string }[] = [
+  { id: "free", label: "Free" },
+  { id: "16:9", label: "16:9" },
+  { id: "square", label: "1:1" },
+  { id: "9:16", label: "9:16" },
+];
+
+function countActiveTweaks(c: ChartRecommendation | null): number {
+  if (!c) return 0;
+  return [
+    c.topN != null,
+    c.groupInto != null,
+    !!c.yScale && c.yScale !== "linear",
+    !!c.rollingWindow,
+    !!c.seriesNormalize,
+    !!c.comparePrevious,
+    !!c.sortOrder && c.sortOrder !== "auto",
+    !!c.timeWindow && c.timeWindow !== "all",
+    !!c.residualOverlay,
+    !!c.anomalyHighlight,
+    !!c.rowField,
+    !!c.y2Field,
+    c.bumpMode === "delta",
+    !!c.wordCloudMode && c.wordCloudMode !== "cloud",
+    !!c.deltaDisplay && c.deltaDisplay !== "off",
+    !!c.pyramidScaleMode && c.pyramidScaleMode !== "auto",
+  ].filter(Boolean).length;
+}
 
 function IconAiStylize(): ReactNode {
   return (
@@ -126,6 +157,62 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     whyPanelClassName,
   } = props;
   const [stylizeOpen, setStylizeOpen] = useState(false);
+  const chartAspect = useLoomStore((s) => s.appSettings.chartAspect ?? "free");
+  const setAppSettings = useLoomStore((s) => s.setAppSettings);
+  const activeChart = useLoomStore((s) => s.activeChart);
+  const setPanelTab = useLoomStore((s) => s.setPanelTab);
+  const setPanelOpen = useLoomStore((s) => s.setPanelOpen);
+  const tweakCount = countActiveTweaks(activeChart);
+
+  const quickFraming = (
+    <div
+      className={`flex ${orientation === "vertical" ? "flex-col items-stretch" : "flex-row items-center"} gap-0.5 p-1 rounded-lg border border-loom-border/80 bg-[color-mix(in_srgb,var(--loom-surface)_92%,transparent)] backdrop-blur-md shadow-sm`}
+      role="group"
+      aria-label="Quick chart framing"
+    >
+      {QUICK_ASPECTS.map((opt) => {
+        const active = chartAspect === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setAppSettings((prev) => ({ ...prev, chartAspect: opt.id }))}
+            aria-pressed={active}
+            title={`Frame chart as ${opt.label}`}
+            className={`px-1.5 py-0.5 text-2xs rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/60 ${
+              active
+                ? "border-loom-accent/60 bg-loom-accent/15 text-loom-accent font-semibold"
+                : "border-transparent text-loom-muted hover:text-loom-text hover:bg-loom-elevated/80"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+      {tweakCount > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setPanelTab("chart");
+            setPanelOpen(true);
+          }}
+          title={`${tweakCount} active chart tweak${tweakCount === 1 ? "" : "s"} — open Encoding`}
+          aria-label={`Open Encoding (${tweakCount} active tweak${tweakCount === 1 ? "" : "s"})`}
+          className="px-1.5 py-0.5 text-2xs font-medium rounded border border-loom-accent/50 bg-loom-accent/10 text-loom-accent hover:bg-loom-accent/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/60"
+        >
+          {tweakCount}×
+        </button>
+      )}
+      {orientation === "vertical" && (
+        <span
+          className="mt-0.5 text-center text-2xs text-loom-muted/80 font-mono select-none"
+          title="Press [ or ] to cycle charts"
+        >
+          [ / ]
+        </span>
+      )}
+    </div>
+  );
 
   const whyPanel = whyReasonOpen ? (
     <div className={whyPanelClassName ?? "rounded-lg border border-loom-border bg-loom-surface/95 p-2.5 shadow-sm"} role="note">
@@ -202,7 +289,8 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     return (
       <div className={wrapperClassName ?? "loom-chart-tools flex flex-col items-stretch gap-1.5"}>
         {whyPanel}
-        <div className="flex justify-end items-start gap-1.5">
+        <div className="flex flex-wrap justify-end items-start gap-1.5">
+          {quickFraming}
           <ChartSocialRail orientation="horizontal" />
           {rail}
         </div>
@@ -215,6 +303,7 @@ export function ChartToolRail(props: ChartToolRailProps): ReactNode {
     <div className={wrapperClassName ?? "loom-chart-tools flex flex-col gap-1.5 self-start items-start shrink-0"}>
       {whyPanel}
       {rail}
+      {quickFraming}
       <ChartSocialRail orientation="vertical" />
       {stylizeDialog}
     </div>

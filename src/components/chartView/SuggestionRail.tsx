@@ -293,12 +293,13 @@ export type SuggestionRailPanelProps = {
   sampleRows: QueryResult | null | undefined;
   columnStats: ColumnInfo[];
   activeChartId: string | undefined;
+  loading?: boolean;
   header: ReactNode;
   onSelectRec: (rec: ChartRecommendation) => void;
 };
 
 export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode {
-  const { suggestionsExpanded, mobileRail, chartRecs, sampleRows, columnStats, activeChartId, header, onSelectRec } = props;
+  const { suggestionsExpanded, mobileRail, chartRecs, sampleRows, columnStats, activeChartId, loading = false, header, onSelectRec } = props;
   const [family, setFamily] = useState<QuestionFamily>("all");
   const availableFamilies = QUESTION_FAMILIES.filter(
     (f) => f.id === "all" || chartRecs.some((r) => f.kinds?.has(r.kind)),
@@ -333,10 +334,10 @@ export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode 
               type="button"
               onClick={() => setFamily(f.id)}
               aria-pressed={activeFamily === f.id}
-              className={`text-2xs px-1.5 py-0.5 rounded border transition-colors ${
+              className={`text-2xs px-1.5 py-0.5 rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-loom-accent/60 ${
                 activeFamily === f.id
                   ? "border-loom-accent bg-loom-accent/15 text-loom-accent font-medium"
-                  : "border-loom-border/70 text-loom-muted hover:text-loom-text"
+                  : "border-loom-border/70 text-loom-muted hover:text-loom-text hover:border-loom-accent/40"
               }`}
             >
               {f.label}
@@ -354,21 +355,40 @@ export function SuggestionRailPanel(props: SuggestionRailPanelProps): ReactNode 
               : "overflow-y-auto p-2 grid grid-cols-1 gap-2"}
           `}
       >
-        {visibleRecs.map((rec) => (
-          <div key={rec.id} className={`flex flex-col min-w-0 ${mobileRail ? "snap-start shrink-0 w-[9.5rem]" : ""}`}>
-            <ChartCard
-              rec={rec}
-              data={sampleRows ?? null}
-              isActive={activeChartId === rec.id}
-              compact={mobileRail}
-              micro={!mobileRail && !suggestionsExpanded}
-              onClick={() => onSelectRec(rec)}
-            />
-            <p className="text-2xs leading-snug text-loom-muted line-clamp-2 mt-0.5 px-0.5" title={getDataBackedRecommendationReason(rec, sampleRows, columnStats)}>
-              {getDataBackedRecommendationReason(rec, sampleRows, columnStats)}
-            </p>
+        {loading ? (
+          <div className="col-span-full flex flex-col gap-2 py-2" aria-busy="true" aria-label="Loading chart ideas">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-24 rounded-md border border-loom-border/60 bg-loom-elevated/60 animate-pulse" />
+            ))}
           </div>
-        ))}
+        ) : visibleRecs.length === 0 ? (
+          <div className="col-span-full py-4 px-2">
+            <EmptyState compact variant="quiet" title="No matches">
+              Try another question filter to see more chart ideas.
+            </EmptyState>
+          </div>
+        ) : visibleRecs.map((rec) => {
+          const isActive = activeChartId === rec.id;
+          return (
+            <div
+              key={rec.id}
+              className={`flex flex-col min-w-0 rounded-[var(--radius-md)] transition-colors ${mobileRail ? "snap-start shrink-0 w-[9.5rem]" : ""} ${isActive ? "bg-loom-accent/5 ring-1 ring-loom-accent/30 p-0.5 -m-0.5" : ""}`}
+            >
+              <ChartCard
+                rec={rec}
+                data={sampleRows ?? null}
+                isActive={isActive}
+                compact={mobileRail}
+                micro={!mobileRail && !suggestionsExpanded}
+                onClick={() => onSelectRec(rec)}
+              />
+              <p className="text-2xs leading-snug text-loom-label/85 line-clamp-2 mt-0.5 px-0.5" title={getDataBackedRecommendationReason(rec, sampleRows, columnStats)}>
+                <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${isActive ? "bg-loom-accent" : "bg-loom-muted/50"}`} aria-hidden="true" />
+                {getDataBackedRecommendationReason(rec, sampleRows, columnStats)}
+              </p>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
